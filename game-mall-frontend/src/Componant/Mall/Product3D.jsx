@@ -1,10 +1,31 @@
 import * as THREE from "three";
+import { Suspense } from "react";
+import { useLoader } from "@react-three/fiber";
+
+
+
+
+function TexturedScreen({ imageUrl, position, size, rotation = [0, 0, 0] }) {
+    const texture = useLoader(THREE.TextureLoader, imageUrl);
+
+    texture.colorSpace = THREE.SRGBColorSpace;
+
+    return (
+        <mesh position={position} rotation={rotation}>
+            <boxGeometry args={[size[0], size[1], 0.015]} />
+            <meshBasicMaterial
+                map={texture}
+                toneMapped={false}
+            />
+        </mesh>
+    );
+}
 
 /* =========================================================
    LAPTOP
 ========================================================= */
 
-function Laptop3D() {
+function Laptop3D(imageUrl ) {
     return (
         <group>
             {/* Base */}

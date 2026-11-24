@@ -42,6 +42,7 @@ export default function Store3D({
     id,
     storeName,
     storeStatus = "AVAILABLE",
+    storeRating = { average_rating: 0, reviews_count: 0 },
     position = [0, 0, 0],
     rotation = 0,
     width = 6,
@@ -50,6 +51,8 @@ export default function Store3D({
 }) {
     const theme = getStatusTheme(storeStatus);
     const displayName = storeName || id; // استخدام اسم المحل إن وجد، وإلا رمز المحل
+    const averageRating = Number(storeRating?.average_rating) || 0;
+const reviewsCount = Number(storeRating?.reviews_count) || 0;
     const signWidth = Math.min(width * 0.8, 7);
     const entranceWidth = Math.min(width * 0.32, 2.4);
 
@@ -117,6 +120,19 @@ export default function Store3D({
             >
                 {displayName}
             </Text>
+
+            {/* STORE RATING */}
+{storeRating.reviews_count > 0 && (
+    <Text
+        position={[0, height * 0.9 - 0.48, depth / 2 + 0.23]}
+        fontSize={0.2}
+        color="#FFD700"
+        anchorX="center"
+        anchorY="middle"
+    >
+        {`★ ${Number(storeRating.average_rating).toFixed(1)} (${storeRating.reviews_count})`}
+    </Text>
+)}
 
             {/* BOTTOM LED */}
             <mesh position={[0, 0.18, depth / 2 + 0.17]}>

@@ -9,16 +9,17 @@ class CartItem extends BaseModel
     protected string $primaryKey = 'cart_items_id';
 
     protected array $fillable = [
-        'carts_id',
-        'product_id',
-        'store_id',
-        'Quantity',
-        'product_number',
-        'weight',
-        'color_id',
-        'product_Cost',
-        'total'
-    ];
+    'carts_id',
+    'product_id',
+    'store_id',
+    'Quantity',
+    'product_number',
+    'weight',
+    'color_id',
+    'variant_id',
+    'product_Cost',
+    'total'
+];
 
     /**
      * الجدول ده مفيهوش created_at ولا updated_at خالص

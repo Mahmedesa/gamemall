@@ -12,6 +12,22 @@ class MallService
     private Mall $mall;
     private MallFloor $floor;
 
+    private function attachStoreRatings(array $stores): array
+{
+    foreach ($stores as &$store) {
+        $store['store_rating'] = [
+            'average_rating' => (float) ($store['average_rating'] ?? 0),
+            'reviews_count' => (int) ($store['reviews_count'] ?? 0),
+        ];
+
+        unset($store['average_rating'], $store['reviews_count']);
+    }
+
+    unset($store);
+
+    return $stores;
+}
+
     public function __construct()
     {
         $this->mall = new Mall();
@@ -61,6 +77,8 @@ class MallService
                 s.shop_specializes,
                 s.is_active,
                 s.store_status,
+                COALESCE(review_summary.average_rating, 0) AS average_rating,
+COALESCE(review_summary.reviews_count, 0) AS reviews_count,
 
                 /*
                  * Current active tenant
@@ -101,6 +119,18 @@ class MallService
             LEFT JOIN shop_store_vendor_assignments sva
                 ON sva.store_id = s.store_id
                 AND sva.assignment_status = 'ACTIVE'
+                LEFT JOIN (
+    SELECT
+        store_id,
+        COUNT(*) AS reviews_count,
+        ROUND(AVG(rating), 2) AS average_rating
+    FROM store_reviews
+    WHERE is_active = 1
+      AND is_deleted = 0
+      AND is_verified_purchase = 1
+    GROUP BY store_id
+) review_summary
+    ON review_summary.store_id = s.store_id
 
             WHERE
                 s.is_active = 1
@@ -117,7 +147,7 @@ class MallService
             'mall_id' => (int) $mall['mall_id']
         ]);
 
-        $stores = $stmt->fetchAll();
+        $stores = $this->attachStoreRatings($stmt->fetchAll());
 
         return [
             'mall' => $mall,
@@ -158,6 +188,8 @@ class MallService
                 s.shop_specializes,
                 s.is_active,
                 s.store_status,
+                COALESCE(review_summary.average_rating, 0) AS average_rating,
+COALESCE(review_summary.reviews_count, 0) AS reviews_count,
 
                 /*
                  * Current active tenant
@@ -198,6 +230,18 @@ class MallService
             LEFT JOIN shop_store_vendor_assignments sva
                 ON sva.store_id = s.store_id
                 AND sva.assignment_status = 'ACTIVE'
+                LEFT JOIN (
+    SELECT
+        store_id,
+        COUNT(*) AS reviews_count,
+        ROUND(AVG(rating), 2) AS average_rating
+    FROM store_reviews
+    WHERE is_active = 1
+      AND is_deleted = 0
+      AND is_verified_purchase = 1
+    GROUP BY store_id
+) review_summary
+    ON review_summary.store_id = s.store_id
 
             WHERE
                 s.is_active = 1
@@ -213,10 +257,12 @@ class MallService
             'floor_id' => $floorId
         ]);
 
-        return [
-            'floor' => $floor,
-            'stores' => $stmt->fetchAll()
-        ];
+        $stores = $this->attachStoreRatings($stmt->fetchAll());
+
+return [
+    'floor' => $floor,
+    'stores' => $stores
+];
     }
     /**
  * Check whether the authenticated user can access a store

@@ -23,6 +23,9 @@ class Product extends BaseModel
         'description_en',
         'purchase_price',
         'selling_price',
+        'discount_enabled',
+'discount_type',
+'discount_value',
         'cost_price',
         'vat',
         'weight',
@@ -33,6 +36,7 @@ class Product extends BaseModel
         'min_stock',
         'max_stock',
         'image',
+        'model_url',
         'is_featured',
         'is_active'
     ];

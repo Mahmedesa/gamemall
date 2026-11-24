@@ -3,7 +3,7 @@ import { useFrame } from "@react-three/fiber";
 import { useGLTF, useAnimations } from "@react-three/drei";
 import * as THREE from "three";
 
-import avatarModelPath from "../../assets/Avatar.glb?url";
+import avatarModelPath from "../../assets/maleVirsion.glb?url";
 
 /*
 |--------------------------------------------------------------------------

@@ -9,16 +9,19 @@ class OrderItem extends BaseModel
     protected string $primaryKey = 'order_item_id';
 
     protected array $fillable = [
-        'order_id',
-        'product_id',
-        'product_name_ar',
-        'product_name_en',
-        'quantity',
-        'unit_price',
-        'discount_amount',
-        'tax_amount',
-        'total_amount'
-    ];
+    'order_id',
+    'product_id',
+    'variant_id',
+    'product_name_ar',
+    'product_name_en',
+    'color_name_snapshot',
+    'size_snapshot',
+    'quantity',
+    'unit_price',
+    'discount_amount',
+    'tax_amount',
+    'total_amount'
+];
 
     /**
      * الجدول فيه created_at بس، مفيهوش updated_at

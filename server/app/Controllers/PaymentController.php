@@ -459,6 +459,56 @@ class PaymentController
     }
 
     /**
+ * Confirm Cash on Delivery payment by vendor
+ *
+ * POST /api/vendor/orders/confirm-cash-payment
+ *
+ * Body:
+ * {
+ *     "order_id": 1
+ * }
+ */
+public function confirmCashPayment(): void
+{
+    try {
+
+        $authUser = Auth::user();
+
+        $data = $this->getRequestBody();
+
+        $orderId = $data['order_id'] ?? null;
+
+        if (
+            $orderId === null ||
+            filter_var($orderId, FILTER_VALIDATE_INT) === false ||
+            (int) $orderId <= 0
+        ) {
+            throw new RuntimeException(
+                'A valid order_id is required',
+                422
+            );
+        }
+
+        $result = $this->paymentService->confirmCashPayment(
+            $authUser,
+            (int) $orderId
+        );
+
+        Response::success(
+            $result,
+            'Cash payment confirmed successfully'
+        );
+
+    } catch (Throwable $e) {
+
+        Response::error(
+            $e->getMessage(),
+            $this->statusFromException($e)
+        );
+    }
+}
+
+    /**
      * Paymob Webhook (Server-to-Server Notification)
      *
      * POST /api/payment/paymob/webhook

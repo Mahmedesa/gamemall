@@ -10,6 +10,7 @@ use App\Models\PaymentTransaction;
 use App\Models\Order;
 use App\Models\Customer;
 use App\Models\Currency;
+use App\Models\Store;
 use RuntimeException;
 
 class PaymentService
@@ -20,6 +21,7 @@ class PaymentService
     private Order $order;
     private Customer $customer;
     private Currency $currency;
+    private Store $store;
     private ?PaymobService $paymob = null;
 
     public function __construct()
@@ -30,6 +32,7 @@ class PaymentService
         $this->order = new Order();
         $this->customer = new Customer();
         $this->currency = new Currency();
+        $this->store = new Store();
     }
 
     /**
@@ -803,6 +806,221 @@ if ($paymentCode !== 'paymob_card') {
         ];
     }
 
+
+
+/**
+ * Confirm Cash on Delivery payment.
+ * Vendor only, after order delivery.
+ */
+public function confirmCashPayment(
+    array $authUser,
+    int $orderId
+): array {
+
+    // Verify vendor account
+    if (($authUser['account_type'] ?? null) !== 'vendor') {
+        throw new RuntimeException(
+            'Only vendor accounts can confirm cash payments',
+            403
+        );
+    }
+
+    $vendorId = (int) ($authUser['vendor_id'] ?? 0);
+
+    if ($vendorId <= 0) {
+        throw new RuntimeException(
+            'Vendor account is not linked to a company',
+            403
+        );
+    }
+
+    $db = Database::connection();
+
+    try {
+        $db->beginTransaction();
+
+        // Lock order to prevent duplicate confirmation
+        $stmt = $db->prepare(
+            'SELECT *
+             FROM shop_stores_orders
+             WHERE order_id = ?
+             LIMIT 1
+             FOR UPDATE'
+        );
+
+        $stmt->execute([$orderId]);
+        $order = $stmt->fetch(\PDO::FETCH_ASSOC);
+
+        if (!$order) {
+            throw new RuntimeException(
+                'Order not found',
+                404
+            );
+        }
+
+        // Verify store ownership
+$store = $this->store->find(
+    (int) $order['store_id']
+);
+        if (
+            !$store ||
+            (int) $store['Vendors_com_id'] !== $vendorId
+        ) {
+            throw new RuntimeException(
+                'You are not authorized to confirm this payment',
+                403
+            );
+        }
+
+        // Cash can only be confirmed after delivery
+        if (strtoupper(trim($order['order_status'] ?? '')) !== 'DELIVERED') {
+            throw new RuntimeException(
+                'Cash payment can only be confirmed after order delivery',
+                422
+            );
+        }
+
+        if (
+    strtoupper(trim((string) ($order['payment_status'] ?? '')))
+    !== 'UNPAID'
+) {
+    throw new RuntimeException(
+        'Order payment status is not UNPAID',
+        422
+    );
+}
+
+        // Lock latest payment transaction
+        $stmt = $db->prepare(
+            'SELECT *
+             FROM shop_payment_transactions
+             WHERE order_id = ?
+             ORDER BY payment_transactions_id DESC
+             LIMIT 1
+             FOR UPDATE'
+        );
+
+        $stmt->execute([$orderId]);
+        $payment = $stmt->fetch(\PDO::FETCH_ASSOC);
+
+        if (!$payment) {
+            throw new RuntimeException(
+                'Payment transaction not found',
+                404
+            );
+        }
+
+        // Verify payment method
+        $method = $this->paymentMethod->find(
+            (int) $payment['payment_method_id']
+        );
+
+        if (
+            !$method ||
+            strtolower(trim($method['payment_code'] ?? '')) !== 'cash'
+        ) {
+            throw new RuntimeException(
+                'This order does not use Cash on Delivery',
+                422
+            );
+        }
+
+        // Make sure order and transaction use the same method
+        if (
+            (int) $order['payment_method_id'] !==
+            (int) $payment['payment_method_id']
+        ) {
+            throw new RuntimeException(
+                'Order and payment method do not match',
+                422
+            );
+        }
+
+        // Verify current payment status
+        $currentPaymentStatus = $this->paymentStatus->find(
+            (int) $payment['payment_statuses_id']
+        );
+
+        if (!$currentPaymentStatus) {
+            throw new RuntimeException(
+                'Payment status not found',
+                404
+            );
+        }
+
+        if (
+            strtoupper(trim($currentPaymentStatus['payment_status_code'])) !== 'UNPAID'
+        ) {
+            throw new RuntimeException(
+                'Payment is not in UNPAID status',
+                422
+            );
+        }
+
+        // Get PAID status
+        $paidStatus = $this->paymentStatus
+            ->where('payment_status_code', '=', 'PAID')
+            ->where('is_active', '=', 1)
+            ->first();
+
+        if (!$paidStatus) {
+            throw new RuntimeException(
+                'PAID payment status is not configured',
+                500
+            );
+        }
+
+        // Update payment transaction
+        $updated = $this->paymentTransaction->update(
+            (int) $payment['payment_transactions_id'],
+            [
+                'payment_statuses_id' =>
+                    (int) $paidStatus['payment_statuses_id']
+            ]
+        );
+
+        if (!$updated) {
+            throw new RuntimeException(
+                'Failed to confirm payment transaction',
+                500
+            );
+        }
+
+        // Update order payment status
+        $orderUpdated = $this->order->update(
+            $orderId,
+            [
+                'payment_status' => 'PAID'
+            ]
+        );
+
+        if (!$orderUpdated) {
+            throw new RuntimeException(
+                'Failed to update order payment status',
+                500
+            );
+        }
+
+        $db->commit();
+
+        return [
+            'order_id' => $orderId,
+            'order_status' => $order['order_status'],
+            'payment_status' => 'PAID',
+            'payment_method' => 'cash',
+            'payment_transaction_id' =>
+                (int) $payment['payment_transactions_id']
+        ];
+
+    } catch (\Throwable $e) {
+
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+
+        throw $e;
+    }
+}
     /**
      * Get current customer ID
      */

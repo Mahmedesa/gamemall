@@ -40,42 +40,108 @@ class StoreService
     }
 
     /**
-     * جلب كل محلات الـ vendor الحالي فقط
-     */
-    public function listMyStores(array $authUser): array
-    {
-        $vendorId = $this->currentVendorId($authUser);
-
-        return $this->store
-            ->where('Vendors_com_id', '=', $vendorId)
-            ->get();
+ * إضافة ملخص تقييمات المحلات لمجموعة محلات.
+ * مصدر التقييمات هو store_reviews فقط، وليس تقييمات المنتجات.
+ */
+private function withRatingsList(array $stores): array
+{
+    if ($stores === []) {
+        return [];
     }
 
-    /**
-     * عرض محل واحد، بشرط إنه ملك الـ vendor الحالي
-     */
-    public function show(array $authUser, int $storeId): array
-    {
-        $vendorId = $this->currentVendorId($authUser);
+    $storeIds = array_values(array_unique(array_map(
+        static fn(array $store): int => (int) $store['store_id'],
+        $stores
+    )));
 
-        $store = $this->store->find($storeId);
+    $placeholders = implode(',', array_fill(0, count($storeIds), '?'));
 
-        if (!$store) {
-            throw new RuntimeException(
-                'Store not found',
-                404
-            );
-        }
+    $db = Database::connection();
 
-        if ((int) $store['Vendors_com_id'] !== $vendorId) {
-            throw new RuntimeException(
-                'You are not authorized to access this store',
-                403
-            );
-        }
+    $stmt = $db->prepare(
+        "SELECT
+            store_id,
+            COUNT(*) AS reviews_count,
+            AVG(rating) AS average_rating
+         FROM store_reviews
+         WHERE store_id IN ($placeholders)
+           AND is_active = 1
+           AND is_deleted = 0
+           AND is_verified_purchase = 1
+         GROUP BY store_id"
+    );
 
-        return $store;
+    $stmt->execute($storeIds);
+
+    $ratingsByStore = [];
+
+    foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+        $ratingsByStore[(int) $row['store_id']] = [
+            'average_rating' => round((float) $row['average_rating'], 1),
+            'reviews_count' => (int) $row['reviews_count']
+        ];
     }
+
+    foreach ($stores as &$store) {
+        $storeId = (int) $store['store_id'];
+
+        $store['store_rating'] = $ratingsByStore[$storeId] ?? [
+            'average_rating' => 0,
+            'reviews_count' => 0
+        ];
+    }
+
+    unset($store);
+
+    return $stores;
+}
+
+/**
+ * إضافة ملخص التقييم لمحل واحد.
+ */
+private function withRating(array $store): array
+{
+    $stores = $this->withRatingsList([$store]);
+
+    return $stores[0];
+}
+
+  /**
+ * جلب كل محلات الـ vendor الحالي فقط مع تقييماتها.
+ */
+public function listMyStores(array $authUser): array
+{
+    $vendorId = $this->currentVendorId($authUser);
+
+    $stores = $this->store
+        ->where('Vendors_com_id', '=', $vendorId)
+        ->get();
+
+    return $this->withRatingsList($stores);
+}
+
+/**
+ * عرض محل واحد، بشرط إنه ملك الـ vendor الحالي.
+ */
+public function show(array $authUser, int $storeId): array
+{
+    $vendorId = $this->currentVendorId($authUser);
+
+    $store = $this->store->find($storeId);
+
+    if (!$store) {
+        throw new RuntimeException('Store not found', 404);
+    }
+
+    if ((int) $store['Vendors_com_id'] !== $vendorId) {
+        throw new RuntimeException(
+            'You are not authorized to access this store',
+            403
+        );
+    }
+
+    return $this->withRating($store);
+}
 
     /**
      * إنشاء محل جديد مرتبط تلقائيًا بالـ vendor الحالي
@@ -141,7 +207,7 @@ class StoreService
 
             $db->commit();
 
-            return $this->store->find($storeId);
+            return $this->withRating($this->store->find($storeId));
 
         } catch (\Throwable $e) {
 
@@ -253,7 +319,7 @@ class StoreService
             $this->store->update($storeId, $updateData);
         }
 
-        return $this->store->find($storeId);
+        return $this->withRating($this->store->find($storeId));
     }
 
     /**
@@ -283,38 +349,34 @@ class StoreService
     }
 
     /**
-     * Public: جلب كل المحلات النشطة
-     * GET /api/stores
-     */
-    public function publicList(): array
-    {
-        return $this->store
-            ->where('is_active', '=', 1)
-            ->get();
+ * Public: جلب كل المحلات النشطة مع تقييماتها.
+ * GET /api/stores
+ */
+public function publicList(): array
+{
+    $stores = $this->store
+        ->where('is_active', '=', 1)
+        ->get();
+
+    return $this->withRatingsList($stores);
+}
+
+/**
+ * Public: عرض محل نشط واحد مع تقييمه.
+ * GET /api/stores/show?store_id=1
+ */
+public function publicShow(int $storeId): array
+{
+    $store = $this->store->find($storeId);
+
+    if (!$store) {
+        throw new RuntimeException('Store not found', 404);
     }
 
-    /**
-     * Public: عرض محل نشط واحد
-     * GET /api/stores/show?store_id=1
-     */
-    public function publicShow(int $storeId): array
-    {
-        $store = $this->store->find($storeId);
-
-        if (!$store) {
-            throw new RuntimeException(
-                'Store not found',
-                404
-            );
-        }
-
-        if ((int) $store['is_active'] !== 1) {
-            throw new RuntimeException(
-                'Store is not available',
-                404
-            );
-        }
-
-        return $store;
+    if ((int) $store['is_active'] !== 1) {
+        throw new RuntimeException('Store is not available', 404);
     }
+
+    return $this->withRating($store);
+}
 }

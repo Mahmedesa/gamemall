@@ -225,4 +225,133 @@ class StoreLayoutController
             );
         }
     }
+
+    
+/**
+ * GET /api/stores/layout?store_id=6
+ * قراءة تصميم المحل للعرض عند العميل
+ */
+public function publicIndex(): void
+{
+    try {
+        $storeId = $this->getStoreId([]);
+
+        $result = $this->layoutService->getPublicLayout($storeId);
+
+        Response::success(
+            $result,
+            'Public store layout fetched successfully'
+        );
+    } catch (Throwable $e) {
+        Response::error(
+            $e->getMessage(),
+            $this->statusFromException($e)
+        );
+    }
+}
+/**
+ * GET /api/vendor/store-layout/products?store_id=1
+ * جلب أماكن المنتجات المحفوظة داخل المحل
+ */
+public function productPlacements(): void
+{
+    try {
+        $authUser = Auth::user();
+
+        $storeId = $this->getStoreId([]);
+
+        $result = $this->layoutService->getProductPlacements(
+            $authUser,
+            $storeId
+        );
+
+        Response::success(
+            $result,
+            'Product placements fetched successfully'
+        );
+    } catch (Throwable $e) {
+        Response::error(
+            $e->getMessage(),
+            $this->statusFromException($e)
+        );
+    }
+}
+
+/**
+ * POST /api/vendor/store-layout/products/save
+ * حفظ أو تحديث مكان منتج داخل المحل
+ */
+public function saveProductPlacement(): void
+{
+    try {
+        $authUser = Auth::user();
+
+        $data = $this->getRequestData();
+
+        $storeId = $this->getStoreId($data);
+
+        $result = $this->layoutService->saveProductPlacement(
+            $authUser,
+            $storeId,
+            $data
+        );
+
+        Response::success(
+            $result,
+            'Product placement saved successfully'
+        );
+    } catch (Throwable $e) {
+        Response::error(
+            $e->getMessage(),
+            $this->statusFromException($e)
+        );
+    }
+}
+
+/**
+ * POST /api/vendor/store-layout/products/delete
+ * حذف موضع منتج من المحل
+ */
+public function deleteProductPlacement(): void
+{
+    try {
+        $authUser = Auth::user();
+
+        $data = $this->getRequestData();
+
+        $storeId = $this->getStoreId($data);
+
+        $placementId = filter_var(
+            $data['placement_id'] ?? null,
+            FILTER_VALIDATE_INT
+        );
+
+        if (
+            $placementId === false ||
+            $placementId === null ||
+            $placementId < 1
+        ) {
+            throw new RuntimeException(
+                'A valid placement_id is required',
+                422
+            );
+        }
+
+        $this->layoutService->deleteProductPlacement(
+            $authUser,
+            $storeId,
+            (int)$placementId
+        );
+
+        Response::success(
+            [],
+            'Product placement deleted successfully'
+        );
+    } catch (Throwable $e) {
+        Response::error(
+            $e->getMessage(),
+            $this->statusFromException($e)
+        );
+    }
+}
 }

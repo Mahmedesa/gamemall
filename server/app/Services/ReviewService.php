@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use PDO;
+
 use App\Models\Review;
 use App\Models\Product;
 use App\Models\Order;
@@ -111,21 +113,104 @@ class ReviewService
         return $review;
     }
 
-    /**
-     * كل تقييمات منتج معين (عامة - أي حد يشوفها) + متوسط التقييم
-     */
-    public function listByProduct(int $productId): array
-    {
-        $reviews = $this->review
-            ->where('product_id', '=', $productId)
-            ->where('is_deleted', '=', 0)
-            ->where('is_active', '=', 1)
-            ->where('is_approved', '=', 1)
-            ->orderBy('created_at', 'DESC')
-            ->get();
+    
+/**
+ * تقييمات المنتج - للبائع صاحب المتجر فقط
+ * لا يتم إرجاع أي بيانات تكشف هوية العميل.
+ */
+public function listByProduct(
+    int $productId,
+    array $authUser
+): array {
 
-        return $this->buildReviewSummary($reviews);
+    // التأكد أن الحساب الحالي بائع
+    if (($authUser['account_type'] ?? null) !== 'vendor') {
+        throw new RuntimeException(
+            'Only vendor accounts can view product reviews',
+            403
+        );
     }
+
+    $vendorId = (int) ($authUser['vendor_id'] ?? 0);
+
+    if ($vendorId <= 0) {
+        throw new RuntimeException(
+            'Vendor account is not linked properly',
+            403
+        );
+    }
+
+    $db = Database::connection();
+
+    // التأكد أن المنتج تابع لمتجر مملوك للبائع الحالي
+    $productStmt = $db->prepare("
+        SELECT
+            p.product_id,
+            p.product_name_ar,
+            p.product_name_en,
+            p.store_id,
+            s.shop_name
+        FROM shop_vendors_products p
+        INNER JOIN shop_vendors_stores s
+            ON s.store_id = p.store_id
+        WHERE p.product_id = ?
+          AND s.Vendors_com_id = ?
+        LIMIT 1
+    ");
+
+    $productStmt->execute([
+        $productId,
+        $vendorId
+    ]);
+
+    $product = $productStmt->fetch(PDO::FETCH_ASSOC);
+
+    if (!$product) {
+        throw new RuntimeException(
+            'Product not found or you do not own this product',
+            404
+        );
+    }
+
+    // جلب التقييمات بدون بيانات العميل
+    $reviewsStmt = $db->prepare("
+        SELECT
+            r.review_id,
+            r.product_id,
+            r.rating,
+            r.review_title,
+            r.review_text,
+            r.is_verified_purchase,
+            r.created_at,
+            'Verified Customer' AS reviewer_label
+        FROM product_store_reviews r
+        WHERE r.product_id = ?
+          AND r.store_id = ?
+          AND r.is_deleted = 0
+          AND r.is_active = 1
+          AND r.is_approved = 1
+        ORDER BY r.created_at DESC
+    ");
+
+    $reviewsStmt->execute([
+        $productId,
+        (int) $product['store_id']
+    ]);
+
+    $reviews = $reviewsStmt->fetchAll(PDO::FETCH_ASSOC);
+
+    return [
+        'product' => [
+            'product_id' => (int) $product['product_id'],
+            'product_name_ar' => $product['product_name_ar'],
+            'product_name_en' => $product['product_name_en'],
+            'store_id' => (int) $product['store_id'],
+            'shop_name' => $product['shop_name']
+        ],
+        'summary' => $this->buildReviewSummary($reviews)
+    ];
+}
+
 
     /**
      * كل تقييمات محل معين (عامة) + متوسط التقييم

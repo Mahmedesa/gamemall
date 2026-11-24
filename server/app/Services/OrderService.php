@@ -14,6 +14,7 @@ use App\Models\PaymentStatus;
 use App\Models\PaymentTransaction;
 use App\Models\Currency;
 use App\Services\GameService;
+use App\Models\Customer;
 use App\Core\Database;
 use RuntimeException;
 
@@ -26,9 +27,11 @@ class OrderService
     private Product $product;
     private Store $store;
     private CustomerAddress $customerAddress;
+    private Customer $customer;
     private Currency $currency;
     private PaymentMethod $paymentMethod;
     private PaymentStatus $paymentStatus;
+
     private PaymentTransaction $paymentTransaction;
     private GameService $gameService;
 
@@ -46,6 +49,8 @@ class OrderService
         'DELIVERED',
         'CANCELLED'
     ];
+    
+    private const TAX_RATE = 0.14;
 
     /*
     |--------------------------------------------------------------------------
@@ -97,6 +102,8 @@ class OrderService
         'CANCELLED' => []
     ];
 
+    
+
     public function __construct()
     {
         $this->cart = new Cart();
@@ -106,6 +113,7 @@ class OrderService
         $this->product = new Product();
         $this->store = new Store();
         $this->customerAddress = new CustomerAddress();
+        $this->customer = new Customer();
         $this->currency = new Currency();
         $this->paymentMethod = new PaymentMethod();
         $this->paymentStatus = new PaymentStatus();
@@ -260,6 +268,122 @@ class OrderService
         return $status;
     }
 
+
+    /*
+|--------------------------------------------------------------------------
+| Get Variant Attributes Snapshot
+|--------------------------------------------------------------------------
+*/
+
+private function getVariantAttributesSnapshot(
+    \PDO $db,
+    int $variantId
+): array {
+    $stmt = $db->prepare(
+        'SELECT
+            vav.attribute_id,
+            vav.value_id,
+            a.attribute_name_ar,
+            a.attribute_name_en,
+            av.value_name_ar,
+            av.value_name_en,
+            av.value_code
+         FROM shop_variant_attribute_values vav
+         INNER JOIN st_product_attributes a
+            ON a.attribute_id = vav.attribute_id
+         INNER JOIN shop_attribute_values av
+            ON av.value_id = vav.value_id
+            AND av.attribute_id = vav.attribute_id
+         WHERE vav.variant_id = ?
+         ORDER BY vav.attribute_id ASC'
+    );
+
+    $stmt->execute([$variantId]);
+
+    return $stmt->fetchAll(\PDO::FETCH_ASSOC) ?: [];
+}
+
+
+/**
+ * Calculate product discount.
+ * Returns the original price, discount per unit and final price.
+ */
+private function calculateProductPrice(
+    float $originalPrice,
+    array $product
+): array {
+
+    if ($originalPrice < 0) {
+        throw new RuntimeException(
+            'Invalid product price',
+            422
+        );
+    }
+
+    $enabled = (int) ($product['discount_enabled'] ?? 0);
+
+    if ($enabled !== 1) {
+        return [
+            'original_price' => round($originalPrice, 2),
+            'discount_per_unit' => 0.00,
+            'final_price' => round($originalPrice, 2)
+        ];
+    }
+
+    $type = $product['discount_type'] ?? 'percentage';
+    $value = (float) ($product['discount_value'] ?? 0);
+
+    if (!is_finite($value) || $value < 0) {
+        throw new RuntimeException(
+            'Invalid product discount configuration',
+            422
+        );
+    }
+
+    if ($type === 'percentage') {
+
+        if ($value > 100) {
+            throw new RuntimeException(
+                'Product discount percentage cannot exceed 100%',
+                422
+            );
+        }
+
+        $discountPerUnit = round(
+            $originalPrice * ($value / 100),
+            2
+        );
+
+    } elseif ($type === 'fixed') {
+
+        if ($value > $originalPrice) {
+            throw new RuntimeException(
+                'Product fixed discount exceeds its selling price',
+                422
+            );
+        }
+
+        $discountPerUnit = round($value, 2);
+
+    } else {
+
+        throw new RuntimeException(
+            'Invalid product discount type',
+            422
+        );
+    }
+
+    return [
+        'original_price' => round($originalPrice, 2),
+        'discount_per_unit' => $discountPerUnit,
+        'final_price' => round(
+            max(0, $originalPrice - $discountPerUnit),
+            2
+        )
+    ];
+}
+
+
     /*
     |--------------------------------------------------------------------------
     | Checkout
@@ -408,89 +532,210 @@ class OrderService
         | Group Items By Store
         |--------------------------------------------------------------------------
         */
-
         $itemsByStore = [];
-
-        foreach ($items as $item) {
-            $itemsByStore[
-                (int) $item['store_id']
-            ][] = $item;
-        }
-
         /*
         |--------------------------------------------------------------------------
         | Validate Stock
         |--------------------------------------------------------------------------
         */
 
-        $productsCache = [];
-        $requestedPerProduct = [];
+        
+$productsCache = [];
+$requestedStock = [];
+$db = Database::connection();
 
-        foreach ($items as $item) {
+foreach ($items as $item) {
+    $productId = (int) $item['product_id'];
+    $quantity = (float) $item['Quantity'];
 
-            $productId =
-                (int) $item['product_id'];
+    $variantId = !empty($item['variant_id'])
+        ? (int) $item['variant_id']
+        : null;
 
-            if (
-                !isset(
-                    $productsCache[$productId]
-                )
-            ) {
-                $productsCache[$productId] =
-                    $this->product->find(
-                        $productId
-                    );
-            }
+    if ($quantity <= 0) {
+        throw new RuntimeException('Invalid product quantity', 422);
+    }
 
-            if (
-                !isset(
-                    $requestedPerProduct[$productId]
-                )
-            ) {
-                $requestedPerProduct[$productId] = 0;
-            }
+    if (!isset($productsCache[$productId])) {
+        $productsCache[$productId] = $this->product->find($productId);
+    }
 
-            $requestedPerProduct[$productId] +=
-                (int) $item['Quantity'];
+    $product = $productsCache[$productId];
+
+    if (!$product) {
+        throw new RuntimeException(
+            'One of the products in your cart no longer exists',
+            422
+        );
+    }
+
+    if ((int) ($product['is_active'] ?? 0) !== 1) {
+    throw new RuntimeException(
+        'One of the products in your cart is no longer available',
+        422
+    );
+}
+
+    // السعر الأصلي من قاعدة البيانات، وليس من بيانات السلة
+$originalUnitPrice = (float) $product['selling_price'];
+
+$sizeSnapshot = null;
+$variantAttributesSnapshot = [];
+
+    if ($variantId !== null) {
+        $stmt = $db->prepare(
+            'SELECT variant_id, product_id, selling_price,
+                    stock_quantity, color_id, size_label, is_active
+             FROM shop_product_variants
+             WHERE variant_id = ? AND product_id = ?
+             LIMIT 1'
+        );
+
+        $stmt->execute([$variantId, $productId]);
+        $variant = $stmt->fetch(\PDO::FETCH_ASSOC);
+
+        if (!$variant || (int) $variant['is_active'] !== 1) {
+            throw new RuntimeException(
+                "Selected variant is no longer available for product ID: {$productId}",
+                422
+            );
         }
 
-        foreach (
-            $requestedPerProduct
-            as $productId => $requested
-        ) {
+        //// السعر الأصلي للـ Variant
+$originalUnitPrice = (float) $variant['selling_price'];
+$sizeSnapshot = $variant['size_label'] ?? null;
 
-            $product =
-                $productsCache[$productId];
+// قراءة جميع خصائص الـ Variant المختار
+$variantAttributesSnapshot =
+    $this->getVariantAttributesSnapshot(
+        $db,
+        $variantId
+    );
 
-            if (!$product) {
-                throw new RuntimeException(
-                    'One of the products in your cart no longer exists',
-                    422
-                );
-            }
+    // اختبار البيانات في PHP Error Log
+error_log(
+    'VARIANT ATTRIBUTES CHECK: ' .
+    json_encode(
+        $variantAttributesSnapshot,
+        JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+    )
+);
 
-            $available =
-                (int) (
-                    $product['stock_quantity']
-                    ?? 0
-                );
+        $stockKey = 'variant_' . $variantId;
 
-            if ($available < $requested) {
-
-                $productName =
-                    $product['product_name_en']
-                    ??
-                    $product['product_name_ar']
-                    ??
-                    ('#' . $productId);
-
-                throw new RuntimeException(
-                    "Not enough stock for \"{$productName}\". " .
-                    "Available: {$available}, requested: {$requested}",
-                    422
-                );
-            }
+        if (!isset($requestedStock[$stockKey])) {
+            $requestedStock[$stockKey] = [
+                'type' => 'variant',
+                'id' => $variantId,
+                'available' => (float) $variant['stock_quantity'],
+                'requested' => 0,
+                'product_id' => $productId
+            ];
         }
+
+        $requestedStock[$stockKey]['requested'] += $quantity;
+
+    } else {
+        // لو المنتج له Variants نشطة، لازم العميل يختار واحدة منها.
+$stmt = $db->prepare(
+    'SELECT COUNT(*)
+     FROM shop_product_variants
+     WHERE product_id = ?
+       AND is_active = 1'
+);
+
+$stmt->execute([$productId]);
+
+if ((int) $stmt->fetchColumn() > 0) {
+    throw new RuntimeException(
+        "Please select a variant for product ID: {$productId}",
+        422
+    );
+}
+        $stockKey = 'product_' . $productId;
+
+        if (!isset($requestedStock[$stockKey])) {
+            $requestedStock[$stockKey] = [
+                'type' => 'product',
+                'id' => $productId,
+                'available' => (float) ($product['stock_quantity'] ?? 0),
+                'requested' => 0,
+                'product_id' => $productId
+            ];
+        }
+
+        $requestedStock[$stockKey]['requested'] += $quantity;
+    }
+
+   // تطبيق خصم المنتج على السعر الأصلي
+// الخصم واحد على المنتج وكل الـ Variants التابعة له
+$priceData = $this->calculateProductPrice(
+    $originalUnitPrice,
+    $product
+);
+
+$unitPrice = $priceData['final_price'];
+
+$discountPerUnit = $priceData['discount_per_unit'];
+
+// السعر النهائي بعد الخصم
+$item['checkout_unit_price'] = $unitPrice;
+
+// السعر الأصلي قبل الخصم
+$item['checkout_original_unit_price'] =
+    $priceData['original_price'];
+
+// إجمالي الخصم على الكمية
+$item['checkout_line_discount'] = round(
+    $quantity * $discountPerUnit,
+    2
+);
+
+// إجمالي العنصر بعد الخصم
+$item['checkout_line_total'] = round(
+    $quantity * $unitPrice,
+    2
+);
+
+$item['checkout_size_snapshot'] = $sizeSnapshot;
+
+$item['checkout_variant_attributes_snapshot'] =
+    $variantAttributesSnapshot ?? [];
+
+   $storeId = (int) ($item['store_id'] ?? 0);
+$productStoreId = (int) ($product['store_id'] ?? 0);
+
+if (
+    $storeId <= 0 ||
+    $productStoreId <= 0 ||
+    $storeId !== $productStoreId
+) {
+    throw new RuntimeException(
+        'Invalid store for one of the cart products',
+        422
+    );
+}
+
+$itemsByStore[$productStoreId][] = $item;
+}
+
+// التأكد من توفر إجمالي الكمية المطلوبة
+foreach ($requestedStock as $stock) {
+    if ($stock['available'] < $stock['requested']) {
+        $product = $productsCache[$stock['product_id']];
+
+        $productName =
+            $product['product_name_en']
+            ?? $product['product_name_ar']
+            ?? ('#' . $stock['product_id']);
+
+        throw new RuntimeException(
+            "Not enough stock for \"{$productName}\". " .
+            "Available: {$stock['available']}, requested: {$stock['requested']}",
+            422
+        );
+    }
+}
 
         $notes =
             $data['notes'] ?? null;
@@ -527,16 +772,32 @@ class OrderService
                     as $storeItem
                 ) {
 
-                    $subtotal +=
-                        (float) (
-                            $storeItem['total']
-                            ?? 0
-                        );
+                    $subtotal += (float) $storeItem['checkout_line_total'];
                 }
 
-                $subtotal =
-                    round($subtotal, 2);
+                $subtotal = round($subtotal, 2);
 
+$discountAmount = 0.00;
+
+$taxableAmount = max(
+    0,
+    $subtotal - $discountAmount
+);
+
+$taxAmount = round(
+    $taxableAmount * self::TAX_RATE,
+    2
+);
+
+$shippingAmount = 0.00;
+
+$totalAmount = round(
+    $subtotal
+    - $discountAmount
+    + $taxAmount
+    + $shippingAmount,
+    2
+);
                 /*
                 |--------------------------------------------------------------------------
                 | Order Code
@@ -574,20 +835,15 @@ class OrderService
                     'payment_method_id' =>
                         $paymentMethodId,
 
-                    'subtotal' =>
-                        $subtotal,
+                    'subtotal' => $subtotal,
 
-                    'discount_amount' =>
-                        0,
+'discount_amount' => $discountAmount,
 
-                    'tax_amount' =>
-                        0,
+'tax_amount' => $taxAmount,
 
-                    'shipping_amount' =>
-                        0,
+'shipping_amount' => $shippingAmount,
 
-                    'total_amount' =>
-                        $subtotal,
+'total_amount' => $totalAmount,
 
                     'notes' =>
                         $notes,
@@ -632,8 +888,7 @@ class OrderService
                                 'payment_statuses_id'
                             ],
 
-                        'total' =>
-                            $subtotal,
+                        'total' => $totalAmount,
 
                         'currency_type_id' => 
                             $currencyTypeId
@@ -652,97 +907,167 @@ class OrderService
                 |--------------------------------------------------------------------------
                 */
 
-                foreach (
-                    $storeItems
-                    as $storeItem
-                ) {
+                foreach ($storeItems as $storeItem) {
+    $productId = (int) $storeItem['product_id'];
+    $product = $productsCache[$productId];
 
-                    $productId =
-                        (int) $storeItem['product_id'];
+    $quantity = (float) $storeItem['Quantity'];
 
-                    $product =
-                        $productsCache[$productId];
+    $variantId = !empty($storeItem['variant_id'])
+        ? (int) $storeItem['variant_id']
+        : null;
 
-                    $this->orderItem->create([
-                        'order_id' =>
-                            $orderId,
+   // السعر الأصلي قبل الخصم
+$originalUnitPrice = (float)
+    $storeItem['checkout_original_unit_price'];
 
-                        'product_id' =>
-                            $productId,
+// السعر النهائي بعد الخصم
+$lineTotal = (float)
+    $storeItem['checkout_line_total'];
 
-                        'product_name_ar' =>
-                            $product[
-                                'product_name_ar'
-                            ] ?? null,
+// إجمالي الخصم على الكمية
+$lineDiscount = (float)
+    $storeItem['checkout_line_discount'];
 
-                        'product_name_en' =>
-                            $product[
-                                'product_name_en'
-                            ] ?? null,
+$colorSnapshot = null;
+$sizeSnapshot = $storeItem['checkout_size_snapshot'] ?? null;
 
-                        'quantity' =>
-                            $storeItem['Quantity'],
+    if ($variantId !== null) {
 
-                        'unit_price' =>
-                            $storeItem[
-                                'product_Cost'
-                            ],
+        // خصم الكمية من مخزون الـ Variant نفسه.
+        $stockStmt = $db->prepare(
+            'UPDATE shop_product_variants
+             SET stock_quantity = stock_quantity - ?
+             WHERE variant_id = ?
+               AND product_id = ?
+               AND is_active = 1
+               AND stock_quantity >= ?'
+        );
 
-                        'discount_amount' =>
-                            0,
+        $stockStmt->execute([
+            $quantity,
+            $variantId,
+            $productId,
+            $quantity
+        ]);
 
-                        'tax_amount' =>
-                            0,
+        if ($stockStmt->rowCount() !== 1) {
+            throw new RuntimeException(
+                "Insufficient variant stock for variant ID: {$variantId}",
+                422
+            );
+        }
+    } else {
+        // خصم الكمية من مخزون المنتج العادي.
+        $stockStmt = $db->prepare(
+    'UPDATE shop_vendors_products
+     SET stock_quantity = stock_quantity - ?
+     WHERE product_id = ?
+       AND is_active = 1
+       AND stock_quantity >= ?'
+);
 
-                        'total_amount' =>
-                            $storeItem['total']
-                    ]);
+$stockStmt->execute([
+    $quantity,
+    $productId,
+    $quantity
+]);
 
 
-                    $currentStock =
-                        (int) (
-                            $product['stock_quantity'] ?? 0
-                        );
+        if ($stockStmt->rowCount() !== 1) {
+            throw new RuntimeException(
+                "Insufficient stock for product ID: {$productId}",
+                422
+            );
+        }
+    }
 
-                    $quantity =
-                        (int) $storeItem['Quantity'];
 
-                    if ($quantity <= 0) {
-                        throw new RuntimeException(
-                            'Invalid product quantity',
-                            400
-                        );
-                    }
+    $itemCreated = $this->orderItem->create([
+        'order_id' => $orderId,
+        'product_id' => $productId,
+        'variant_id' => $variantId,
 
-                    if ($quantity > $currentStock) {
-                        throw new RuntimeException(
-                            'Insufficient stock for product ID: ' . $productId,
-                            400
-                        );
-                    }
+        'product_name_ar' =>
+            $product['product_name_ar'] ?? null,
 
-                    $newStock =
-                        $currentStock - $quantity;
+        'product_name_en' =>
+            $product['product_name_en'] ?? null,
 
-                    $this->product->update( 
-                        $productId, 
-                        [ 
-                            'stock_quantity' => 
-                                $newStock 
-                        ] 
-                    );
+        'color_name_snapshot' => $colorSnapshot,
+        'size_snapshot' => $sizeSnapshot,
 
-                    /*
-                    |--------------------------------------------------------------------------
-                    | Update Product Cache
-                    |--------------------------------------------------------------------------
-                    */
+        'quantity' => $quantity,
+        'unit_price' => $originalUnitPrice,
+'discount_amount' => $lineDiscount,
+'tax_amount' => 0,
+'total_amount' => $lineTotal
+    ]);
+    if (!$itemCreated) {
+    throw new RuntimeException(
+        'Failed to create order item',
+        500
+    );
+}
 
-                    $productsCache[
-                        $productId
-                    ]['stock_quantity'] =
-                        $newStock;
-                }
+// الحصول على رقم عنصر الطلب الذي تم إنشاؤه
+$orderItemId = (int) $db->lastInsertId();
+
+if ($orderItemId <= 0) {
+    throw new RuntimeException(
+        'Failed to retrieve order item ID',
+        500
+    );
+}
+
+// الخصائص التي اختارها العميل وقت الشراء
+$attributesSnapshot =
+    $storeItem['checkout_variant_attributes_snapshot'] ?? [];
+
+$attributesJson = json_encode(
+    $attributesSnapshot,
+    JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+);
+
+if ($attributesJson === false) {
+    throw new RuntimeException(
+        'Failed to encode variant attributes',
+        500
+    );
+}
+
+// حفظ Snapshot داخل نفس جدول عناصر الطلب
+$attributesStmt = $db->prepare(
+    'UPDATE shop_order_items
+     SET variant_attributes_snapshot = ?
+     WHERE order_item_id = ?'
+);
+
+$attributesStmt->execute([
+    $attributesJson,
+    $orderItemId
+]);
+
+if ($attributesStmt->rowCount() !== 1) {
+    // لو JSON فارغ أو نفس القيمة، ممكن rowCount يكون صفر.
+    // لذلك نتحقق من وجود عنصر الطلب بدل اعتبار الصفر خطأ.
+    $checkStmt = $db->prepare(
+        'SELECT order_item_id
+         FROM shop_order_items
+         WHERE order_item_id = ?
+         LIMIT 1'
+    );
+
+    $checkStmt->execute([$orderItemId]);
+
+    if (!$checkStmt->fetchColumn()) {
+        throw new RuntimeException(
+            'Failed to save variant attributes',
+            500
+        );
+    }
+}
+}
 
                 /*
                 |--------------------------------------------------------------------------
@@ -816,6 +1141,147 @@ class OrderService
             )
             ->get();
     }
+
+
+/*
+|--------------------------------------------------------------------------
+| Customer Cancel Order
+|--------------------------------------------------------------------------
+*/
+
+public function cancelCustomerOrder(
+    array $authUser,
+    int $orderId
+): array {
+
+    $customerId = $this->currentCustomerId($authUser);
+
+    $order = $this->order->find($orderId);
+
+    if (!$order) {
+        throw new RuntimeException(
+            'Order not found',
+            404
+        );
+    }
+
+    // التأكد أن الطلب يخص العميل الحالي
+    if ((int) $order['customer_id'] !== $customerId) {
+        throw new RuntimeException(
+            'You are not authorized to cancel this order',
+            403
+        );
+    }
+
+    $currentStatus = strtoupper(trim(
+        $order['order_status'] ?? ''
+    ));
+
+    // الإلغاء مسموح قبل الشحن فقط
+    if (!in_array($currentStatus, [
+        'PENDING',
+        'CONFIRMED',
+        'PROCESSING'
+    ], true)) {
+        throw new RuntimeException(
+            "You cannot cancel an order with status: {$currentStatus}",
+            422
+        );
+    }
+
+    // لا نلغي طلبًا مدفوعًا قبل وجود نظام Refund
+    if (strtoupper(trim($order['payment_status'] ?? '')) === 'PAID') {
+        throw new RuntimeException(
+            'This order is already paid. Please contact support for cancellation and refund.',
+            422
+        );
+    }
+
+    $db = Database::connection();
+
+    try {
+        $db->beginTransaction();
+
+        $orderItems = $this->orderItem
+            ->where('order_id', '=', $orderId)
+            ->get();
+
+        // إعادة الكميات إلى المخزون
+        foreach ($orderItems as $item) {
+
+            $productId = (int) $item['product_id'];
+            $quantity = (float) $item['quantity'];
+
+            $variantId = !empty($item['variant_id'])
+                ? (int) $item['variant_id']
+                : null;
+
+            if ($quantity <= 0) {
+                throw new RuntimeException(
+                    'Invalid order item quantity',
+                    500
+                );
+            }
+
+            if ($variantId !== null) {
+
+                $stmt = $db->prepare(
+                    'UPDATE shop_product_variants
+                     SET stock_quantity = stock_quantity + ?
+                     WHERE variant_id = ?
+                       AND product_id = ?'
+                );
+
+                $stmt->execute([
+                    $quantity,
+                    $variantId,
+                    $productId
+                ]);
+
+            } else {
+
+                $stmt = $db->prepare(
+                    'UPDATE shop_vendors_products
+                     SET stock_quantity = stock_quantity + ?
+                     WHERE product_id = ?'
+                );
+
+                $stmt->execute([
+                    $quantity,
+                    $productId
+                ]);
+            }
+
+            if ($stmt->rowCount() !== 1) {
+                throw new RuntimeException(
+                    "Failed to restore stock for product ID: {$productId}",
+                    500
+                );
+            }
+        }
+
+        // تحديث حالة الطلب
+        $this->order->update(
+            $orderId,
+            [
+                'order_status' => 'CANCELLED'
+            ]
+        );
+
+        $db->commit();
+
+        return $this->order->find($orderId);
+
+    } catch (\Throwable $e) {
+
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+
+        throw $e;
+    }
+}
+
 
     /*
     |--------------------------------------------------------------------------
@@ -907,22 +1373,121 @@ class OrderService
         }
 
         /*
-        |--------------------------------------------------------------------------
-        | Order Items
-        |--------------------------------------------------------------------------
-        */
+|--------------------------------------------------------------------------
+| Customer Details
+|--------------------------------------------------------------------------
+*/
 
-        $order['items'] =
-            $this->orderItem
-                ->where(
-                    'order_id',
-                    '=',
-                    $orderId
-                )
-                ->get();
+$customer = $this->customer->find(
+    (int) $order['customer_id']
+);
 
-        return $order;
+$order['customer'] = $customer
+    ? [
+        'cus_id' => $customer['cus_id'],
+        'first_name' => $customer['first_name'],
+        'last_name' => $customer['last_name'],
+        'email' => $customer['email'],
+        'phone' => $customer['phone'],
+    ]
+    : null;
+
+/*
+|--------------------------------------------------------------------------
+| Shipping Address
+|--------------------------------------------------------------------------
+*/
+
+
+
+$address = $this->customerAddress->find(
+    (int) $order['cus_address_id']
+);
+
+if (
+    $address &&
+    (int) $address['cus_id'] === (int) $order['customer_id']
+) {
+    $order['shipping_address'] = [
+        'address_id' => $address['address_id'],
+        'address_name' => $address['address_name'],
+        'full_address' => $address['full_address'],
+        'gov_id' => $address['gov_id'],
+        'city_id' => $address['city_id'],
+        'zip_code' => $address['zip_code'],
+    ];
+} else {
+    $order['shipping_address'] = null;
+}
+
+/*
+|--------------------------------------------------------------------------
+| Payment Method Details
+|--------------------------------------------------------------------------
+*/
+
+$paymentMethod = $this->paymentMethod->find(
+    (int) $order['payment_method_id']
+);
+
+$order['payment_method'] = $paymentMethod
+    ? [
+        'payment_method_id' => $paymentMethod['payment_method_id'],
+        'payment_name_AR' => $paymentMethod['payment_name_AR'],
+        'payment_name_EN' => $paymentMethod['payment_name_EN'],
+        'payment_code' => $paymentMethod['payment_code'],
+    ]
+    : null;
+
+/*
+|--------------------------------------------------------------------------
+| Order Items
+|--------------------------------------------------------------------------
+*/
+
+$orderItems = $this->orderItem
+    ->where(
+        'order_id',
+        '=',
+        $orderId
+    )
+    ->get();
+
+foreach ($orderItems as &$orderItem) {
+
+    // جلب بيانات المنتج والصورة والمجسم
+    $product = $this->product->find(
+        (int) $orderItem['product_id']
+    );
+
+    $orderItem['image'] = $product['image'] ?? null;
+    $orderItem['model_url'] = $product['model_url'] ?? null;
+
+    // قراءة خصائص الـ Variant المحفوظة وقت الشراء
+    $attributes = $orderItem['variant_attributes_snapshot'] ?? null;
+
+    if (is_string($attributes) && $attributes !== '') {
+        $decodedAttributes = json_decode($attributes, true);
+
+        $orderItem['attributes'] = is_array($decodedAttributes)
+            ? $decodedAttributes
+            : [];
+    } elseif (is_array($attributes)) {
+        $orderItem['attributes'] = $attributes;
+    } else {
+        $orderItem['attributes'] = [];
     }
+
+    unset($orderItem['variant_attributes_snapshot']);
+}
+
+unset($orderItem);
+
+$order['items'] = $orderItems;
+
+return $order;
+    
+        }
 
     /*
     |--------------------------------------------------------------------------
@@ -975,6 +1540,176 @@ class OrderService
             )
             ->get();
     }
+
+    /*
+|--------------------------------------------------------------------------
+| Vendor Set Order Shipping
+|--------------------------------------------------------------------------
+*/
+
+public function updateOrderShipping(
+    array $authUser,
+    int $orderId,
+    float $shippingAmount
+): array {
+
+    $vendorId = $this->currentVendorId($authUser);
+
+    // Validate shipping amount
+    if (
+        !is_finite($shippingAmount) ||
+        $shippingAmount < 0 ||
+        $shippingAmount > 1000000
+    ) {
+        throw new RuntimeException(
+            'Invalid shipping amount',
+            422
+        );
+    }
+
+    $shippingAmount = round($shippingAmount, 2);
+
+    $db = Database::connection();
+
+    try {
+
+        $db->beginTransaction();
+
+        // Lock order while updating its financial data
+        $stmt = $db->prepare(
+            'SELECT *
+             FROM shop_stores_orders
+             WHERE order_id = ?
+             LIMIT 1
+             FOR UPDATE'
+        );
+
+        $stmt->execute([$orderId]);
+
+        $order = $stmt->fetch(\PDO::FETCH_ASSOC);
+
+        if (!$order) {
+            throw new RuntimeException(
+                'Order not found',
+                404
+            );
+        }
+
+        // Verify that this order belongs to the vendor
+        $store = $this->store->find(
+            (int) $order['store_id']
+        );
+
+        if (
+            !$store ||
+            (int) $store['Vendors_com_id'] !== $vendorId
+        ) {
+            throw new RuntimeException(
+                'You are not authorized to update this order shipping',
+                403
+            );
+        }
+
+        // Shipping can only be changed before processing
+        $currentStatus = strtoupper(
+            trim($order['order_status'] ?? '')
+        );
+
+        if (!in_array(
+            $currentStatus,
+            ['PENDING', 'CONFIRMED'],
+            true
+        )) {
+            throw new RuntimeException(
+                'Shipping can only be updated while the order is pending or confirmed',
+                422
+            );
+        }
+
+        // Do not modify an already paid order
+        if (
+            strtoupper(trim($order['payment_status'] ?? ''))
+            !== 'UNPAID'
+        ) {
+            throw new RuntimeException(
+                'Shipping cannot be changed for an already paid order',
+                422
+            );
+        }
+
+        // Recalculate tax on discounted subtotal
+        $subtotal = round(
+            (float) $order['subtotal'],
+            2
+        );
+
+        $discountAmount = round(
+            (float) ($order['discount_amount'] ?? 0),
+            2
+        );
+
+        $taxableAmount = max(
+            0,
+            $subtotal - $discountAmount
+        );
+
+        $taxAmount = round(
+            $taxableAmount * self::TAX_RATE,
+            2
+        );
+
+        $totalAmount = round(
+            $subtotal
+            - $discountAmount
+            + $taxAmount
+            + $shippingAmount,
+            2
+        );
+
+        // Update order financial values
+        $updateOrder = $db->prepare(
+            'UPDATE shop_stores_orders
+             SET shipping_amount = ?,
+                 tax_amount = ?,
+                 total_amount = ?,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE order_id = ?'
+        );
+
+        $updateOrder->execute([
+            $shippingAmount,
+            $taxAmount,
+            $totalAmount,
+            $orderId
+        ]);
+
+        // Keep payment transaction amount synchronized
+        $updatePayment = $db->prepare(
+            'UPDATE shop_payment_transactions
+             SET total = ?
+             WHERE order_id = ?'
+        );
+
+        $updatePayment->execute([
+            $totalAmount,
+            $orderId
+        ]);
+
+        $db->commit();
+
+        $updatedOrder = $this->order->find($orderId);
+
+        return $updatedOrder;
+
+    } catch (\Throwable $e) {
+
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+
+        throw $e;
+    }
+}
 
     /*
     |--------------------------------------------------------------------------
@@ -1133,58 +1868,65 @@ class OrderService
         | Return Stock
         |
         */
+if (
+    $status === 'CANCELLED' &&
+    $currentStatus !== 'CANCELLED'
+) {
+    $db = Database::connection();
 
-        if (
-            $status === 'CANCELLED' &&
-            $currentStatus !== 'CANCELLED'
-        ) {
+    $orderItems = $this->orderItem
+        ->where('order_id', '=', $orderId)
+        ->get();
 
-            $orderItems =
-                $this->orderItem
-                    ->where(
-                        'order_id',
-                        '=',
-                        $orderId
-                    )
-                    ->get();
+    foreach ($orderItems as $orderItem) {
+        $productId = (int) $orderItem['product_id'];
+        $quantity = (float) $orderItem['quantity'];
 
-            foreach (
-                $orderItems
-                as $orderItem
-            ) {
+        $variantId = !empty($orderItem['variant_id'])
+            ? (int) $orderItem['variant_id']
+            : null;
 
-                $product =
-                    $this->product->find(
-                        (int) $orderItem[
-                            'product_id'
-                        ]
-                    );
+        if ($variantId !== null) {
+            $stmt = $db->prepare(
+                'UPDATE shop_product_variants
+                 SET stock_quantity = stock_quantity + ?
+                 WHERE variant_id = ?
+                   AND product_id = ?'
+            );
 
-                if ($product) {
+            $stmt->execute([
+                $quantity,
+                $variantId,
+                $productId
+            ]);
 
-                    $restoredStock =
-                        (int) (
-                            $product[
-                                'stock_quantity'
-                            ] ?? 0
-                        )
-                        +
-                        (int) $orderItem[
-                            'quantity'
-                        ];
+            if ($stmt->rowCount() !== 1) {
+                throw new RuntimeException(
+                    "Failed to restore variant stock: {$variantId}",
+                    500
+                );
+            }
+        } else {
+            $stmt = $db->prepare(
+                'UPDATE shop_vendors_products
+                 SET stock_quantity = stock_quantity + ?
+                 WHERE product_id = ?'
+            );
 
-                    $this->product->update(
-                        (int) $orderItem[
-                            'product_id'
-                        ],
-                        [
-                            'stock_quantity' =>
-                                $restoredStock
-                        ]
-                    );
-                }
+            $stmt->execute([
+                $quantity,
+                $productId
+            ]);
+
+            if ($stmt->rowCount() !== 1) {
+                throw new RuntimeException(
+                    "Failed to restore product stock: {$productId}",
+                    500
+                );
             }
         }
+    }
+}
 
         /*
         |--------------------------------------------------------------------------

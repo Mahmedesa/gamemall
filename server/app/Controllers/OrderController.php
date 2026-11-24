@@ -204,6 +204,50 @@ class OrderController
         }
     }
 
+
+/**
+ * Cancel customer's own order
+ *
+ * POST /api/customer/orders/cancel
+ *
+ * Body:
+ * {
+ *     "order_id": 1
+ * }
+ */
+public function cancel(): void
+{
+    try {
+
+        $authUser = $this->authUser();
+
+        $data = $this->getRequestData();
+
+        $orderId = $this->resolveId(
+            $data,
+            'order_id'
+        );
+
+        $result = $this->orderService->cancelCustomerOrder(
+            $authUser,
+            $orderId
+        );
+
+        Response::success(
+            $result,
+            'Order cancelled successfully'
+        );
+
+    } catch (Throwable $e) {
+
+        Response::error(
+            $e->getMessage(),
+            $this->statusFromException($e)
+        );
+    }
+}
+
+
     /**
      * Show one order
      *
@@ -291,6 +335,62 @@ class OrderController
             );
         }
     }
+
+    /**
+ * Update order shipping amount
+ *
+ * POST /api/vendor/orders/update-shipping
+ *
+ * Body:
+ * {
+ *     "order_id": 15,
+ *     "shipping_amount": 70
+ * }
+ */
+public function updateShipping(): void
+{
+    try {
+
+        $authUser = $this->authUser();
+
+        $data = $this->getRequestData();
+
+        $orderId = $this->resolveId(
+            $data,
+            'order_id'
+        );
+
+        if (
+            !isset($data['shipping_amount']) ||
+            !is_numeric($data['shipping_amount'])
+        ) {
+            throw new RuntimeException(
+                'A valid shipping_amount is required',
+                422
+            );
+        }
+
+        $shippingAmount = (float) $data['shipping_amount'];
+
+        $result = $this->orderService->updateOrderShipping(
+            $authUser,
+            $orderId,
+            $shippingAmount
+        );
+
+        Response::success(
+            $result,
+            'Order shipping updated successfully'
+        );
+
+    } catch (Throwable $e) {
+
+        Response::error(
+            $e->getMessage(),
+            $this->statusFromException($e)
+        );
+    }
+}
 
     /**
      * Update order status

@@ -1,6 +1,9 @@
+
 RewriteEngine On
 
+
+# Route API requests through index.php,
+# while serving existing files such as product images directly.
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
-
 RewriteRule ^ index.php [QSA,L]

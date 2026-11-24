@@ -6,6 +6,8 @@ import Mall from "./Pages/Mall";
 
 import VendorDashboard from "./Pages/vendor/VendorDashboard";
 import VendorStoreEditor from "./Componant/Mall/VendorStoreEditor";
+import VendorProductsPage from "./Pages/vendor/VendorProductsPage";
+import VendorOrdersPage from "./Pages/vendor/VendorOrdersPage";
 
 function App() {
     return (
@@ -39,6 +41,15 @@ function App() {
                     path="/vendor/store/:storeId"
                     element={<VendorStoreEditor />}
                 />
+                <Route
+    path="/vendor/store/:storeId/products"
+    element={<VendorProductsPage />}
+/>
+
+<Route
+    path="/vendor/store/:storeId/orders"
+    element={<VendorOrdersPage />}
+/>
 
             </Routes>
         </BrowserRouter>

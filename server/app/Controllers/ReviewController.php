@@ -68,42 +68,48 @@ class ReviewController
         return (int) $value;
     }
 
-    private function statusFromException(Throwable $e): int
-    {
-        $code = $e->getCode();
+    
+private function statusFromException(Throwable $e): int
+{
+    $code = (int) $e->getCode();
 
-        if (in_array($code, [401, 403, 404, 422], true)) {
-            return $code;
-        }
-
-        return 400;
+    if (in_array($code, [401, 403, 404, 409, 422], true)) {
+        return $code;
     }
 
-    /**
-     * تقييمات منتج معين (عامة - بدون تسجيل دخول)
-     * GET /api/reviews/product?product_id=1
-     */
-    public function byProduct(): void
-    {
-        try {
+    return 400;
+}
 
-            $productId = $this->resolveId('product_id');
 
-            $result = $this->reviewService->listByProduct($productId);
+    
+/**
+ * تقييمات منتج معين - Vendor فقط
+ * GET /api/reviews/product?product_id=1
+ */
+public function byProduct(): void
+{
+    try {
+        $authUser = Auth::user();
+        $productId = $this->resolveId('product_id');
 
-            Response::success(
-                $result,
-                'Product reviews fetched successfully'
-            );
+        $result = $this->reviewService->listByProduct(
+            $productId,
+            $authUser
+        );
 
-        } catch (Throwable $e) {
+        Response::success(
+            $result,
+            'Product reviews fetched successfully'
+        );
 
-            Response::error(
-                $e->getMessage(),
-                $this->statusFromException($e)
-            );
-        }
+    } catch (Throwable $e) {
+        Response::error(
+            $e->getMessage(),
+            $this->statusFromException($e)
+        );
     }
+}
+
 
     /**
      * تقييمات محل معين (عامة - بدون تسجيل دخول)

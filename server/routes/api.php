@@ -14,13 +14,16 @@ use App\Controllers\OrderController;
 use App\Controllers\UnitController;
 use App\Controllers\AddressController;
 use App\Controllers\ReviewController;
+use App\Controllers\StoreReviewController;
 use App\Controllers\PaymentController;
 use App\Controllers\GameController;
 use App\Controllers\MallController;
 use App\Controllers\CurrencyController;
 use App\Controllers\RentalController;
 use App\Controllers\StoreLayoutController;
+use App\Controllers\LocationController;
 use App\Http\Controllers\PaymobCallbackController;
+use App\Controllers\AudioController;
 
 /** @var App\Core\Router $router */
 
@@ -198,6 +201,141 @@ $router->post(
     ]
 );
 
+
+
+$router->get(
+    '/api/vendor/products/attributes',
+    [ProductController::class, 'attributes'],
+    [
+        AuthMiddleware::class,
+        [
+            RoleMiddleware::class,
+            'vendor'
+        ]
+    ]
+);
+
+// GET all shared product attributes
+$router->get(
+    '/api/vendor/products/attributes/all',
+    [ProductController::class, 'allAttributes'],
+    [
+        AuthMiddleware::class,
+        [
+            RoleMiddleware::class,
+            'vendor'
+        ]
+    ]
+);
+
+// CREATE shared product attribute
+$router->post(
+    '/api/vendor/products/attributes/create',
+    [ProductController::class, 'createAttribute'],
+    [
+        AuthMiddleware::class,
+        [
+            RoleMiddleware::class,
+            'vendor'
+        ]
+    ]
+);
+
+// CREATE attribute value
+$router->post(
+    '/api/vendor/products/attributes/values/create',
+    [ProductController::class, 'createAttributeValue'],
+    [
+        AuthMiddleware::class,
+        [
+            RoleMiddleware::class,
+            'vendor'
+        ]
+    ]
+);
+
+// ASSIGN attribute to product
+$router->post(
+    '/api/vendor/products/attributes/assign',
+    [ProductController::class, 'assignAttributeToProduct'],
+    [
+        AuthMiddleware::class,
+        [
+            RoleMiddleware::class,
+            'vendor'
+        ]
+    ]
+);
+
+$router->get(
+    '/api/vendor/products/variants',
+    [ProductController::class, 'variants'],
+    [
+        AuthMiddleware::class,
+        [
+            RoleMiddleware::class,
+            'vendor'
+        ]
+    ]
+);
+
+
+$router->post(
+    '/api/vendor/products/variants/create',
+    [ProductController::class, 'createVariant'],
+    [
+        AuthMiddleware::class,
+        [
+            RoleMiddleware::class,
+            'vendor'
+        ]
+    ]
+);
+
+
+$router->post(
+    '/api/vendor/products/variants/update',
+    [ProductController::class, 'updateVariant'],
+    [
+        AuthMiddleware::class,
+        [
+            RoleMiddleware::class,
+            'vendor'
+        ]
+    ]
+);
+
+
+$router->post(
+    '/api/vendor/products/variants/deactivate',
+    [ProductController::class, 'deactivateVariant'],
+    [
+        AuthMiddleware::class,
+        [
+            RoleMiddleware::class,
+            'vendor'
+        ]
+    ]
+);
+
+$router->post(
+    '/api/vendor/products/variants/activate',
+    [ProductController::class, 'activateVariant'],
+    [
+        AuthMiddleware::class,
+        [
+            RoleMiddleware::class,
+            'vendor'
+        ]
+    ]
+);
+
+$router->get(
+    '/api/products/variants',
+    [ProductController::class, 'publicVariants']
+);
+
+
 /*
 |--------------------------------------------------------------------------
 | Category / Department / Brand / Unit Routes (Public - no auth required)
@@ -227,6 +365,22 @@ $router->get(
 $router->get(
     '/api/units/show',
     [UnitController::class, 'show']
+);
+
+/*
+|--------------------------------------------------------------------------
+| Governorates & Cities Routes (Public)
+|--------------------------------------------------------------------------
+*/
+
+$router->get(
+    '/api/governorates',
+    [LocationController::class, 'governorates']
+);
+
+$router->get(
+    '/api/cities',
+    [LocationController::class, 'cities']
 );
 
 /*
@@ -306,6 +460,19 @@ $router->post(
         ]
     ]
 );
+
+$router->post(
+    '/api/vendor/orders/update-shipping',
+    [OrderController::class, 'updateShipping'],
+    [
+        AuthMiddleware::class,
+        [
+            RoleMiddleware::class,
+            'vendor'
+        ]
+    ]
+);
+
 $router->get(
     '/api/customer/orders',
     [OrderController::class, 'myOrders'],
@@ -317,6 +484,19 @@ $router->get(
         ]
     ]
 );
+
+$router->post(
+    '/api/customer/orders/cancel',
+    [OrderController::class, 'cancel'],
+    [
+        AuthMiddleware::class,
+        [
+            RoleMiddleware::class,
+            'customer'
+        ]
+    ]
+);
+
 $router->get(
     '/api/orders/show',
     [OrderController::class, 'show'],
@@ -414,14 +594,29 @@ $router->post(
 | Review Routes
 |--------------------------------------------------------------------------
 */
+
+// Product reviews - Vendor only
+// البائع يشوف تقييمات المنتجات التابعة لمتاجره فقط
 $router->get(
     '/api/reviews/product',
-    [ReviewController::class, 'byProduct']
+    [ReviewController::class, 'byProduct'],
+    [
+        AuthMiddleware::class,
+        [
+            RoleMiddleware::class,
+            'vendor'
+        ]
+    ]
 );
+
+// Store reviews - Public
+// تقييمات المتجر العامة متاحة للعملاء والزوار
 $router->get(
     '/api/reviews/store',
-    [ReviewController::class, 'byStore']
+    [StoreReviewController::class, 'byStore']
 );
+
+// Customer Product Reviews
 $router->get(
     '/api/customer/reviews',
     [ReviewController::class, 'myReviews'],
@@ -433,6 +628,7 @@ $router->get(
         ]
     ]
 );
+
 $router->post(
     '/api/customer/reviews',
     [ReviewController::class, 'store'],
@@ -444,6 +640,7 @@ $router->post(
         ]
     ]
 );
+
 $router->post(
     '/api/customer/reviews/update',
     [ReviewController::class, 'update'],
@@ -455,6 +652,7 @@ $router->post(
         ]
     ]
 );
+
 $router->post(
     '/api/customer/reviews/delete',
     [ReviewController::class, 'destroy'],
@@ -466,6 +664,34 @@ $router->post(
         ]
     ]
 );
+
+// Customer Store Reviews
+// إضافة تقييم متجر بعد استلام الطلب
+$router->post(
+    '/api/customer/store-reviews',
+    [StoreReviewController::class, 'store'],
+    [
+        AuthMiddleware::class,
+        [
+            RoleMiddleware::class,
+            'customer'
+        ]
+    ]
+);
+
+// عرض تقييمات المتاجر التي أضافها العميل الحالي
+$router->get(
+    '/api/customer/store-reviews',
+    [StoreReviewController::class, 'myReviews'],
+    [
+        AuthMiddleware::class,
+        [
+            RoleMiddleware::class,
+            'customer'
+        ]
+    ]
+);
+
 
 /* |-------------------------------------------------------------------------- | Payment Routes |-------------------------------------------------------------------------- */ /* * Get active payment methods * * GET /api/payment/methods * * أي User authenticated يقدر يشوف طرق الدفع. */
 $router->get(
@@ -606,6 +832,15 @@ $router->post(
     ]
 );
 
+$router->post(
+    '/api/vendor/orders/confirm-cash-payment',
+    [PaymentController::class, 'confirmCashPayment'],
+    [
+        AuthMiddleware::class,
+        [RoleMiddleware::class, 'vendor']
+    ]
+);
+
 // Public Catalog
 $router->get(
     '/api/stores',
@@ -679,29 +914,199 @@ $router->post('/api/paymob/callback/processed', [PaymobCallbackController::class
 // ============================================================
 
 // GET layout
-// /api/vendor/store-layout?store_id=1
 $router->get(
     '/api/vendor/store-layout',
-    [StoreLayoutController::class, 'index']
+    [StoreLayoutController::class, 'index'],
+    [
+        AuthMiddleware::class,
+        [
+            RoleMiddleware::class,
+            'vendor'
+        ]
+    ]
 );
 
 // CREATE layout item
-// POST /api/vendor/store-layout
 $router->post(
     '/api/vendor/store-layout',
-    [StoreLayoutController::class, 'store']
+    [StoreLayoutController::class, 'store'],
+    [
+        AuthMiddleware::class,
+        [
+            RoleMiddleware::class,
+            'vendor'
+        ]
+    ]
 );
 
 // UPDATE layout item
-// POST /api/vendor/store-layout/update
 $router->post(
     '/api/vendor/store-layout/update',
-    [StoreLayoutController::class, 'update']
+    [StoreLayoutController::class, 'update'],
+    [
+        AuthMiddleware::class,
+        [
+            RoleMiddleware::class,
+            'vendor'
+        ]
+    ]
 );
 
 // DELETE layout item
-// POST /api/vendor/store-layout/delete
 $router->post(
     '/api/vendor/store-layout/delete',
-    [StoreLayoutController::class, 'destroy']
+    [StoreLayoutController::class, 'destroy'],
+    [
+        AuthMiddleware::class,
+        [
+            RoleMiddleware::class,
+            'vendor'
+        ]
+    ]
+);
+
+
+$router->get(
+    '/api/stores/layout',
+    [StoreLayoutController::class, 'publicIndex']
+);
+
+// ============================================================
+// STORE PRODUCT PLACEMENTS
+// ============================================================
+
+// GET product placements
+$router->get(
+    '/api/vendor/store-layout/products',
+    [StoreLayoutController::class, 'productPlacements'],
+    [
+        AuthMiddleware::class,
+        [
+            RoleMiddleware::class,
+            'vendor'
+        ]
+    ]
+);
+
+// SAVE product placement
+$router->post(
+    '/api/vendor/store-layout/products/save',
+    [StoreLayoutController::class, 'saveProductPlacement'],
+    [
+        AuthMiddleware::class,
+        [
+            RoleMiddleware::class,
+            'vendor'
+        ]
+    ]
+);
+
+// DELETE product placement
+$router->post(
+    '/api/vendor/store-layout/products/delete',
+    [StoreLayoutController::class, 'deleteProductPlacement'],
+    [
+        AuthMiddleware::class,
+        [
+            RoleMiddleware::class,
+            'vendor'
+        ]
+    ]
+);
+
+
+/*
+|--------------------------------------------------------------------------
+| AUDIO / PLAYLIST ROUTES
+|--------------------------------------------------------------------------
+*/
+
+// ============================================================
+// PUBLIC PLAYLISTS
+// ============================================================
+
+$router->get(
+    '/api/audio/mall',
+    [AudioController::class, 'mallIndex']
+);
+
+$router->get(
+    '/api/audio/store',
+    [AudioController::class, 'storeIndex']
+);
+
+
+// ============================================================
+// ADMIN - MALL AUDIO
+// ============================================================
+
+$router->get(
+    '/api/admin/audio/mall',
+    [AudioController::class, 'adminMallIndex'],
+    [
+        AuthMiddleware::class
+    ]
+);
+
+$router->post(
+    '/api/admin/audio/mall/upload',
+    [AudioController::class, 'adminMallUpload'],
+    [
+        AuthMiddleware::class
+    ]
+);
+
+
+// ============================================================
+// VENDOR - STORE AUDIO
+// ============================================================
+
+$router->get(
+    '/api/vendor/audio',
+    [AudioController::class, 'vendorIndex'],
+    [
+        AuthMiddleware::class,
+        [
+            RoleMiddleware::class,
+            'vendor'
+        ]
+    ]
+);
+
+$router->post(
+    '/api/vendor/audio/upload',
+    [AudioController::class, 'vendorUpload'],
+    [
+        AuthMiddleware::class,
+        [
+            RoleMiddleware::class,
+            'vendor'
+        ]
+    ]
+);
+
+
+// ============================================================
+// UPDATE / DELETE
+// Ownership and scope are checked inside AudioService
+// ============================================================
+
+$router->post(
+    '/api/audio/update',
+    [AudioController::class, 'update'],
+    [
+        AuthMiddleware::class
+    ]
+);
+
+$router->post(
+    '/api/audio/delete',
+    [AudioController::class, 'destroy'],
+    [
+        AuthMiddleware::class
+    ]
+);
+$router->get(
+    '/api/audio/playback',
+    [AudioController::class, 'playback']
 );

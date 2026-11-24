@@ -21,11 +21,14 @@ import AvatarCustomizer from "../Componant/Mall/AvatarCustomizer";
 import { DEFAULT_CUSTOMIZATION } from "../Componant/Mall/AvatarBody";
 import { useAuth } from "../context/AuthContext";
 import { createStoreLayout } from "../Componant/Mall/StoreLayout";
-import VendorStoreEditor from "../Componant/Mall/VendorStoreEditor";
+import CartPanel from "../Componant/Mall/Cart/CartPanel";
+import MyOrders from "../Componant/Mall/Order/MyOrders";
+
 
 const AVATAR_STORAGE_KEY = "mall_avatar_customization";
 
 const API_BASE_URL = "http://localhost/gmaemalling/server/public";
+const SERVER_BASE_URL = "http://localhost/gmaemalling/server";
 
 const ESCALATOR_LEFT_GROUND = [-33.5, 0, 0];
 const ESCALATOR_LEFT_SECOND = [-20.5, 5.5, 0];
@@ -64,6 +67,73 @@ function mapApiStore(store) {
         vendorId: store.Vendors_com_id,
         shopLogo: store.shop_logo,
         shopSpecializes: store.shop_specializes,
+        storeRating: store.store_rating || {
+    average_rating: 0,
+    reviews_count: 0,
+},
+    };
+}
+
+function getCustomerPrice(item, product = null) {
+    const originalPrice = Number(
+        item?.selling_price ?? item?.original_price ?? 0
+    );
+
+    const discountEnabled =
+        Number(item?.discount_enabled ?? product?.discount_enabled ?? 0) === 1;
+
+    // نفضّل السعر النهائي المحسوب من الـ Backend
+    if (
+        discountEnabled &&
+        item?.final_price !== undefined &&
+        item?.final_price !== null
+    ) {
+        return {
+            originalPrice,
+            finalPrice: Number(item.final_price),
+            discountAmount: Number(
+                item.discount_amount ?? originalPrice - Number(item.final_price)
+            ),
+            hasDiscount: Number(item.final_price) < originalPrice,
+        };
+    }
+
+    if (!discountEnabled) {
+        return {
+            originalPrice,
+            finalPrice: originalPrice,
+            discountAmount: 0,
+            hasDiscount: false,
+        };
+    }
+
+    const discountType =
+        item?.discount_type || product?.discount_type || "percentage";
+
+    const discountValue = Number(
+        item?.discount_value ?? product?.discount_value ?? 0
+    );
+
+    let discountAmount = 0;
+
+    if (discountType === "percentage") {
+        discountAmount = originalPrice * (discountValue / 100);
+    } else if (discountType === "fixed") {
+        discountAmount = discountValue;
+    }
+
+    discountAmount = Math.min(
+        Math.max(0, discountAmount),
+        originalPrice
+    );
+
+    const finalPrice = Math.max(0, originalPrice - discountAmount);
+
+    return {
+        originalPrice,
+        finalPrice,
+        discountAmount,
+        hasDiscount: discountAmount > 0,
     };
 }
 
@@ -676,6 +746,7 @@ function MallScene({
     avatarCustomization,
     isInsideStore,
     avatarStartPosition,
+    onProductSelect,
 }) { 
     return (
         <>
@@ -695,6 +766,7 @@ function MallScene({
     <StoreInterior
         store={activeStore}
         onExit={onExitStore}
+        onProductSelect={onProductSelect}
     />
 )}
 
@@ -1014,7 +1086,18 @@ function MiniMap({ stores, avatarPos }) {
     );
 }
 
-
+const playerButtonStyle = {
+    width: "100%",
+    padding: "12px",
+    borderRadius: "9px",
+    border: "1px solid rgba(124,60,255,0.35)",
+    background: "rgba(30,38,58,0.9)",
+    color: "#fff",
+    fontSize: "13px",
+    fontWeight: "bold",
+    textAlign: "right",
+    cursor: "pointer",
+};
 
 /* =========================================================
    MAIN MALL
@@ -1057,10 +1140,47 @@ const vendorStoreId = user?.store_id; // أو المعرف الخاص بمحله
 
     const [showCustomizer, setShowCustomizer] = useState(false);
 
+    const [storeProducts, setStoreProducts] = useState([]);
+const [productsLoading, setProductsLoading] = useState(false);
+// Player Dashboard
+const [showCart, setShowCart] = useState(false);
+const [showPlayerPanel, setShowPlayerPanel] = useState(false);
+const [productsError, setProductsError] = useState("");
+const [selectedProduct, setSelectedProduct] = useState(null);
+const [selectedImageIndex, setSelectedImageIndex] = useState(0);
+const [selectedProductVariants, setSelectedProductVariants] = useState([]);
+const [selectedVariant, setSelectedVariant] = useState(null);
+const [cartQuantity, setCartQuantity] = useState(1);
+const [cartLoading, setCartLoading] = useState(false);
+const [cartMessage, setCartMessage] = useState("");
+const [cartMessageType, setCartMessageType] = useState("");
+const [showMyOrders, setShowMyOrders] = useState(false);
+const [storeReviews, setStoreReviews] = useState([]);
+const [storeReviewsSummary, setStoreReviewsSummary] = useState({
+    average_rating: 0,
+    reviews_count: 0,
+    rating_breakdown: {
+        1: 0,
+        2: 0,
+        3: 0,
+        4: 0,
+        5: 0,
+    },
+});
+const [reviewsLoading, setReviewsLoading] = useState(false);
+const [reviewsError, setReviewsError] = useState("");
+const [showStoreReviews, setShowStoreReviews] = useState(false);
+const [isMusicEnabled, setIsMusicEnabled] = useState(true);
+
     const isMobile = useIsMobile();
 
     const avatarMeshRef = useRef(null);
     const controlsRef = useRef(null);
+    const audioRef = useRef(null);
+
+const hasUserInteractedRef = useRef(false);
+const currentTrackIdRef = useRef(null);
+const latestServerPositionRef = useRef(0);
     const storesRef = useRef([]);
 
     // باقي الكود...
@@ -1107,6 +1227,271 @@ const canMove = useMemo(() => {
         }
     };
 
+
+// ==========================================
+// BACKGROUND MUSIC SYSTEM
+// ==========================================
+
+// ==========================================
+// SYNCHRONIZED BACKGROUND MUSIC SYSTEM
+// ==========================================
+
+// 1) مزامنة الموسيقى مع السيرفر
+useEffect(() => {
+    let cancelled = false;
+    let intervalId = null;
+    let requestInProgress = false;
+
+    const audio = audioRef.current;
+    if (!audio) return;
+
+    const storeId =
+        isInsideStore && activeStore?.storeId
+            ? Number(activeStore.storeId)
+            : null;
+
+    const playbackUrl = storeId
+        ? `${API_BASE_URL}/api/audio/playback?scope=store&store_id=${encodeURIComponent(storeId)}`
+        : `${API_BASE_URL}/api/audio/playback?scope=mall`;
+
+    // نبدأ مزامنة جديدة عند الانتقال بين المول والمتجر
+    currentTrackIdRef.current = null;
+
+    const playAudio = async () => {
+        if (!audio.src) return;
+
+        try {
+            await audio.play();
+        } catch (error) {
+            // المتصفح قد يمنع التشغيل التلقائي قبل تفاعل المستخدم
+            // سنعيد المحاولة عند أول تفاعل من المستخدم
+        }
+    };
+
+    const syncPlayback = async () => {
+        if (cancelled || requestInProgress) return;
+
+        requestInProgress = true;
+
+        const requestStartedAt = performance.now();
+
+        try {
+            const response = await fetch(playbackUrl, {
+                method: "GET",
+                headers: {
+                    Accept: "application/json",
+                },
+                cache: "no-store",
+            });
+
+            if (!response.ok) {
+                throw new Error(`Audio API error: ${response.status}`);
+            }
+
+            const result = await response.json();
+
+            if (cancelled) return;
+
+            if (!result.success) {
+                throw new Error(
+                    result.message || "Failed to fetch audio playback"
+                );
+            }
+
+            const data = result.data;
+            const track = data?.track;
+
+            // لا توجد أغنية متاحة في الـ Playlist
+            if (!track || !track.file_path) {
+                audio.pause();
+                audio.removeAttribute("src");
+                audio.load();
+
+                currentTrackIdRef.current = null;
+                latestServerPositionRef.current = 0;
+
+                return;
+            }
+
+            const trackId = Number(track.track_id);
+            const serverPosition = Math.max(
+                0,
+                Number(data.position) || 0
+            );
+
+            const duration = Number(track.duration) || 0;
+
+            const requestEndedAt = performance.now();
+            const requestDuration =
+                (requestEndedAt - requestStartedAt) / 1000;
+
+            // نضيف نصف وقت الطلب لتعويض تأخير الشبكة
+            let correctedPosition =
+                serverPosition + requestDuration / 2;
+
+            if (duration > 0) {
+                correctedPosition = Math.min(
+                    correctedPosition,
+                    Math.max(0, duration - 0.1)
+                );
+            }
+
+            latestServerPositionRef.current = correctedPosition;
+
+            const isNewTrack =
+                currentTrackIdRef.current !== trackId;
+
+            // تغيير مصدر الصوت فقط عند تغيير الأغنية
+            if (isNewTrack) {
+                currentTrackIdRef.current = trackId;
+
+                const cleanPath = String(track.file_path).replace(
+                    /^\/+/,
+                    ""
+                );
+
+                const audioUrl = `${SERVER_BASE_URL}/${cleanPath}`;
+
+                audio.pause();
+
+                audio.src = audioUrl;
+                audio.load();
+
+                const applyPositionAndPlay = async () => {
+                    if (cancelled) return;
+
+                    try {
+                        const targetPosition =
+                            latestServerPositionRef.current;
+
+                        if (Number.isFinite(targetPosition)) {
+                            audio.currentTime = targetPosition;
+                        }
+                    } catch (error) {
+                        // نتجاهل أي خطأ مؤقت في ضبط موضع الصوت
+                    }
+
+                    await playAudio();
+                };
+
+                if (audio.readyState >= 1) {
+                    await applyPositionAndPlay();
+                } else {
+                    audio.addEventListener(
+                        "loadedmetadata",
+                        applyPositionAndPlay,
+                        { once: true }
+                    );
+                }
+
+                return;
+            }
+
+            // نفس الأغنية: نراجع الفرق بين موضع السيرفر والمتصفح
+            if (audio.readyState >= 1) {
+                const currentPosition = audio.currentTime;
+                const difference = Math.abs(
+                    currentPosition - correctedPosition
+                );
+
+                // نصحح المزامنة فقط لو الفرق أكبر من 1.5 ثانية
+                if (difference > 1.5) {
+                    try {
+                        audio.currentTime = correctedPosition;
+                    } catch (error) {
+                        // نتجاهل الخطأ ونحاول في المزامنة التالية
+                    }
+                }
+            }
+
+            // لو الصوت متوقف نحاول تشغيله مرة أخرى
+            if (audio.paused) {
+                await playAudio();
+            }
+        } catch (error) {
+            if (!cancelled) {
+                console.error("Audio synchronization error:", error);
+            }
+        } finally {
+            requestInProgress = false;
+        }
+    };
+
+    // أول مزامنة فور الدخول
+    syncPlayback();
+
+    // تحديث حالة التشغيل من السيرفر كل 3 ثوانٍ
+    intervalId = window.setInterval(syncPlayback, 3000);
+
+    return () => {
+        cancelled = true;
+
+        if (intervalId) {
+            window.clearInterval(intervalId);
+        }
+
+        audio.pause();
+        audio.removeAttribute("src");
+        audio.load();
+
+        currentTrackIdRef.current = null;
+    };
+}, [isInsideStore, activeStore?.storeId]);
+
+
+// 2) التحكم في كتم الصوت محليًا فقط
+useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+
+    audio.muted = !isMusicEnabled;
+}, [isMusicEnabled]);
+
+
+// 3) إعادة محاولة التشغيل بعد أول تفاعل من المستخدم
+useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+
+    const handleUserInteraction = async () => {
+        hasUserInteractedRef.current = true;
+
+        if (!audio.src) return;
+
+        try {
+            // نستخدم آخر موضع وصلنا له من السيرفر
+            if (audio.readyState >= 1) {
+                const targetPosition =
+                    latestServerPositionRef.current;
+
+                if (Number.isFinite(targetPosition)) {
+                    const difference = Math.abs(
+                        audio.currentTime - targetPosition
+                    );
+
+                    if (difference > 1.5) {
+                        audio.currentTime = targetPosition;
+                    }
+                }
+            }
+
+            await audio.play();
+        } catch (error) {
+            // قد يظل المتصفح مانعًا للتشغيل؛ ستتم إعادة المحاولة لاحقًا
+        }
+    };
+
+    window.addEventListener("pointerdown", handleUserInteraction);
+    window.addEventListener("keydown", handleUserInteraction);
+    window.addEventListener("touchstart", handleUserInteraction);
+
+    return () => {
+        window.removeEventListener("pointerdown", handleUserInteraction);
+        window.removeEventListener("keydown", handleUserInteraction);
+        window.removeEventListener("touchstart", handleUserInteraction);
+    };
+}, []);
+
     /* Fetch Stores */
     useEffect(() => {        const fetchAllStores = async () => {
             try {
@@ -1129,6 +1514,58 @@ const canMove = useMemo(() => {
 
         fetchAllStores();
     }, []);
+
+
+    useEffect(() => {
+    if (!isInsideStore || !activeStore?.storeId) {
+        setStoreProducts([]);
+        setSelectedProduct(null);
+        return;
+    }
+
+    const controller = new AbortController();
+
+    const fetchStoreProducts = async () => {
+        setProductsLoading(true);
+        setProductsError("");
+
+        try {
+            const response = await fetch(
+                `${API_BASE_URL}/api/products?store_id=${activeStore.storeId}`,
+                {
+                    headers: { Accept: "application/json" },
+                    signal: controller.signal,
+                }
+            );
+
+            const result = await response.json();
+
+            if (!response.ok || !result.success) {
+                throw new Error(
+                    result.message || "تعذر تحميل منتجات المتجر"
+                );
+            }
+
+            const products = Array.isArray(result.data)
+                ? result.data
+                : result.data?.products || [];
+
+            setStoreProducts(products);
+        } catch (error) {
+            if (error.name !== "AbortError") {
+                setProductsError(error.message);
+            }
+        } finally {
+            if (!controller.signal.aborted) {
+                setProductsLoading(false);
+            }
+        }
+    };
+
+    fetchStoreProducts();
+
+    return () => controller.abort();
+}, [isInsideStore, activeStore?.storeId]);
 
     /* Minimap position sync (throttled, not per-frame, to avoid perf hit) */
     useEffect(() => {
@@ -1265,6 +1702,57 @@ const checkStoreAccess = async (store) => {
     }
 };
 
+const loadStoreReviews = async (storeId) => {
+    if (!storeId) return;
+
+    setReviewsLoading(true);
+    setReviewsError("");
+
+    try {
+        const response = await fetch(
+            `${API_BASE_URL}/api/reviews/store?store_id=${encodeURIComponent(storeId)}`,
+            {
+                headers: {
+                    Accept: "application/json",
+                },
+            }
+        );
+
+        const result = await response.json();
+
+        if (!response.ok || !result.success) {
+            throw new Error(
+                result.message || "تعذر تحميل تقييمات المتجر"
+            );
+        }
+
+        // Response::success يرجع البيانات داخل data
+        const data = result.data || {};
+        const summary = data.summary || {};
+
+        setStoreReviews(
+            Array.isArray(data.reviews) ? data.reviews : []
+        );
+
+        setStoreReviewsSummary({
+            average_rating: Number(summary.average_rating || 0),
+            reviews_count: Number(summary.reviews_count || 0),
+            rating_breakdown: {
+                1: Number(summary.rating_breakdown?.[1] || 0),
+                2: Number(summary.rating_breakdown?.[2] || 0),
+                3: Number(summary.rating_breakdown?.[3] || 0),
+                4: Number(summary.rating_breakdown?.[4] || 0),
+                5: Number(summary.rating_breakdown?.[5] || 0),
+            },
+        });
+    } catch (error) {
+        console.error("Store reviews error:", error);
+        setReviewsError(error.message);
+    } finally {
+        setReviewsLoading(false);
+    }
+};
+
     const enterStore = (store) => {
     if (!store) return;
 
@@ -1333,6 +1821,92 @@ const exitStore = () => {
         return () => window.removeEventListener("keydown", handleKeyDown);
     }, [nearEscalator, nearbyStore, isTransitioning]);
 
+    useEffect(() => {
+    if (!activeStore?.storeId || isInsideStore) return;
+
+    loadStoreReviews(activeStore.storeId);
+}, [activeStore?.storeId, isInsideStore]);
+
+    const handleAddToCart = async () => {
+    if (!token) {
+        setCartMessage("يجب تسجيل الدخول أولاً لإضافة المنتج للسلة");
+        setCartMessageType("error");
+        return;
+    }
+
+    if (!selectedProduct) return;
+
+    const quantity = Number(cartQuantity);
+
+    if (!Number.isInteger(quantity) || quantity < 1) {
+        setCartMessage("من فضلك أدخل كمية صحيحة");
+        setCartMessageType("error");
+        return;
+    }
+
+    // المنتج الذي لديه Variants يجب اختيار أحدها
+    if (
+        selectedProductVariants.length > 0 &&
+        !selectedVariant
+    ) {
+        setCartMessage("من فضلك اختر مواصفات المنتج أولاً");
+        setCartMessageType("error");
+        return;
+    }
+
+    const availableStock = selectedVariant
+        ? Number(selectedVariant.stock_quantity)
+        : Number(selectedProduct.stock_quantity);
+
+    if (quantity > availableStock) {
+        setCartMessage(`الكمية المطلوبة أكبر من المخزون المتاح (${availableStock})`);
+        setCartMessageType("error");
+        return;
+    }
+
+    setCartLoading(true);
+    setCartMessage("");
+
+    try {
+        const response = await fetch(
+            `${API_BASE_URL}/api/customer/cart/items`,
+            {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${token}`,
+                    Accept: "application/json",
+                },
+                body: JSON.stringify({
+                    product_id: Number(selectedProduct.product_id),
+                    variant_id: selectedVariant
+                        ? Number(selectedVariant.variant_id)
+                        : null,
+                    quantity,
+                    color_id: selectedVariant?.color_id ?? null,
+                }),
+            }
+        );
+
+        const result = await response.json();
+
+        if (!response.ok || !result.success) {
+            throw new Error(result.message || "فشل إضافة المنتج للسلة");
+        }
+
+        setCartMessage(result.message || "تمت إضافة المنتج للسلة بنجاح");
+        setCartMessageType("success");
+        setCartQuantity(1);
+
+    } catch (error) {
+        console.error("Add to cart error:", error);
+        setCartMessage(error.message || "حدث خطأ أثناء إضافة المنتج");
+        setCartMessageType("error");
+    } finally {
+        setCartLoading(false);
+    }
+};
+
     return (
         <div
             style={{
@@ -1343,33 +1917,200 @@ const exitStore = () => {
                 overflow: "hidden",
             }}
         >
+
+            <audio
+    ref={audioRef}
+    preload="auto"
+    muted={!isMusicEnabled}
+    style={{ display: "none" }}
+/>
             {isMobile && <VirtualJoystick onMove={setJoystickInput} />}
 
             <MiniMap stores={storesRef.current} avatarPos={avatarPos} />
 
             {/* زرار تخصيص شكل الأفاتار */}
-            {!showCustomizer && (
-                <button
-                    onClick={() => setShowCustomizer(true)}
+            
+{/* Player Dashboard */}
+{!selectedProduct && (
+    <div
+        style={{
+            position: "absolute",
+            top: "20px",
+            left: "20px",
+            zIndex: 260,
+            width: showPlayerPanel ? "280px" : "auto",
+            direction: "rtl",
+            color: "#fff",
+            fontFamily: "Arial, sans-serif",
+        }}
+    >
+        {/* Toggle Button */}
+        <button
+            onClick={() => setShowPlayerPanel((prev) => !prev)}
+            style={{
+                width: showPlayerPanel ? "100%" : "52px",
+                height: "48px",
+                borderRadius: "12px",
+                background: "rgba(15,23,42,0.95)",
+                border: "1px solid rgba(124,60,255,0.7)",
+                color: "#fff",
+                cursor: "pointer",
+                fontSize: "15px",
+                fontWeight: "bold",
+                boxShadow: "0 4px 15px rgba(0,0,0,0.4)",
+            }}
+        >
+            {showPlayerPanel ? "✕ إغلاق لوحة اللاعب" : "👤"}
+        </button>
+
+        {/* Dashboard Content */}
+        {showPlayerPanel && (
+            <div
+                style={{
+                    marginTop: "10px",
+                    padding: "18px",
+                    borderRadius: "16px",
+                    background: "rgba(15,23,42,0.96)",
+                    border: "1px solid rgba(124,60,255,0.6)",
+                    boxShadow: "0 8px 30px rgba(0,0,0,0.5)",
+                    backdropFilter: "blur(12px)",
+                }}
+            >
+                {/* Player Info */}
+                <div
                     style={{
-                        position: "absolute",
-                        top: "20px",
-                        left: "20px",
-                        zIndex: 260,
-                        background: "rgba(15,23,42,0.85)",
-                        border: "2px solid rgba(124,60,255,0.5)",
-                        borderRadius: "10px",
-                        color: "#fff",
-                        padding: "8px 14px",
-                        fontSize: "13px",
-                        fontWeight: "bold",
-                        cursor: "pointer",
-                        boxShadow: "0 4px 15px rgba(0,0,0,0.5)",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "12px",
+                        paddingBottom: "16px",
+                        borderBottom: "1px solid rgba(255,255,255,0.12)",
                     }}
                 >
-                    🧑 تخصيص الشكل
-                </button>
-            )}
+                    <div
+                        style={{
+                            width: "52px",
+                            height: "52px",
+                            flexShrink: 0,
+                            borderRadius: "50%",
+                            background: "linear-gradient(135deg,#7c3cff,#d946ef)",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            fontSize: "27px",
+                            border: "2px solid #c084fc",
+                        }}
+                    >
+                        🧑
+                    </div>
+
+                    <div style={{ minWidth: 0 }}>
+                        <strong
+                            style={{
+                                display: "block",
+                                fontSize: "16px",
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                            }}
+                        >
+                            {user?.username || user?.name || user?.email || "Player"}
+                        </strong>
+
+                        <small style={{ color: "#c084fc" }}>
+                            {user?.account_type || user?.role || "Customer"}
+                        </small>
+                    </div>
+                </div>
+
+                {/* Player Actions */}
+                <div
+                    style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "9px",
+                        marginTop: "16px",
+                    }}
+                >
+                    <button
+                        onClick={() => setShowCustomizer(true)}
+                        style={playerButtonStyle}
+                    >
+                        🧑 تخصيص شكل الأفاتار
+                    </button>
+
+                    <button
+    type="button"
+    onClick={() => setIsMusicEnabled((prev) => !prev)}
+    style={{
+        ...playerButtonStyle,
+        background: isMusicEnabled
+            ? "rgba(16,185,129,0.15)"
+            : "rgba(239,68,68,0.15)",
+        border: isMusicEnabled
+            ? "1px solid rgba(16,185,129,0.5)"
+            : "1px solid rgba(239,68,68,0.5)",
+    }}
+>
+    {isMusicEnabled
+        ? "🔊 إيقاف الموسيقى"
+        : "🔇 تشغيل الموسيقى"}
+</button>
+
+                    <button
+    type="button"
+    onClick={() => {
+        setShowCart(true);
+        setShowPlayerPanel(false);
+    }}
+    style={playerButtonStyle}
+>
+    🛒 السلة
+</button>
+                    <button
+    type="button"
+    onClick={() => {
+        setShowMyOrders(true);
+        setShowPlayerPanel(false);
+    }}
+    style={playerButtonStyle}
+>
+    📦 طلباتي
+</button>
+
+                    <button
+                        type="button"
+                        disabled
+                        style={{
+                            ...playerButtonStyle,
+                            opacity: 0.55,
+                            cursor: "not-allowed",
+                        }}
+                    >
+                        ❤️ المفضلة - قريبًا
+                    </button>
+                </div>
+
+                {/* Mall Status */}
+                <div
+                    style={{
+                        marginTop: "16px",
+                        padding: "11px",
+                        borderRadius: "10px",
+                        background: "rgba(124,60,255,0.12)",
+                        textAlign: "center",
+                        fontSize: "12px",
+                        color: "#c4b5fd",
+                    }}
+                >
+                    🏬 GAMEMALL ONLINE
+                    <div style={{ marginTop: "5px", color: "#aaa" }}>
+                        {avatarPos[1] < 3 ? "الدور الأرضي" : "الدور الثاني"}
+                    </div>
+                </div>
+            </div>
+        )}
+    </div>
+)}
+
 
             {showCustomizer && (
                 <AvatarCustomizer
@@ -1382,6 +2123,20 @@ const exitStore = () => {
                     }
                 />
             )}
+
+            {showCart && (
+    <CartPanel
+        token={token}
+        onClose={() => setShowCart(false)}
+    />
+)}
+
+{showMyOrders && (
+    <MyOrders
+        token={token}
+        onClose={() => setShowMyOrders(false)}
+    />
+)}
 
             {(nearEscalator || nearbyStore) && !isTransitioning && (
                 <button
@@ -1508,7 +2263,76 @@ const exitStore = () => {
                             {activeStore.shopSpecializes ||
                                 "متجر متعدّد الأغراض"}
                         </p>
+{/* Store Rating */}
+<div
+    style={{
+        margin: "14px 0",
+        padding: "13px",
+        borderRadius: "12px",
+        background: "rgba(124,60,255,0.12)",
+        border: "1px solid rgba(124,60,255,0.3)",
+        direction: "rtl",
+    }}
+>
+    <div
+        style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: "10px",
+        }}
+    >
+        <strong
+            style={{
+                fontSize: "25px",
+                color: "#fbbf24",
+            }}
+        >
+            {reviewsLoading
+                ? "..."
+                : storeReviewsSummary.average_rating.toFixed(1)}
+        </strong>
 
+        <span style={{ color: "#fbbf24", fontSize: "20px" }}>
+            {"★".repeat(
+                Math.round(storeReviewsSummary.average_rating)
+            )}
+            {"☆".repeat(
+                5 - Math.round(storeReviewsSummary.average_rating)
+            )}
+        </span>
+    </div>
+
+    <p
+        style={{
+            color: "#cbd5e1",
+            fontSize: "12px",
+            margin: "5px 0 10px",
+            textAlign: "center",
+        }}
+    >
+        {reviewsLoading
+            ? "جاري تحميل التقييمات..."
+            : `${storeReviewsSummary.reviews_count} تقييم من العملاء`}
+    </p>
+
+    <button
+        type="button"
+        onClick={() => setShowStoreReviews(true)}
+        style={{
+            width: "100%",
+            padding: "9px",
+            borderRadius: "8px",
+            border: "1px solid #a78bfa",
+            background: "rgba(124,60,255,0.2)",
+            color: "#ddd6fe",
+            cursor: "pointer",
+            fontWeight: "bold",
+        }}
+    >
+        ⭐ مشاهدة آراء العملاء
+    </button>
+</div>
                         <div
                             style={{
                                 background: "#252932",
@@ -1628,6 +2452,616 @@ const exitStore = () => {
                 </div>
             )}
 
+{isInsideStore && activeStore && (
+    <>
+        {/* Product Details Sidebar */}
+        {selectedProduct && (
+            
+            <div
+                style={{
+                    position: "absolute",
+                    top: "90px",
+                    left: "20px",
+                    bottom: "20px",
+                    width: "min(390px, calc(100vw - 40px))",
+                    zIndex: 240,
+                    overflowY: "auto",
+                    padding: "18px",
+                    borderRadius: "16px",
+                    background: "rgba(15, 23, 42, 0.96)",
+                    border: "1px solid rgba(124, 60, 255, 0.6)",
+                    color: "#fff",
+                    boxSizing: "border-box",
+                }}
+            >
+                <button
+                    onClick={() => {
+    setSelectedProduct(null);
+    setSelectedProductVariants([]);
+    setSelectedVariant(null);
+    setSelectedImageIndex(0);
+     setCartQuantity(1);
+    setCartMessage("");
+    setCartMessageType("");
+}}
+                    style={{
+                        float: "left",
+                        background: "transparent",
+                        border: "none",
+                        color: "#fff",
+                        cursor: "pointer",
+                        fontSize: "20px",
+                    }}
+                >
+                    ✕
+                </button>
+                    
+                <h3
+                    style={{
+                        color: "#c4b5fd",
+                        marginTop: 0,
+                        marginBottom: "18px",
+                    }}
+                >
+                    تفاصيل المنتج
+                </h3>
+
+                {(() => {
+    const images = Array.isArray(selectedProduct.images)
+        ? selectedProduct.images
+        : [];
+
+    const imageList = images
+        .map((image) => {
+            const path =
+                (typeof image === "string" ? image : null) ||
+                image?.image_url ||
+                image?.image_path ||
+                image?.image;
+
+            if (!path || typeof path !== "string") return null;
+
+            if (/^https?:\/\//i.test(path)) return path;
+
+            let cleanPath = path.replace(/^\/+/, "");
+
+            if (cleanPath.startsWith("gamemall/server/")) {
+                cleanPath = cleanPath.slice("gamemall/server/".length);
+            } else if (cleanPath.startsWith("server/")) {
+                cleanPath = cleanPath.slice("server/".length);
+            }
+
+            return `${SERVER_BASE_URL}/${cleanPath}`;
+        })
+        .filter(Boolean);
+
+    const fallbackPath =
+        selectedProduct.image_url ||
+        selectedProduct.image_path ||
+        selectedProduct.product_image ||
+        selectedProduct.image;
+
+    const fallbackUrl = fallbackPath
+        ? /^https?:\/\//i.test(fallbackPath)
+            ? fallbackPath
+            : `${SERVER_BASE_URL}/${fallbackPath.replace(/^\/+/, "")}`
+        : null;
+
+    const galleryImages = imageList.length
+        ? imageList
+        : fallbackUrl
+            ? [fallbackUrl]
+            : [];
+
+    const currentImage =
+        galleryImages[selectedImageIndex] ||
+        galleryImages[0];
+
+    return (
+        <div style={{ marginBottom: "18px" }}>
+            {currentImage ? (
+                <img
+                    src={currentImage}
+                    alt={
+                        selectedProduct.product_name_ar ||
+                        selectedProduct.product_name_en ||
+                        "Product"
+                    }
+                    onError={(e) => {
+                        console.error(
+                            "Product image failed:",
+                            e.currentTarget.src
+                        );
+                    }}
+                    style={{
+                        width: "100%",
+                        height: "230px",
+                        objectFit: "contain",
+                        background: "#080d18",
+                        border: "1px solid rgba(124,60,255,0.3)",
+                        borderRadius: "12px",
+                        display: "block",
+                    }}
+                />
+            ) : (
+                <div
+                    style={{
+                        height: "230px",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        background: "#080d18",
+                        borderRadius: "12px",
+                        color: "#aaa",
+                    }}
+                >
+                    لا توجد صورة للمنتج
+                </div>
+            )}
+
+            {galleryImages.length > 1 && (
+                <div
+                    style={{
+                        display: "flex",
+                        gap: "8px",
+                        marginTop: "10px",
+                        overflowX: "auto",
+                        paddingBottom: "5px",
+                    }}
+                >
+                    {galleryImages.map((image, index) => (
+                        <button
+                            key={`${image}-${index}`}
+                            onClick={() => setSelectedImageIndex(index)}
+                            style={{
+                                flex: "0 0 68px",
+                                width: "68px",
+                                height: "62px",
+                                padding: "3px",
+                                borderRadius: "8px",
+                                overflow: "hidden",
+                                cursor: "pointer",
+                                border:
+                                    selectedImageIndex === index
+                                        ? "2px solid #a855f7"
+                                        : "1px solid #3b4255",
+                                background: "#080d18",
+                                boxShadow:
+                                    selectedImageIndex === index
+                                        ? "0 0 10px rgba(124,60,255,0.5)"
+                                        : "none",
+                            }}
+                        >
+                            <img
+                                src={image}
+                                alt={`صورة ${index + 1}`}
+                                style={{
+                                    width: "100%",
+                                    height: "100%",
+                                    objectFit: "contain",
+                                }}
+                            />
+                        </button>
+                    ))}
+                </div>
+            )}
+
+            {galleryImages.length > 1 && (
+                <small
+                    style={{
+                        display: "block",
+                        textAlign: "center",
+                        color: "#a78bfa",
+                        marginTop: "7px",
+                    }}
+                >
+                    الصورة {selectedImageIndex + 1} من {galleryImages.length}
+                </small>
+            )}
+        </div>
+    );
+})()}
+
+                {selectedProductVariants.length > 0 && (
+    <div
+        style={{
+            marginTop: "22px",
+            direction: "rtl",
+        }}
+    >
+        <h3
+            style={{
+                color: "#c4b5fd",
+                fontSize: "17px",
+                marginBottom: "14px",
+            }}
+        >
+            اختار المواصفات
+        </h3>
+
+        <div
+            style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: "10px",
+            }}
+        >
+            {selectedProductVariants.map((variant) => {
+                const isSelected =
+                    Number(selectedVariant?.variant_id) ===
+                    Number(variant.variant_id);
+
+                return (
+                    <button
+                        key={variant.variant_id}
+                        type="button"
+                        onClick={() => setSelectedVariant(variant)}
+                        style={{
+                            width: "100%",
+                            boxSizing: "border-box",
+                            padding: "13px",
+                            textAlign: "right",
+                            borderRadius: "11px",
+                            cursor: "pointer",
+                            color: "#fff",
+                            background: isSelected
+                                ? "rgba(124,60,255,0.2)"
+                                : "rgba(30,38,58,0.85)",
+                            border: isSelected
+                                ? "2px solid #a855f7"
+                                : "1px solid rgba(255,255,255,0.12)",
+                            boxShadow: isSelected
+                                ? "0 0 12px rgba(124,60,255,0.2)"
+                                : "none",
+                        }}
+                    >
+                        <div
+                            style={{
+                                display: "flex",
+                                flexWrap: "wrap",
+                                gap: "7px",
+                                marginBottom: "12px",
+                            }}
+                        >
+                            {(variant.attributes || []).map((attribute) => (
+                                <span
+                                    key={attribute.attribute_id}
+                                    style={{
+                                        display: "inline-flex",
+                                        flexDirection: "column",
+                                        gap: "4px",
+                                        padding: "7px 9px",
+                                        borderRadius: "7px",
+                                        background: "rgba(0,0,0,0.25)",
+                                        minWidth: "75px",
+                                        maxWidth: "100%",
+                                    }}
+                                >
+                                    <small
+                                        style={{
+                                            color: "#a78bfa",
+                                            fontSize: "11px",
+                                        }}
+                                    >
+                                        {attribute.attribute_name_ar}
+                                    </small>
+
+                                    <strong
+                                        style={{
+                                            fontSize: "12px",
+                                            overflowWrap: "anywhere",
+                                        }}
+                                    >
+                                        {attribute.value_name_ar ||
+                                            attribute.value_name_en}
+                                    </strong>
+                                </span>
+                            ))}
+                        </div>
+
+                        <div
+                            style={{
+                                display: "flex",
+                                justifyContent: "space-between",
+                                alignItems: "center",
+                                flexWrap: "wrap",
+                                gap: "8px",
+                            }}
+                        >
+                            {(() => {
+    const price = getCustomerPrice(variant, selectedProduct);
+
+    return (
+        <div
+            style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "flex-start",
+                gap: "4px",
+            }}
+        >
+            <strong
+                style={{
+                    color: price.hasDiscount ? "#4ade80" : "#d8b4fe",
+                    fontSize: "16px",
+                }}
+            >
+                {price.finalPrice.toLocaleString("ar-EG", {
+                    maximumFractionDigits: 2,
+                })}{" "}
+                ج.م
+            </strong>
+
+            {price.hasDiscount && (
+                <>
+                    <span
+                        style={{
+                            color: "#94a3b8",
+                            textDecoration: "line-through",
+                            fontSize: "12px",
+                        }}
+                    >
+                        {price.originalPrice.toLocaleString("ar-EG")} ج.م
+                    </span>
+
+                    <span
+                        style={{
+                            color: "#fbbf24",
+                            fontSize: "11px",
+                            fontWeight: "bold",
+                        }}
+                    >
+                        توفير{" "}
+                        {price.discountAmount.toLocaleString("ar-EG", {
+                            maximumFractionDigits: 2,
+                        })}{" "}
+                        ج.م
+                    </span>
+                </>
+            )}
+        </div>
+    );
+})()}
+
+                            <small style={{ color: "#cbd5e1" }}>
+                                المتاح: {Number(variant.stock_quantity)}
+                            </small>
+                        </div>
+
+                        {isSelected && (
+                            <div
+                                style={{
+                                    color: "#c4b5fd",
+                                    fontSize: "12px",
+                                    marginTop: "9px",
+                                }}
+                            >
+                                ✓ تم اختيار هذه المواصفات
+                            </div>
+                        )}
+                    </button>
+                );
+            })}
+        </div>
+    </div>
+)}
+
+{selectedProductVariants.length === 0 && (
+    <div
+        style={{
+            marginTop: "18px",
+            padding: "14px",
+            borderRadius: "12px",
+            background: "rgba(30,38,58,0.85)",
+            border: "1px solid rgba(255,255,255,0.12)",
+            direction: "rtl",
+        }}
+    >
+        <h3
+            style={{
+                color: "#c4b5fd",
+                fontSize: "16px",
+                marginTop: 0,
+                marginBottom: "12px",
+            }}
+        >
+            بيانات المنتج
+        </h3>
+
+        <div
+            style={{
+                display: "flex",
+                justifyContent: "space-between",
+                gap: "10px",
+                marginBottom: "10px",
+            }}
+        >
+            <span style={{ color: "#cbd5e1" }}>السعر</span>
+
+            {(() => {
+    const price = getCustomerPrice(selectedProduct);
+
+    return (
+        <div
+            style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "flex-start",
+                gap: "5px",
+            }}
+        >
+            <strong
+                style={{
+                    color: price.hasDiscount ? "#4ade80" : "#d8b4fe",
+                    fontSize: "17px",
+                }}
+            >
+                {price.finalPrice.toLocaleString("ar-EG", {
+                    maximumFractionDigits: 2,
+                })}{" "}
+                ج.م
+            </strong>
+
+            {price.hasDiscount && (
+                <>
+                    <span
+                        style={{
+                            color: "#94a3b8",
+                            textDecoration: "line-through",
+                            fontSize: "12px",
+                        }}
+                    >
+                        {price.originalPrice.toLocaleString("ar-EG")} ج.م
+                    </span>
+
+                    <span
+                        style={{
+                            color: "#fbbf24",
+                            fontSize: "12px",
+                            fontWeight: "bold",
+                        }}
+                    >
+                        توفير{" "}
+                        {price.discountAmount.toLocaleString("ar-EG")} ج.م
+                    </span>
+                </>
+            )}
+        </div>
+    );
+})()}
+        </div>
+
+        <div
+            style={{
+                display: "flex",
+                justifyContent: "space-between",
+                gap: "10px",
+            }}
+        >
+            <span style={{ color: "#cbd5e1" }}>المخزون</span>
+
+            <strong>
+                {selectedProduct.stock_quantity ?? "غير محدد"}
+            </strong>
+        </div>
+    </div>
+)}
+
+{/* Add to Cart */}
+<div
+    style={{
+        marginTop: "22px",
+        direction: "rtl",
+        borderTop: "1px solid rgba(255,255,255,0.12)",
+        paddingTop: "18px",
+    }}
+>
+    <label
+        style={{
+            display: "block",
+            color: "#c4b5fd",
+            marginBottom: "10px",
+            fontWeight: "bold",
+        }}
+    >
+        الكمية
+    </label>
+
+    <input
+        type="number"
+        min="1"
+        max={
+            selectedVariant
+                ? Number(selectedVariant.stock_quantity)
+                : Number(selectedProduct.stock_quantity)
+        }
+        value={cartQuantity}
+        onChange={(e) => {
+            setCartQuantity(e.target.value);
+            setCartMessage("");
+        }}
+        style={{
+            width: "100%",
+            boxSizing: "border-box",
+            padding: "12px",
+            borderRadius: "9px",
+            background: "#080d18",
+            color: "#fff",
+            border: "1px solid rgba(124,60,255,0.5)",
+            outline: "none",
+            marginBottom: "14px",
+        }}
+    />
+
+    <button
+        type="button"
+        onClick={handleAddToCart}
+        disabled={cartLoading}
+        style={{
+            width: "100%",
+            padding: "14px",
+            border: "none",
+            borderRadius: "10px",
+            background: cartLoading ? "#555" : "#7c3cff",
+            color: "#fff",
+            fontWeight: "bold",
+            fontSize: "15px",
+            cursor: cartLoading ? "not-allowed" : "pointer",
+            boxShadow: "0 0 15px rgba(124,60,255,0.3)",
+        }}
+    >
+        {cartLoading ? "جاري الإضافة..." : "🛒 أضف إلى السلة"}
+    </button>
+
+    {cartMessage && (
+        <div
+            style={{
+                marginTop: "12px",
+                padding: "11px",
+                borderRadius: "8px",
+                background:
+                    cartMessageType === "success"
+                        ? "rgba(16,185,129,0.12)"
+                        : "rgba(239,68,68,0.12)",
+                color:
+                    cartMessageType === "success"
+                        ? "#10b981"
+                        : "#f87171",
+                fontSize: "13px",
+                textAlign: "center",
+            }}
+        >
+            {cartMessage}
+        </div>
+    )}
+</div>
+            </div>
+        )}
+
+        {/* Exit Store Button */}
+        <button
+            onClick={() => {
+                setSelectedProduct(null);
+                setSelectedImageIndex(0);
+                exitStore();
+            }}
+            style={{
+                position: "absolute",
+                top: "90px",
+                right: "20px",
+                zIndex: 240,
+                padding: "10px 16px",
+                border: 0,
+                borderRadius: "8px",
+                background: "#7c3cff",
+                color: "#fff",
+                cursor: "pointer",
+            }}
+        >
+            الخروج من المتجر
+        </button>
+    </>
+)}
             <Canvas
                 camera={{
                     position: [0, 6, 14],
@@ -1655,8 +3089,18 @@ const exitStore = () => {
                    
                     avatarCustomization={avatarCustomization}
                     isInsideStore={isInsideStore}
-                    avatarStartPosition={avatarStartPosition}   
-                />
+                    avatarStartPosition={avatarStartPosition} 
+                    
+                    onProductSelect={(product, variants = []) => {
+    setSelectedProduct(product);
+    setSelectedProductVariants(variants);
+    setSelectedVariant(null);
+    setSelectedImageIndex(0);
+
+    setCartQuantity(1);
+    setCartMessage("");
+    setCartMessageType("");
+}}        />
 
                 <OrbitControls
                     ref={controlsRef}
@@ -1670,6 +3114,201 @@ const exitStore = () => {
                     maxDistance={40}
                 />
             </Canvas>
+
+            {showStoreReviews && activeStore && (
+    <div
+        style={{
+            position: "absolute",
+            inset: 0,
+            zIndex: 500,
+            background: "rgba(0,0,0,0.8)",
+            display: "flex",
+            justifyContent: "center",
+            alignItems: "center",
+            padding: "15px",
+        }}
+    >
+        <div
+            style={{
+                width: "min(550px, 100%)",
+                maxHeight: "85vh",
+                overflowY: "auto",
+                background: "#151b2b",
+                border: "1px solid rgba(124,60,255,0.5)",
+                borderRadius: "18px",
+                padding: "22px",
+                color: "#fff",
+                direction: "rtl",
+                boxSizing: "border-box",
+            }}
+        >
+            <div
+                style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    marginBottom: "20px",
+                }}
+            >
+                <h2 style={{ margin: 0, color: "#c4b5fd" }}>
+                    آراء العملاء
+                </h2>
+
+                <button
+                    onClick={() => setShowStoreReviews(false)}
+                    style={{
+                        background: "transparent",
+                        border: "none",
+                        color: "#fff",
+                        fontSize: "24px",
+                        cursor: "pointer",
+                    }}
+                >
+                    ✕
+                </button>
+            </div>
+
+            <h3 style={{ margin: "0 0 5px" }}>
+                {activeStore.storeName}
+            </h3>
+
+            <div
+                style={{
+                    textAlign: "center",
+                    padding: "20px",
+                    background: "rgba(124,60,255,0.12)",
+                    borderRadius: "12px",
+                    marginBottom: "18px",
+                }}
+            >
+                <div
+                    style={{
+                        fontSize: "36px",
+                        color: "#fbbf24",
+                        fontWeight: "bold",
+                    }}
+                >
+                    {storeReviewsSummary.average_rating.toFixed(1)}
+                </div>
+
+                <div style={{ color: "#fbbf24", fontSize: "24px" }}>
+                    {"★".repeat(
+                        Math.round(storeReviewsSummary.average_rating)
+                    )}
+                    {"☆".repeat(
+                        5 - Math.round(storeReviewsSummary.average_rating)
+                    )}
+                </div>
+
+                <small style={{ color: "#cbd5e1" }}>
+                    {storeReviewsSummary.reviews_count} تقييم
+                </small>
+            </div>
+
+            {reviewsLoading ? (
+                <p style={{ textAlign: "center", color: "#c4b5fd" }}>
+                    جاري تحميل التقييمات...
+                </p>
+            ) : reviewsError ? (
+                <div style={{ textAlign: "center", color: "#f87171" }}>
+                    <p>{reviewsError}</p>
+                    <button
+                        onClick={() => loadStoreReviews(activeStore.storeId)}
+                        style={playerButtonStyle}
+                    >
+                        إعادة المحاولة
+                    </button>
+                </div>
+            ) : storeReviews.length === 0 ? (
+                <p
+                    style={{
+                        textAlign: "center",
+                        color: "#aaa",
+                        padding: "25px",
+                    }}
+                >
+                    لا توجد تقييمات لهذا المتجر حتى الآن.
+                </p>
+            ) : (
+                <div
+                    style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "12px",
+                    }}
+                >
+                    {storeReviews.map((review) => (
+                        <div
+                            key={review.review_id}
+                            style={{
+                                padding: "15px",
+                                background: "#20283a",
+                                borderRadius: "12px",
+                                border: "1px solid rgba(255,255,255,0.08)",
+                            }}
+                        >
+                            <div
+                                style={{
+                                    display: "flex",
+                                    justifyContent: "space-between",
+                                    gap: "10px",
+                                    flexWrap: "wrap",
+                                }}
+                            >
+                                <strong style={{ color: "#c4b5fd" }}>
+                                    {review.reviewer_label ||
+                                        "عميل موثّق"}
+                                </strong>
+
+                                <span style={{ color: "#999", fontSize: "11px" }}>
+                                    {review.created_at
+                                        ? new Date(
+                                            review.created_at
+                                        ).toLocaleDateString("ar-EG")
+                                        : ""}
+                                </span>
+                            </div>
+
+                            <div
+                                style={{
+                                    color: "#fbbf24",
+                                    margin: "8px 0",
+                                    fontSize: "18px",
+                                }}
+                            >
+                                {"★".repeat(
+                                    Math.max(
+                                        0,
+                                        Math.min(5, Number(review.rating) || 0)
+                                    )
+                                )}
+                                {"☆".repeat(
+                                    5 - Math.max(
+                                        0,
+                                        Math.min(5, Number(review.rating) || 0)
+                                    )
+                                )}
+                            </div>
+
+                            <p
+                                style={{
+                                    color: "#e2e8f0",
+                                    fontSize: "14px",
+                                    lineHeight: 1.7,
+                                    margin: 0,
+                                    overflowWrap: "anywhere",
+                                }}
+                            >
+                                {review.review_text ||
+                                    "لم يكتب العميل تعليقًا."}
+                            </p>
+                        </div>
+                    ))}
+                </div>
+            )}
+        </div>
+    </div>
+)}
         </div>
     );
 }
