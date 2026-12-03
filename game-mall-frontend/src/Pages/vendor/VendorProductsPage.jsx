@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import ProductVariantsManager from "./ProductVariantsManager";
+import ProductTryOnManager from "./ProductTryOnManager";
+import { classifyTryOn, TRYON_STATUS, TRYON_TYPES, TRYON_TYPE_LABEL } from "../../avatar/tryonTypes";
 import { useAuth } from "../../context/AuthContext";
 
 
@@ -18,6 +20,8 @@ const EMPTY_FORM = {
     discount_type: "percentage",
     discount_value: "",
     images: [],
+    // "" = keep the product's current try-on type; "auto" / "none" / a type
+    tryon_type: "",
 };
 
 async function apiRequest(url, token, options = {}) {
@@ -79,6 +83,7 @@ export default function VendorProductsPage() {
     const [selectedProduct, setSelectedProduct] = useState(null);
     const [detailImageIndex, setDetailImageIndex] = useState(0);
     const [variantsProduct, setVariantsProduct] = useState(null);
+    const [tryOnProduct, setTryOnProduct] = useState(null);
     const [reviewsProduct, setReviewsProduct] = useState(null);
 const [reviewsData, setReviewsData] = useState(null);
 const [reviewsLoading, setReviewsLoading] = useState(false);
@@ -180,6 +185,7 @@ const closeProductReviews = () => {
             selling_price: product.selling_price ?? "",
             stock_quantity: String(product.stock_quantity ?? 0),
             images: [],
+            tryon_type: "",
             discount_enabled: String(product.discount_enabled ?? 0),
 discount_type: product.discount_type || "percentage",
 discount_value: product.discount_value ?? "",
@@ -299,6 +305,11 @@ body.append(
             (form.images || []).forEach((imageFile) => {
                 body.append("images[]", imageFile);
             });
+
+            // نوع تجربة الـ 3D (يتبعت بس لو البائع غيّره)
+            if (form.tryon_type) {
+                body.append("tryon_type", form.tryon_type);
+            }
 
 
 
@@ -1003,6 +1014,35 @@ body.append(
                             <small style={{ color: "#a1a1aa" }}>
                                 JPG, PNG or WebP — الحد الأقصى 5 MB لكل صورة
                             </small>
+                            <small style={{ color: "#c4b5fd", lineHeight: 1.6 }}>
+                                لتجربة الـ 3D: قطعة واحدة، صورة من الأمام، خلفية سادة، والقطعة كلها ظاهرة.
+                            </small>
+                        </label>
+
+                        <label style={labelStyle}>
+                            نوع تجربة الـ 3D
+                            <select
+                                style={inputStyle}
+                                name="tryon_type"
+                                value={form.tryon_type}
+                                onChange={handleChange}
+                            >
+                                <option value="">
+                                    {editingId ? "بدون تغيير" : "تلقائي من الاسم"}
+                                    {(() => {
+                                        const detected = classifyTryOn(`${form.product_name_en} ${form.product_name_ar}`);
+                                        return detected ? ` (${TRYON_TYPE_LABEL[detected]})` : "";
+                                    })()}
+                                </option>
+                                {editingId && <option value="auto">تلقائي من الاسم</option>}
+                                {TRYON_TYPES.map(([value, label]) => (
+                                    <option key={value} value={value}>{label}</option>
+                                ))}
+                                <option value="none">بدون تجربة 3D</option>
+                            </select>
+                            <small style={{ color: "#a1a1aa" }}>
+                                القطع اللي ليها نوع بتتبني 3D تلقائي بعد الحفظ وتظهر للعملاء بعد موافقتك.
+                            </small>
                         </label>
 
                     </div>
@@ -1405,6 +1445,22 @@ body.append(
                                     </button>
 <button
     type="button"
+    onClick={() => setTryOnProduct(product)}
+    style={{
+        flex: "1 1 100%",
+        padding: 10,
+        border: "1px solid #7c3aed",
+        borderRadius: 7,
+        background: "#1e1b4b",
+        color: (TRYON_STATUS[product.tryon_status] || TRYON_STATUS.none).color,
+        cursor: "pointer",
+    }}
+>
+    👕 {(TRYON_STATUS[product.tryon_status] || TRYON_STATUS.none).text} · المقاسات
+</button>
+
+<button
+    type="button"
     onClick={() => setVariantsProduct(product)}
     style={{
         flex: "1 1 100%",
@@ -1578,6 +1634,15 @@ body.append(
                         </div>
                     );
                 })()}
+{tryOnProduct && (
+    <ProductTryOnManager
+        product={tryOnProduct}
+        token={token}
+        onClose={() => setTryOnProduct(null)}
+        onChanged={loadProducts}
+    />
+)}
+
 {variantsProduct && (
     <ProductVariantsManager
         product={variantsProduct}
