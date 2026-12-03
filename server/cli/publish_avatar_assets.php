@@ -9,7 +9,9 @@
  * server/upload/avatars/v<version>/:
  *   XCityBody_Male.glb, XCityBody_Female.glb      the two bodies
  *   XCityBody_*_measure.json                      base cm + cm per shape key
- *   Garments/XCityGarment_p_*.glb                 built-in product garments
+ *   Garments/XCityGarment_*.glb                   default outfits, shoes, try-on templates
+ *                                                 and the built-in product garments (p_*)
+ *   Hair/XCityHair_*.glb                          hair styles
  *   Garments/product_map.txt                      product name words → garment key
  * and writes manifest.json (served by GET /api/avatar/assets) with the
  * SHA-256 of every file, so anyone can check that the web, the app and the
@@ -42,7 +44,7 @@ if (is_dir($dest) && !isset($opts['force'])) {
 }
 
 $bodies = ['m' => 'XCityBody_Male', 'f' => 'XCityBody_Female'];
-$manifest = ['bodies' => [], 'measure' => [], 'garments' => [], 'product_map' => null, 'sha256' => []];
+$manifest = ['bodies' => [], 'measure' => [], 'garments' => [], 'hair' => [], 'product_map' => null, 'sha256' => []];
 
 if (!is_dir($dest) && !mkdir($dest, 0755, true)) {
     fwrite(STDERR, "cannot create {$dest}\n");
@@ -72,8 +74,12 @@ foreach ($bodies as $g => $base) {
     }
 }
 
-foreach (glob($from . '/Garments/XCityGarment_p_*.glb') ?: [] as $file) {
+foreach (glob($from . '/Garments/XCityGarment_*.glb') ?: [] as $file) {
     $manifest['garments'][] = $copy($file, basename($file));
+}
+
+foreach (glob($from . '/Hair/XCityHair_*.glb') ?: [] as $file) {
+    $manifest['hair'][] = $copy($file, basename($file));
 }
 
 if (is_file($from . '/Garments/product_map.txt')) {
@@ -87,5 +93,5 @@ file_put_contents(
     json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)
 );
 
-cli_log("published {$rel}: 2 bodies, " . count($manifest['garments']) . ' garments');
+cli_log("published {$rel}: 2 bodies, " . count($manifest['garments']) . ' garments, ' . count($manifest['hair']) . ' hair styles');
 cli_log('GET /api/avatar/assets now returns version ' . $version . ' (unless AVATAR_ASSETS_VERSION pins another)');

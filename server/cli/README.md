@@ -35,7 +35,8 @@ is queued again), `TRYON_AUTO_APPROVE=1` to skip the review step.
 
 ## Shared avatar files — `publish_avatar_assets.php`
 
-Copies the app's bodies, measurement files and built-in product garments into
+Copies the app's bodies, measurement files, garments (default outfits, shoes,
+try-on templates, built-in product garments) and hair styles into
 `upload/avatars/v<N>/` and writes `manifest.json` (with SHA-256 per file),
 which `GET /api/avatar/assets` returns to the web.
 
