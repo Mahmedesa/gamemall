@@ -4,6 +4,8 @@ import { useGLTF, useAnimations } from "@react-three/drei";
 import * as THREE from "three";
 
 import avatarModelPath from "../../assets/maleVirsion.glb?url";
+import XCityAvatarModel from "../../avatar/XCityAvatarModel";
+import useAvatarAssets from "../../avatar/useAvatarAssets";
 
 /*
 |--------------------------------------------------------------------------
@@ -117,7 +119,34 @@ function LoadedAvatarModel({ isMovingRef, shapeKeyValues }) {
     );
 }
 
-useGLTF.preload(avatarModelPath);
+/*
+ * The shared XCity body (same files and shape keys as the mobile app) when
+ * the backend publishes it (GET /api/avatar/assets); the older web model
+ * otherwise, so the mall still works before the assets are published.
+ */
+function AvatarModel({ profile, isMovingRef, shapeKeyValues }) {
+    const { status, assets, measure } = useAvatarAssets(profile?.bodyType);
+
+    if (status === "loading") return null;
+
+    if (status === "ready" && profile) {
+        return (
+            <XCityAvatarModel
+                profile={profile}
+                assets={assets}
+                measure={measure}
+                isMovingRef={isMovingRef}
+            />
+        );
+    }
+
+    return (
+        <LoadedAvatarModel
+            isMovingRef={isMovingRef}
+            shapeKeyValues={shapeKeyValues}
+        />
+    );
+}
 
 export default function Avatar({
     position = [0, 0, 22],
@@ -126,6 +155,7 @@ export default function Avatar({
     canMove,
     joystickInput,
     shapeKeyValues,
+    profile,
 }) {
     const avatarRef = useRef();
     const keys = useRef({});
@@ -205,7 +235,8 @@ export default function Avatar({
         <group ref={avatarRef} position={position}>
             <ModelErrorBoundary>
                 <Suspense fallback={null}>
-                    <LoadedAvatarModel
+                    <AvatarModel
+                        profile={profile}
                         isMovingRef={isMovingRef}
                         shapeKeyValues={shapeKeyValues}
                     />

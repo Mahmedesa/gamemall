@@ -18,14 +18,15 @@ import MallLighting from "../Componant/Mall/MallLighting";
 import Avatar from "../Componant/Mall/Avatar";
 import StoreInterior from "../Componant/Mall/StoreInterior";
 import AvatarCustomizer from "../Componant/Mall/AvatarCustomizer";
-import { DEFAULT_CUSTOMIZATION } from "../Componant/Mall/AvatarBody";
+import TryOnPanel from "../Componant/Mall/TryOnPanel";
+import { canTryOn } from "../avatar/wardrobe";
+import { loadProfile, saveProfile } from "../avatar/avatarApi";
 import { useAuth } from "../context/AuthContext";
 import { createStoreLayout } from "../Componant/Mall/StoreLayout";
 import CartPanel from "../Componant/Mall/Cart/CartPanel";
 import MyOrders from "../Componant/Mall/Order/MyOrders";
 
 
-const AVATAR_STORAGE_KEY = "mall_avatar_customization";
 
 const API_BASE_URL = "http://localhost/gmaemalling/server/public";
 const SERVER_BASE_URL = "http://localhost/gmaemalling/server";
@@ -781,7 +782,7 @@ function MallScene({
                 onPositionUpdate={onAvatarMove}
                 canMove={canMove}
                 joystickInput={joystickInput}
-                customization={avatarCustomization}
+                profile={avatarCustomization}
             />
 
             <CameraFollower
@@ -1139,6 +1140,8 @@ const vendorStoreId = user?.store_id; // أو المعرف الخاص بمحله
     const [isInsideStore, setIsInsideStore] = useState(false);
 
     const [showCustomizer, setShowCustomizer] = useState(false);
+    const [avatarSaving, setAvatarSaving] = useState(false);
+    const [showTryOn, setShowTryOn] = useState(false);
 
     const [storeProducts, setStoreProducts] = useState([]);
 const [productsLoading, setProductsLoading] = useState(false);
@@ -1199,31 +1202,33 @@ const canMove = useMemo(() => {
     activeStore,
     isInsideStore,
 ]);
-    /* تحميل شكل الأفاتار المحفوظ (لو موجود)، وإلا عرض شاشة الاختيار */
+    /*
+     * بروفايل الأفاتار: نسخة المتصفح + نسخة السيرفر (GET /api/customer/avatar)،
+     * والأحدث (updatedAt) هو اللي بيكسب، زي تطبيق الموبايل بالظبط.
+     * لو مفيش بروفايل خالص بنفتح شاشة الاختيار.
+     */
     useEffect(() => {
+        let alive = true;
+
+        loadProfile(user).then(({ profile, isNew }) => {
+            if (!alive) return;
+            setAvatarCustomization(profile);
+            if (isNew) setShowCustomizer(true);
+        });
+
+        return () => {
+            alive = false;
+        };
+    }, [user]);
+
+    const handleCustomizationConfirm = async (profile) => {
+        setAvatarSaving(true);
         try {
-            const saved = localStorage.getItem(AVATAR_STORAGE_KEY);
-
-            if (saved) {
-                setAvatarCustomization(JSON.parse(saved));
-            } else {
-                setAvatarCustomization(DEFAULT_CUSTOMIZATION);
-                setShowCustomizer(true);
-            }
-        } catch (err) {
-            console.error("Avatar customization load error:", err);
-            setAvatarCustomization(DEFAULT_CUSTOMIZATION);
-        }
-    }, []);
-
-    const handleCustomizationConfirm = (data) => {
-        setAvatarCustomization(data);
-        setShowCustomizer(false);
-
-        try {
-            localStorage.setItem(AVATAR_STORAGE_KEY, JSON.stringify(data));
-        } catch (err) {
-            console.error("Avatar customization save error:", err);
+            const saved = await saveProfile(profile, user);
+            setAvatarCustomization(saved);
+            setShowCustomizer(false);
+        } finally {
+            setAvatarSaving(false);
         }
     };
 
@@ -2112,9 +2117,20 @@ const exitStore = () => {
 )}
 
 
+            {showTryOn && selectedProduct && avatarCustomization && (
+                <TryOnPanel
+                    product={selectedProduct}
+                    profile={avatarCustomization}
+                    user={user}
+                    onClose={() => setShowTryOn(false)}
+                    onSaved={setAvatarCustomization}
+                />
+            )}
+
             {showCustomizer && (
                 <AvatarCustomizer
-                    initialCustomization={avatarCustomization || DEFAULT_CUSTOMIZATION}
+                    initialProfile={avatarCustomization}
+                    saving={avatarSaving}
                     onConfirm={handleCustomizationConfirm}
                     onCancel={
                         avatarCustomization
@@ -2992,6 +3008,27 @@ const exitStore = () => {
             marginBottom: "14px",
         }}
     />
+
+    {canTryOn(selectedProduct, avatarCustomization) && (
+        <button
+            type="button"
+            onClick={() => setShowTryOn(true)}
+            style={{
+                width: "100%",
+                padding: "13px",
+                marginBottom: "10px",
+                borderRadius: "10px",
+                border: "1px solid #a78bfa",
+                background: "transparent",
+                color: "#e9d5ff",
+                fontWeight: "bold",
+                fontSize: "15px",
+                cursor: "pointer",
+            }}
+        >
+            👕 جرّبه على شخصيتك
+        </button>
+    )}
 
     <button
         type="button"
