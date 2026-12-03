@@ -1,0 +1,26 @@
+# Database migrations
+
+Plain SQL, applied by hand in file-name order. Each change has an `.up.sql` and a
+matching `.down.sql` that undoes it exactly.
+
+```bash
+# apply
+mysql -uroot gamemall < server/database/migrations/2026_12_03_01_product_tryon.up.sql
+mysql -uroot gamemall < server/database/migrations/2026_12_03_02_player_avatar_profile.up.sql
+mysql -uroot gamemall < server/database/migrations/2026_12_03_03_product_size_chart.up.sql
+
+# roll back (reverse order)
+mysql -uroot gamemall < server/database/migrations/2026_12_03_03_product_size_chart.down.sql
+mysql -uroot gamemall < server/database/migrations/2026_12_03_02_player_avatar_profile.down.sql
+mysql -uroot gamemall < server/database/migrations/2026_12_03_01_product_tryon.down.sql
+```
+
+| File | Adds | Used by |
+| --- | --- | --- |
+| `2026_12_03_01_product_tryon` | 8 `tryon_*` columns + index on `shop_vendors_products` | products API, try-on worker, vendor try-on endpoints |
+| `2026_12_03_02_player_avatar_profile` | `avatar_profile`, `avatar_updated_at` on `shop_player_profiles` | `GET/PUT /api/customer/avatar` |
+| `2026_12_03_03_product_size_chart` | table `shop_product_size_chart` | size chart endpoints |
+
+The code checks that each migration has run before it uses the new fields, so
+deploying the code before the SQL does not break existing endpoints: the new
+endpoints answer `503 Migration … has not been applied` until it is.

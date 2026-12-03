@@ -1,0 +1,10 @@
+ALTER TABLE shop_vendors_products
+  DROP INDEX idx_products_tryon_status,
+  DROP COLUMN tryon_queued_at,
+  DROP COLUMN tryon_type_manual,
+  DROP COLUMN tryon_error,
+  DROP COLUMN tryon_status,
+  DROP COLUMN tryon_version,
+  DROP COLUMN tryon_glb_f,
+  DROP COLUMN tryon_glb_m,
+  DROP COLUMN tryon_type;
