@@ -24,6 +24,7 @@ use App\Controllers\StoreLayoutController;
 use App\Controllers\LocationController;
 use App\Http\Controllers\PaymobCallbackController;
 use App\Controllers\AudioController;
+use App\Controllers\TryOnController;
 
 /** @var App\Core\Router $router */
 
@@ -1109,4 +1110,76 @@ $router->post(
 $router->get(
     '/api/audio/playback',
     [AudioController::class, 'playback']
+);
+
+// ============================================================
+// WEB / MOBILE PARITY: 3D TRY-ON, AVATAR PROFILE, SIZE CHARTS
+// See server/database/migrations/README.md for the SQL to run first.
+// ============================================================
+
+// Product 3D try-on (vendor owns the product; approve/status also allow admins)
+$router->post(
+    '/api/vendor/products/tryon/rebuild',
+    [TryOnController::class, 'rebuild'],
+    [
+        AuthMiddleware::class,
+        [RoleMiddleware::class, 'vendor']
+    ]
+);
+
+$router->post(
+    '/api/vendor/products/tryon/approve',
+    [TryOnController::class, 'approve'],
+    [AuthMiddleware::class]
+);
+
+$router->get(
+    '/api/vendor/products/tryon/status',
+    [TryOnController::class, 'status'],
+    [AuthMiddleware::class]
+);
+
+$router->get(
+    '/api/products/tryon/types',
+    [TryOnController::class, 'types']
+);
+
+// Avatar profile (same document as the app's xcity_avatar.json)
+$router->get(
+    '/api/customer/avatar',
+    [TryOnController::class, 'showAvatar'],
+    [
+        AuthMiddleware::class,
+        [RoleMiddleware::class, 'customer']
+    ]
+);
+
+$router->put(
+    '/api/customer/avatar',
+    [TryOnController::class, 'saveAvatar'],
+    [
+        AuthMiddleware::class,
+        [RoleMiddleware::class, 'customer']
+    ]
+);
+
+// Shared avatar bodies + built-in garments (public)
+$router->get(
+    '/api/avatar/assets',
+    [TryOnController::class, 'avatarAssets']
+);
+
+// Size chart in cm (optional per product)
+$router->get(
+    '/api/products/size-chart',
+    [TryOnController::class, 'sizeChart']
+);
+
+$router->post(
+    '/api/vendor/products/size-chart/save',
+    [TryOnController::class, 'saveSizeChart'],
+    [
+        AuthMiddleware::class,
+        [RoleMiddleware::class, 'vendor']
+    ]
 );

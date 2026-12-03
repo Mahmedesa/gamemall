@@ -14,7 +14,10 @@ class PlayerProfile extends BaseModel
         'xp_id',
         'coins',
         'gems',
-        'avatar'
+        'avatar',
+        // avatar document (migration 2026_12_03_02_player_avatar_profile)
+        'avatar_profile',
+        'avatar_updated_at'
     ];
 
     /**

@@ -41,6 +41,22 @@ class Router
     }
 
     /**
+     * Register PUT route
+     */
+    public function put(
+        string $uri,
+        callable|array $action,
+        array $middleware = []
+    ): void {
+        $this->addRoute(
+            'PUT',
+            $uri,
+            $action,
+            $middleware
+        );
+    }
+
+    /**
      * Add route
      */
     private function addRoute(
