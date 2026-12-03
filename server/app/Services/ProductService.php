@@ -6,7 +6,7 @@ use App\Models\Product;
 use App\Models\Store;
 use App\Models\Department;
 use App\Models\Category;
-use App\Models\SubCategory;
+use App\Models\Subcategory; // file is Subcategory.php (case matters on Linux)
 use App\Models\Brand;
 use App\Core\Database;
 use RuntimeException;
