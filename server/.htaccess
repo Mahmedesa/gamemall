@@ -1,7 +1,22 @@
 
 <IfModule mod_headers.c>
-    <FilesMatch "\.(jpg|jpeg|png|gif|webp|avif|svg|glb|gltf|bin)$">
+    <FilesMatch "\.(jpg|jpeg|png|gif|webp|avif|svg|glb|gltf|bin|json|txt)$">
         Header always set Access-Control-Allow-Origin "http://localhost:5173"
         Header always set Access-Control-Allow-Credentials "true"
     </FilesMatch>
+</IfModule>
+
+# 3D files: correct type, and long caching for the versioned try-on / avatar folders
+# (a new build or a new avatar version is always a new folder, so caches never go stale).
+<IfModule mod_mime.c>
+    AddType model/gltf-binary .glb
+    AddType model/gltf+json .gltf
+</IfModule>
+<IfModule mod_headers.c>
+    <If "%{REQUEST_URI} =~ m#/upload/(tryon|avatars)/#">
+        Header set Cache-Control "public, max-age=31536000, immutable"
+    </If>
+    <If "%{REQUEST_URI} =~ m#/upload/tryon/.*/log\.txt$#">
+        Header set Cache-Control "no-store"
+    </If>
 </IfModule>

@@ -38,7 +38,16 @@ class Product extends BaseModel
         'image',
         'model_url',
         'is_featured',
-        'is_active'
+        'is_active',
+        // 3D try-on (migration 2026_12_03_01_product_tryon)
+        'tryon_type',
+        'tryon_glb_m',
+        'tryon_glb_f',
+        'tryon_version',
+        'tryon_status',
+        'tryon_error',
+        'tryon_type_manual',
+        'tryon_queued_at'
     ];
 
     /**

@@ -1745,6 +1745,9 @@ public function publicProductVariants(int $productId): array
     true
 );
 
+        // يرفض tryon_type غير معروف قبل الحفظ (422)
+        TryOnService::requestedType($data);
+
         $this->validateTaxonomy([
             'product_department_id' =>
                 $data['product_department_id'] ?? null,
@@ -1819,6 +1822,14 @@ public function publicProductVariants(int $productId): array
 
             $db->commit();
 
+            // 3D try-on: يدخل المنتج طابور البناء (أو no_type لو مش لبس)
+            (new TryOnService())->afterProductSaved(
+                $productId,
+                null,
+                $data,
+                $imagePaths !== []
+            );
+
             return $this->withImages($this->product->find($productId));
 
         } catch (\Throwable $e) {
@@ -1857,6 +1868,8 @@ public function publicProductVariants(int $productId): array
     $data,
     $existingProduct
 );
+
+        TryOnService::requestedType($data);
 
         $taxonomyKeys = [
             'product_department_id',
@@ -2029,6 +2042,14 @@ $updateData['discount_value'] =
             }
         }
 
+        // 3D try-on: إعادة البناء لو الاسم أو الصورة أو نوع التجربة اتغير
+        (new TryOnService())->afterProductSaved(
+            $productId,
+            $existingProduct,
+            $data,
+            $newImagePaths !== []
+        );
+
         return $this->withImages($this->product->find($productId));
     }
 
@@ -2077,19 +2098,19 @@ $updateData['discount_value'] =
                 );
             }
 
-            return $this->withImagesList(
+            return TryOnService::forPublicList($this->withImagesList(
                 $this->product
                     ->where('store_id', '=', $storeId)
                     ->where('is_active', '=', 1)
                     ->get()
-            );
+            ));
         }
 
-        return $this->withImagesList(
+        return TryOnService::forPublicList($this->withImagesList(
             $this->product
                 ->where('is_active', '=', 1)
                 ->get()
-        );
+        ));
     }
 
     /**
@@ -2131,6 +2152,6 @@ $updateData['discount_value'] =
             );
         }
 
-        return $this->withImages($product);
+        return TryOnService::forPublic($this->withImages($product));
     }
 }
