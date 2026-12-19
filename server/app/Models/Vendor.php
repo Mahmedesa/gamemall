@@ -18,6 +18,7 @@ class Vendor extends BaseModel
         'capital',
         'About_company',
         'email',
+        'phone',
         'security_question_id',
         'answer_question',
         'is_active',

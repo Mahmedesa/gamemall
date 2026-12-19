@@ -39,6 +39,35 @@ class StoreService
         return (int) $vendorId;
     }
 
+
+/**
+ * التحقق من أن المحل مخصص للبائع الحالي
+ * من خلال Assignment نشط فقط.
+ */
+private function vendorOwnsStore(
+    int $vendorId,
+    int $storeId
+): bool {
+    $db = Database::connection();
+
+    $stmt = $db->prepare(
+        "SELECT 1
+         FROM shop_store_vendor_assignments
+         WHERE store_id = ?
+           AND Vendors_com_id = ?
+           AND assignment_status = 'ACTIVE'
+         LIMIT 1"
+    );
+
+    $stmt->execute([
+        $storeId,
+        $vendorId
+    ]);
+
+    return (bool) $stmt->fetchColumn();
+}
+
+
     /**
  * إضافة ملخص تقييمات المحلات لمجموعة محلات.
  * مصدر التقييمات هو store_reviews فقط، وليس تقييمات المنتجات.
@@ -109,16 +138,35 @@ private function withRating(array $store): array
   /**
  * جلب كل محلات الـ vendor الحالي فقط مع تقييماتها.
  */
+
 public function listMyStores(array $authUser): array
 {
     $vendorId = $this->currentVendorId($authUser);
 
-    $stores = $this->store
-        ->where('Vendors_com_id', '=', $vendorId)
-        ->get();
+    $db = Database::connection();
+
+    $stmt = $db->prepare(
+        "SELECT DISTINCT s.*
+         FROM shop_vendors_stores s
+         LEFT JOIN shop_store_vendor_assignments a
+            ON a.store_id = s.store_id
+            AND a.Vendors_com_id = ?
+            AND a.assignment_status = 'ACTIVE'
+         WHERE s.Vendors_com_id = ?
+            OR a.assignment_id IS NOT NULL
+         ORDER BY s.store_id DESC"
+    );
+
+    $stmt->execute([
+        $vendorId,
+        $vendorId
+    ]);
+
+    $stores = $stmt->fetchAll(\PDO::FETCH_ASSOC);
 
     return $this->withRatingsList($stores);
 }
+
 
 /**
  * عرض محل واحد، بشرط إنه ملك الـ vendor الحالي.
@@ -192,14 +240,23 @@ public function show(array $authUser, int $storeId): array
 
             $db->beginTransaction();
 
-            $storeData = [
-                'Vendors_com_id' => $vendorId,
-                'shop_name' => $shopName,
-                'floor_num' => $floorNum !== null ? (int) $floorNum : null,
-                'shop_logo' => $data['shop_logo'] ?? null,
-                'shop_specializes' => $data['shop_specializes'] ?? null,
-                'is_active' => $data['is_active'] ?? 1
-            ];
+           $shopLogo = $data['shop_logo'] ?? null;
+
+$storeData = [
+    'Vendors_com_id' => $vendorId,
+
+    // البيانات الحالية للمحل
+    'shop_name' => $shopName,
+    'shop_logo' => $shopLogo,
+
+    // حفظ البيانات الأصلية لاسترجاعها بعد انتهاء الإيجار
+    'default_shop_name' => $shopName,
+    'default_shop_logo' => $shopLogo,
+
+    'floor_num' => $floorNum !== null ? (int) $floorNum : null,
+    'shop_specializes' => $data['shop_specializes'] ?? null,
+    'is_active' => $data['is_active'] ?? 1
+];
 
             $this->store->create($storeData);
 
@@ -299,8 +356,16 @@ public function show(array $authUser, int $storeId): array
         }
 
         if (array_key_exists('shop_logo', $data)) {
-            $updateData['shop_logo'] = $data['shop_logo'];
-        }
+
+    if (!is_string($data['shop_logo'])) {
+        throw new RuntimeException(
+            'Invalid store logo path. Expected a string.',
+            422
+        );
+    }
+
+    $updateData['shop_logo'] = $data['shop_logo'];
+}
 
         if (array_key_exists('shop_specializes', $data)) {
             $updateData['shop_specializes'] = $data['shop_specializes'];

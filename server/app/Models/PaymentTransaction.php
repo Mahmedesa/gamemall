@@ -16,6 +16,7 @@ class PaymentTransaction extends BaseModel
         'transaction_reference',
         'payment_statuses_id',
         'total',
+        'gateway_intention_id',
         'currency_type_id',
     ];
     protected bool $timestamps = false;

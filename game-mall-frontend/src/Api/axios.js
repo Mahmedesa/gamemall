@@ -4,7 +4,6 @@ const api = axios.create({
     baseURL: "http://localhost/gmaemalling/server/public",
 
     headers: {
-        "Content-Type": "application/json",
         Accept: "application/json",
     },
 

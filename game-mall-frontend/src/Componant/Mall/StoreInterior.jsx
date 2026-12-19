@@ -798,24 +798,39 @@ product={pricedProduct}
     );
 })}
 
+                        {/* LIGHTS */}
+            <hemisphereLight args={["#ffffff", "#3a3f55", 0.9]} />
+            <ambientLight intensity={0.6} />
 
+            {(() => {
+                const count = Math.min(4, Math.max(2, Math.round(depth / 4)));
 
-            {/* LIGHTS */}
-            <pointLight
-                position={[0, height - 0.6, 0]}
-                intensity={2.5}
-                distance={18}
-            />
+                return Array.from({ length: count }).map((_, i) => {
+                    const z = -depth / 2 + (depth / (count + 1)) * (i + 1);
+
+                    return (
+                        <pointLight
+                            key={i}
+                            position={[0, height - 0.5, z]}
+                            intensity={12}
+                            distance={Math.max(width, 8) * 1.6}
+                            decay={1.6}
+                            color="#ffffff"
+                        />
+                    );
+                });
+            })()}
+
             <pointLight
                 position={[-width / 3, height - 0.8, 1]}
-                intensity={1.5}
-                distance={12}
+                intensity={4}
+                distance={10}
                 color="#7c3cff"
             />
             <pointLight
                 position={[width / 3, height - 0.8, 1]}
-                intensity={1.5}
-                distance={12}
+                intensity={4}
+                distance={10}
                 color="#10b981"
             />
 

@@ -8,6 +8,8 @@ import VendorDashboard from "./Pages/vendor/VendorDashboard";
 import VendorStoreEditor from "./Componant/Mall/VendorStoreEditor";
 import VendorProductsPage from "./Pages/vendor/VendorProductsPage";
 import VendorOrdersPage from "./Pages/vendor/VendorOrdersPage";
+import AdvertisementPackages from "./Pages/vendor/AdvertisementPackages";
+import AddAdvertisement from "./Pages/vendor/AddAdvertisement";
 
 function App() {
     return (
@@ -49,6 +51,15 @@ function App() {
 <Route
     path="/vendor/store/:storeId/orders"
     element={<VendorOrdersPage />}
+/>
+<Route
+    path="/vendor/store/:storeId/advertisement"
+    element={<AdvertisementPackages />}
+/>
+
+<Route
+    path="/vendor/store/:storeId/advertisement/add"
+    element={<AddAdvertisement />}
 />
 
             </Routes>

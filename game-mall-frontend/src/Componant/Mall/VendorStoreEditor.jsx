@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useParams, Link } from "react-router-dom";
-import { Canvas } from "@react-three/fiber";
+import { useParams, Link, useNavigate } from "react-router-dom";import { Canvas } from "@react-three/fiber";
 import api from "../../Api/axios";
 import {
     OrbitControls,
@@ -133,6 +132,92 @@ const getProductModelUrl = (product) => {
 
     return `${SERVER_BASE_URL}/${model.replace(/^\/+/, "").replace(/^server\//i, "")}`;
 };
+
+
+function parseLocalDate(dateString) {
+    if (!dateString) return null;
+
+    const [year, month, day] = dateString
+        .slice(0, 10)
+        .split("-")
+        .map(Number);
+
+    if (!year || !month || !day) return null;
+
+    return {
+        year,
+        month,
+        day,
+        timestamp: Date.UTC(year, month - 1, day),
+    };
+}
+
+function getRentalTimeInfo(endDate) {
+    const end = parseLocalDate(endDate);
+
+    if (!end) {
+        return {
+            label: "End date not specified",
+            color: "#fbbf24",
+            remainingDays: null,
+        };
+    }
+
+    const now = new Date();
+
+    const todayTimestamp = Date.UTC(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate()
+    );
+
+    const difference = Math.round(
+        (end.timestamp - todayTimestamp) / 86400000
+    );
+
+    if (difference > 0) {
+        return {
+            label: `${difference} day(s) remaining`,
+            color: difference <= 30 ? "#fbbf24" : "#86efac",
+            remainingDays: difference,
+        };
+    }
+
+    if (difference === 0) {
+        return {
+            label: "Contract ends today",
+            color: "#fbbf24",
+            remainingDays: 0,
+        };
+    }
+
+    const daysAfterEnd = Math.abs(difference);
+    const graceRemaining = 3 - daysAfterEnd;
+
+    if (graceRemaining > 0) {
+        return {
+            label: `Grace period: ${graceRemaining} day(s) remaining`,
+            color: "#fb923c",
+            remainingDays: graceRemaining,
+        };
+    }
+
+    if (graceRemaining === 0) {
+        return {
+            label: "Last day of grace period",
+            color: "#fb923c",
+            remainingDays: 0,
+        };
+    }
+
+    return {
+        label: "Grace period ended",
+        color: "#f87171",
+        remainingDays: 0,
+    };
+}
+
+
 
 /* =========================================================
    Store item 3D object
@@ -701,6 +786,15 @@ const [selectedProductId, setSelectedProductId] = useState("");
 
     const [storeInfo, setStoreInfo] = useState(null);
 
+    // Rental Information
+const [rentalInfo, setRentalInfo] = useState(null);
+const [rentalLoading, setRentalLoading] = useState(false);
+const [rentalError, setRentalError] = useState("");
+const [adSubscription, setAdSubscription] = useState(null);
+const [adPopupVisible, setAdPopupVisible] = useState(false);
+const hasActiveAdSubscription =
+    adSubscription?.subscription?.subscription_status === "ACTIVE";
+
     const storeWidth = Math.max(
     number(storeInfo?.width, 14),
     1
@@ -764,6 +858,52 @@ const [musicSuccess, setMusicSuccess] = useState("");
 const [musicTitle, setMusicTitle] = useState("");
 const [musicOrder, setMusicOrder] = useState(1);
 const [musicFile, setMusicFile] = useState(null);
+const [renewalLoading, setRenewalLoading] = useState(false);
+const navigate = useNavigate();
+
+
+const handleRenewRental = async () => {
+    if (!rentalInfo || renewalLoading) return;
+
+    if (rentalInfo.rental_status !== "ACTIVE") {
+        setRentalError("Only active rental contracts can be renewed.");
+        return;
+    }
+
+    try {
+        setRenewalLoading(true);
+        setRentalError("");
+
+        const response = await api.post(
+            "/api/vendor/rentals/paymob/start",
+            {
+                rental_id: Number(rentalInfo.rental_id),
+            }
+        );
+
+        const checkoutUrl =
+            response?.data?.data?.checkout_url ||
+            response?.data?.checkout_url;
+
+        if (!checkoutUrl) {
+            throw new Error("Paymob checkout URL was not returned.");
+        }
+
+        window.location.href = checkoutUrl;
+
+    } catch (err) {
+        console.error("Rental renewal failed:", err);
+
+        setRentalError(
+            err?.response?.data?.message ||
+            err?.message ||
+            "Failed to start rental renewal."
+        );
+    } finally {
+        setRenewalLoading(false);
+    }
+};
+
 
 
     /* =====================================================
@@ -904,6 +1044,130 @@ setSelectedPlacementId(null);
         setReviewsLoading(false);
     }
 };
+
+const loadRentalInfo = async () => {
+    if (!storeId) return;
+
+    try {
+        setRentalLoading(true);
+        setRentalError("");
+        setAdPopupVisible(false);
+        setAdSubscription(null);
+
+        const response = await api.get("/api/vendor/rentals");
+        const rentals = response?.data?.data;
+
+        if (!Array.isArray(rentals)) {
+            throw new Error("Invalid rentals response");
+        }
+
+        const currentRental = rentals.find(
+            (rental) =>
+                Number(rental.store_id) === Number(storeId)
+        );
+
+        console.log("All rentals:", rentals);
+        console.log(
+            "CURRENT RENTAL FULL:",
+            JSON.stringify(currentRental, null, 2)
+        );
+        console.log("Can renew:", currentRental?.can_renew);
+
+        setRentalInfo(currentRental || null);
+
+        // Check advertisement subscription for this rental.
+        if (
+            currentRental?.rental_id &&
+            currentRental?.rental_status === "ACTIVE"
+        ) {
+            const adResponse = await api.get(
+                "/api/vendor/rentals/advertisement/status",
+                {
+                    params: {
+                        rental_id: currentRental.rental_id
+                    }
+                }
+            );
+
+            const adData = adResponse?.data?.data;
+            console.log("ADVERTISEMENT STATUS API:", adResponse.data);
+            console.log("ADVERTISEMENT SUBSCRIPTION:", adData?.subscription);
+
+            setAdSubscription(adData || null);
+
+            const hasActiveSubscription =
+    adData?.has_subscription === true ||
+    adData?.has_subscription === 1 ||
+    adData?.has_subscription === "1" ||
+    adData?.subscription_status === "ACTIVE";
+
+if (!hasActiveSubscription) {
+    const key = `gamemall_ad_popup_${currentRental.rental_id}`;
+    const dismissed = localStorage.getItem(key);
+
+    if (dismissed !== "permanent") {
+        const snoozeUntil = Number(dismissed || 0);
+
+        if (!dismissed || Date.now() >= snoozeUntil) {
+            setAdPopupVisible(true);
+        }
+    }
+}
+        }
+
+    } catch (err) {
+        console.error(
+            "Failed to load rental information:",
+            err
+        );
+
+        setRentalError(
+            err?.response?.data?.message ||
+            err?.message ||
+            "Failed to load rental information"
+        );
+    } finally {
+        setRentalLoading(false);
+    }
+};
+
+const handleAdSubscribe = () => {
+    if (!rentalInfo?.rental_id || !storeId) {
+        setRentalError("بيانات عقد الإيجار أو المحل غير متاحة.");
+        return;
+    }
+
+    setAdPopupVisible(false);
+
+    navigate(
+        `/vendor/store/${storeId}/advertisement?rental_id=${rentalInfo.rental_id}`
+    );
+};
+const handleAdDismiss = () => {
+    if (!rentalInfo?.rental_id) return;
+
+    const key = `gamemall_ad_popup_${rentalInfo.rental_id}`;
+
+    localStorage.setItem(key, "permanent");
+    setAdPopupVisible(false);
+};
+
+const handleAdLater = () => {
+    if (!rentalInfo?.rental_id) return;
+
+    const key = `gamemall_ad_popup_${rentalInfo.rental_id}`;
+
+    const oneHourLater = Date.now() + (60 * 60 * 1000);
+
+    localStorage.setItem(key, String(oneHourLater));
+    setAdPopupVisible(false);
+};
+
+
+useEffect(() => {
+    loadRentalInfo();
+}, [storeId]);
+
 
     /* =====================================================
        Add Item
@@ -1632,6 +1896,62 @@ const handleDeleteMusic = async (trackId) => {
         >
             {loading ? "Loading..." : "Refresh"}
         </button>
+        
+{hasActiveAdSubscription && (
+    <button
+        type="button"
+        onClick={() =>
+            navigate(
+                `/vendor/store/${storeId}/advertisement/add?subscription_id=${adSubscription.subscription.subscription_id}`
+            )
+        }
+        style={{
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: "10px",
+            padding: "11px 20px",
+            border: "1px solid rgba(192, 132, 252, 0.6)",
+            borderRadius: "10px",
+            background: "linear-gradient(135deg, #9333ea, #6d28d9)",
+            color: "#ffffff",
+            fontSize: "14px",
+            fontWeight: "700",
+            letterSpacing: "0.2px",
+            cursor: "pointer",
+            boxShadow: "0 4px 18px rgba(124, 60, 255, 0.3)",
+            transition: "all 0.2s ease",
+        }}
+        onMouseEnter={(e) => {
+            e.currentTarget.style.background =
+                "linear-gradient(135deg, #a855f7, #7c3aed)";
+            e.currentTarget.style.transform = "translateY(-2px)";
+            e.currentTarget.style.boxShadow =
+                "0 7px 22px rgba(124, 60, 255, 0.45)";
+        }}
+        onMouseLeave={(e) => {
+            e.currentTarget.style.background =
+                "linear-gradient(135deg, #9333ea, #6d28d9)";
+            e.currentTarget.style.transform = "translateY(0)";
+            e.currentTarget.style.boxShadow =
+                "0 4px 18px rgba(124, 60, 255, 0.3)";
+        }}
+    >
+        <span style={{ fontSize: "18px" }}>📢</span>
+        <span>إضافة إعلان جديد</span>
+        <span
+            style={{
+                background: "rgba(255,255,255,0.18)",
+                borderRadius: "6px",
+                padding: "3px 7px",
+                fontSize: "10px",
+            }}
+        >
+            ACTIVE
+        </span>
+    </button>
+)}
+
     </div>
 </div>
 
@@ -1648,6 +1968,293 @@ const handleDeleteMusic = async (trackId) => {
         marginBottom: "25px",
     }}
 >
+
+    {/* =====================================================
+    Rental Information
+===================================================== */}
+
+<div
+    style={{
+        background: "#11111d",
+        border: "1px solid #34344a",
+        borderRadius: "12px",
+        padding: "22px",
+        marginBottom: "25px",
+    }}
+>
+    {rentalInfo?.can_renew === true && (
+    <div style={{
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "center",
+        flexWrap: "wrap",
+        gap: "12px",
+        marginTop: "20px",
+    }}>
+        <span style={{
+            color: "#9ca3af",
+            fontSize: "12px",
+        }}>
+            Your rental renewal period is now open.
+        </span>
+
+        <button
+            type="button"
+            onClick={handleRenewRental}
+            disabled={renewalLoading || rentalLoading}
+            style={{
+                padding: "11px 18px",
+                border: "1px solid #4b3b69",
+                borderRadius: "8px",
+                background: "#30204d",
+                color: "#c4b5fd",
+                opacity: renewalLoading ? 0.55 : 1,
+                cursor: renewalLoading ? "not-allowed" : "pointer",
+            }}
+        >
+            {renewalLoading
+                ? "Redirecting to Paymob..."
+                : "Request Rental Renewal"}
+        </button>
+    </div>
+)}
+
+    {rentalError && (
+        <div style={{
+            padding: "12px",
+            background: "#3b1111",
+            border: "1px solid #ef4444",
+            borderRadius: "8px",
+            color: "#fca5a5",
+        }}>
+            {rentalError}
+        </div>
+    )}
+
+    {rentalLoading && !rentalInfo ? (
+        <p style={{ color: "#9ca3af" }}>
+            Loading rental information...
+        </p>
+    ) : !rentalInfo ? (
+        <div style={{
+            padding: "25px",
+            textAlign: "center",
+            background: "#1a1929",
+            borderRadius: "8px",
+            color: "#9ca3af",
+        }}>
+            No rental contract found for this store.
+        </div>
+    ) : (
+        <>
+            {(() => {
+                const timeInfo = getRentalTimeInfo(
+                    rentalInfo.end_date
+                );
+
+                const status = String(
+                    rentalInfo.rental_status || ""
+                ).toUpperCase();
+
+                const statusColors = {
+                    ACTIVE: "#86efac",
+                    APPROVED: "#93c5fd",
+                    PENDING: "#fbbf24",
+                    SUSPENDED: "#fb923c",
+                    CANCELLED: "#f87171",
+                    EXPIRED: "#f87171",
+                };
+
+                const details = [
+                    {
+                        label: "Rental ID",
+                        value: rentalInfo.rental_id,
+                    },
+                    {
+                        label: "Store ID",
+                        value: rentalInfo.store_id,
+                    },
+                    {
+                        label: "Monthly Rent",
+                        value: Number(
+                            rentalInfo.monthly_rent
+                        ).toLocaleString(),
+                    },
+                   {
+    label: "Currency",
+    value:
+        // rentalInfo.currency_type_name ||
+        rentalInfo.currency_abbre ||
+        "—",
+},
+                    {
+                        label: "Billing Cycle",
+                        value: rentalInfo.billing_cycle,
+                    },
+                    {
+                        label: "Start Date",
+                        value: rentalInfo.start_date || "—",
+                    },
+                    {
+                        label: "End Date",
+                        value: rentalInfo.end_date || "Not specified",
+                    },
+                ];
+
+                return (
+                    <>
+                        <div style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "10px",
+                            marginBottom: "20px",
+                            flexWrap: "wrap",
+                        }}>
+                            <span style={{ color: "#9ca3af" }}>
+                                Contract Status:
+                            </span>
+
+                            <strong style={{
+                                color: statusColors[status] || "#d1d5db",
+                                background: "#20202c",
+                                padding: "7px 13px",
+                                borderRadius: "7px",
+                            }}>
+                                {status || "UNKNOWN"}
+                            </strong>
+                        </div>
+
+                        <div style={{
+                            display: "grid",
+                            gridTemplateColumns:
+                                "repeat(auto-fit, minmax(170px, 1fr))",
+                            gap: "12px",
+                        }}>
+                            {details.map((item) => (
+                                <div
+                                    key={item.label}
+                                    style={{
+                                        background: "#1a1929",
+                                        border: "1px solid #29283a",
+                                        borderRadius: "9px",
+                                        padding: "15px",
+                                    }}
+                                >
+                                    <div style={{
+                                        color: "#9ca3af",
+                                        fontSize: "12px",
+                                        marginBottom: "8px",
+                                    }}>
+                                        {item.label}
+                                    </div>
+
+                                    <strong style={{
+                                        color: "#fff",
+                                        fontSize: "15px",
+                                        overflowWrap: "anywhere",
+                                    }}>
+                                        {item.value}
+                                    </strong>
+                                </div>
+                            ))}
+                        </div>
+
+                        <div style={{
+                            marginTop: "18px",
+                            padding: "16px",
+                            borderRadius: "9px",
+                            background: "#20202c",
+                            border: `1px solid ${timeInfo.color}`,
+                        }}>
+                            <div style={{
+                                color: "#9ca3af",
+                                fontSize: "13px",
+                                marginBottom: "7px",
+                            }}>
+                                Contract Duration
+                            </div>
+
+                            <strong style={{
+                                color: timeInfo.color,
+                                fontSize: "16px",
+                            }}>
+                                {timeInfo.label}
+                            </strong>
+
+                            {!rentalInfo.end_date && (
+                                <p style={{
+                                    color: "#9ca3af",
+                                    fontSize: "12px",
+                                    margin: "8px 0 0",
+                                    lineHeight: 1.6,
+                                }}>
+                                    The contract end date has not been
+                                    provided by the server. Remaining
+                                    days cannot be calculated.
+                                </p>
+                            )}
+                        </div>
+
+                        {/* <div style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            flexWrap: "wrap",
+                            gap: "12px",
+                            marginTop: "20px",
+                        }}>
+                            <span style={{
+                                color: "#9ca3af",
+                                fontSize: "12px",
+                            }}>
+                                Renew your rental securely through Paymob.
+                            </span>
+
+                            <button
+    type="button"
+    onClick={handleRenewRental}
+    disabled={
+        rentalInfo?.rental_status?.toUpperCase() !== "ACTIVE" ||
+        renewalLoading ||
+        rentalLoading
+    }
+    title={
+        rentalInfo?.rental_status?.toUpperCase() !== "ACTIVE"
+            ? "Only active rental contracts can be renewed"
+            : "Renew your rental through Paymob"
+    }
+    style={{
+        padding: "11px 18px",
+        border: "1px solid #4b3b69",
+        borderRadius: "8px",
+        background: "#30204d",
+        color: "#c4b5fd",
+        opacity:
+            rentalInfo?.rental_status?.toUpperCase() !== "ACTIVE" ||
+            renewalLoading
+                ? 0.55
+                : 1,
+        cursor:
+            rentalInfo?.rental_status?.toUpperCase() !== "ACTIVE" ||
+            renewalLoading
+                ? "not-allowed"
+                : "pointer",
+    }}
+>
+    {renewalLoading
+        ? "Redirecting to Paymob..."
+        : "Request Rental Renewal"}
+</button>
+                        </div> */}
+                    </>
+                );
+            })()}
+        </>
+    )}
+</div>
+
+
+
     {/* Reviews Header */}
     <div
         style={{
@@ -2829,6 +3436,114 @@ handleProductTransformEnd={handleProductTransformEnd}
                     ? "Loading store layout..."
                     : `${items.length} layout item(s)`}
             </div>
+
+{/* Advertisement Subscription Popup */}
+{adPopupVisible && (    <div
+        style={{
+            position: "fixed",
+            bottom: "20px",
+            left: "50%",
+            transform: "translateX(-50%)",
+            width: "calc(100% - 40px)",
+            maxWidth: "650px",
+            zIndex: 99999,
+            background: "linear-gradient(135deg, #211438, #11111d)",
+            border: "1px solid #7c3cff",
+            borderRadius: "14px",
+            padding: "22px",
+            boxShadow: "0 10px 40px rgba(0,0,0,.65)",
+            boxSizing: "border-box",
+        }}
+    >
+        <div style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "flex-start",
+            flexWrap: "wrap",
+            gap: "15px",
+        }}>
+            <div style={{ flex: 1 }}>
+                <h3 style={{
+                    margin: "0 0 10px",
+                    color: "#d8b4fe",
+                    fontSize: "19px",
+                }}>
+                    🚀 زوّد ظهور محلك في GameMall!
+                </h3>
+
+                <p style={{
+                    margin: 0,
+                    color: "#d1d5db",
+                    fontSize: "14px",
+                    lineHeight: 1.7,
+                }}>
+                    اشترك في باقة الإعلانات وخلي محلك يظهر
+                    لعدد أكبر من الزوار والعملاء داخل المول.
+                </p>
+            </div>
+        </div>
+
+        <div style={{
+            display: "flex",
+            gap: "10px",
+            flexWrap: "wrap",
+            marginTop: "20px",
+        }}>
+            <button
+                type="button"
+                onClick={handleAdSubscribe}
+                style={{
+                    flex: 1,
+                    minWidth: "110px",
+                    padding: "12px",
+                    border: "none",
+                    borderRadius: "8px",
+                    background: "#7c3cff",
+                    color: "#fff",
+                    fontWeight: "bold",
+                    cursor: "pointer",
+                }}
+            >
+                اشتراك
+            </button>
+
+            <button
+                type="button"
+                onClick={handleAdDismiss}
+                style={{
+                    flex: 1,
+                    minWidth: "110px",
+                    padding: "12px",
+                    border: "1px solid #ef4444",
+                    borderRadius: "8px",
+                    background: "#3b1111",
+                    color: "#fca5a5",
+                    cursor: "pointer",
+                }}
+            >
+                إلغاء
+            </button>
+
+            <button
+                type="button"
+                onClick={handleAdLater}
+                style={{
+                    flex: 1,
+                    minWidth: "110px",
+                    padding: "12px",
+                    border: "1px solid #52525b",
+                    borderRadius: "8px",
+                    background: "#272736",
+                    color: "#e5e7eb",
+                    cursor: "pointer",
+                }}
+            >
+                ليس الآن
+            </button>
+        </div>
+    </div>
+)}
+
         </div>
     );
 }

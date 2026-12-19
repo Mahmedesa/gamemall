@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use PDO;
+
 use App\Core\Database;
 use RuntimeException;
 
@@ -10,70 +12,108 @@ class StoreLayoutService
     /**
      * تأكيد إن الـ vendor هو صاحب المحل
      */
-    private function verifyStoreOwnership(
-        array $authUser,
-        int $storeId
-    ): array {
+    
+private function verifyStoreOwnership(
+    array $authUser,
+    int $storeId
+): array {
 
-        if (($authUser['account_type'] ?? null) !== 'vendor') {
-            throw new RuntimeException(
-                'Only vendor accounts can manage store layout',
-                403
-            );
-        }
+    if (($authUser['account_type'] ?? null) !== 'vendor') {
+        throw new RuntimeException(
+            'Only vendor accounts can manage store layout',
+            403
+        );
+    }
 
-        $vendorId = $authUser['vendor_id'] ?? null;
+    $vendorId = $authUser['vendor_id'] ?? null;
+    error_log("LAYOUT DEBUG vendorId: " . var_export($vendorId, true));
+error_log("LAYOUT DEBUG storeId: " . $storeId);
 
-        if (!$vendorId) {
-            throw new RuntimeException(
-                'Vendor account is not linked to a company',
-                403
-            );
-        }
+    if (!$vendorId) {
+        throw new RuntimeException(
+            'Vendor account is not linked to a company',
+            403
+        );
+    }
 
-        $db = Database::connection();
+    $db = Database::connection();
 
-        $stmt = $db->prepare("
-            SELECT
-    s.*,
-    l.width,
-    l.depth,
-    l.height,
-    l.position_x,
-    l.position_y,
-    l.position_z,
-    l.rotation,
-    l.scale,
-    l.floor_id,
-    l.mall_id,
-    l.location_id
-FROM shop_vendors_stores s
-LEFT JOIN shop_store_locations l
-    ON l.store_id = s.store_id
-WHERE s.store_id = ?
-LIMIT 1
+    // 1. Get store information
+    $stmt = $db->prepare("
+        SELECT
+            s.*,
+            l.width,
+            l.depth,
+            l.height,
+            l.position_x,
+            l.position_y,
+            l.position_z,
+            l.rotation,
+            l.scale,
+            l.floor_id,
+            l.mall_id,
+            l.location_id
+        FROM shop_vendors_stores s
+        LEFT JOIN shop_store_locations l
+            ON l.store_id = s.store_id
+        WHERE s.store_id = ?
+        LIMIT 1
+    ");
+
+    $stmt->execute([$storeId]);
+
+    $store = $stmt->fetch(PDO::FETCH_ASSOC);
+    error_log("LAYOUT STORE OWNER: " . var_export($store['Vendors_com_id'] ?? null, true));
+error_log("LAYOUT CURRENT VENDOR: " . var_export($vendorId, true));
+
+    if (!$store) {
+        throw new RuntimeException(
+            'Store not found',
+            404
+        );
+    }
+
+    // 2. Check original store ownership
+    $isOwner = (
+        isset($store['Vendors_com_id']) &&
+        (int)$store['Vendors_com_id'] === (int)$vendorId
+    );
+
+    // 3. If not the owner, check active vendor assignment
+    if (!$isOwner) {
+
+        $assignmentStmt = $db->prepare("
+            SELECT assignment_id
+            FROM shop_store_vendor_assignments
+            WHERE store_id = ?
+              AND Vendors_com_id = ?
+              AND assignment_status = 'ACTIVE'
+              AND start_date <= NOW()
+              AND (
+                  end_date IS NULL
+                  OR end_date >= NOW()
+              )
+            LIMIT 1
         ");
 
-        $stmt->execute([$storeId]);
+        $assignmentStmt->execute([
+            $storeId,
+            $vendorId
+        ]);
 
-        $store = $stmt->fetch(\PDO::FETCH_ASSOC);
+        $assignment = $assignmentStmt->fetch(PDO::FETCH_ASSOC);
+        error_log("LAYOUT ASSIGNMENT RESULT: " . var_export($assignment, true));
 
-        if (!$store) {
-            throw new RuntimeException(
-                'Store not found',
-                404
-            );
-        }
-
-        if ((int)$store['Vendors_com_id'] !== (int)$vendorId) {
+        if (!$assignment) {
             throw new RuntimeException(
                 'You are not authorized to manage this store',
                 403
             );
         }
-
-        return $store;
     }
+error_log("LAYOUT AUTHORIZED SUCCESSFULLY: storeId={$storeId}, vendorId={$vendorId}");
+return $store;
+}
 
     /**
      * GET layout

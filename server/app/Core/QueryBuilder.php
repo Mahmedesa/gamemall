@@ -187,6 +187,16 @@ class QueryBuilder
         return $stmt->execute($data);
     }
 
+    /**
+ * Get last inserted ID
+ */
+public function lastInsertId(): ?string
+{
+    $id = $this->db->lastInsertId();
+
+    return $id !== '0' ? $id : null;
+}
+
     public function update($id, array $data): bool
     {
         $fields = [];

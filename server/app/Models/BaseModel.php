@@ -31,6 +31,27 @@ abstract class BaseModel
     }
 
     /**
+ * Create new record and return its ID
+ */
+public function createAndGetId(array $data): ?string
+{
+    $data = $this->filterFillable($data);
+
+    if ($this->timestamps) {
+        $data['created_at'] = date('Y-m-d H:i:s');
+        $data['updated_at'] = date('Y-m-d H:i:s');
+    }
+
+    $created = $this->query->insert($data);
+
+    if (!$created) {
+        return null;
+    }
+
+    return $this->query->lastInsertId();
+}
+
+    /**
      * Get all records
      */
     public function all(): array

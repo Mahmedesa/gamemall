@@ -18,10 +18,19 @@ class StoreController
     }
 
     /**
-     * Get JSON request body
+     * Get request data (JSON or FormData)
      */
     private function getRequestData(): array
     {
+        $contentType = $_SERVER['CONTENT_TYPE'] ?? '';
+
+        if (
+            stripos($contentType, 'multipart/form-data') !== false ||
+            stripos($contentType, 'application/x-www-form-urlencoded') !== false
+        ) {
+            return $_POST;
+        }
+
         $input = file_get_contents('php://input');
 
         if (!$input) {
@@ -30,23 +39,106 @@ class StoreController
 
         $data = json_decode($input, true);
 
-        if (!is_array($data)) {
-            return [];
+        return is_array($data) ? $data : [];
+    }
+
+    /**
+     * Upload vendor store logo
+     *
+     * Expected file field: shop_logo
+     * Allowed: JPG, PNG, WEBP
+     * Maximum size: 5 MB
+     */
+    private function uploadStoreLogo(): ?string
+    {
+        if (
+            !isset($_FILES['shop_logo']) ||
+            $_FILES['shop_logo']['error'] === UPLOAD_ERR_NO_FILE
+        ) {
+            return null;
         }
 
-        return $data;
+        $file = $_FILES['shop_logo'];
+
+        if ($file['error'] !== UPLOAD_ERR_OK) {
+            throw new RuntimeException(
+                'Logo upload failed. Please try again.',
+                422
+            );
+        }
+
+        if ($file['size'] > 5 * 1024 * 1024) {
+            throw new RuntimeException(
+                'Logo size must not exceed 5 MB.',
+                422
+            );
+        }
+
+        if (!is_uploaded_file($file['tmp_name'])) {
+            throw new RuntimeException(
+                'Invalid uploaded logo.',
+                422
+            );
+        }
+
+        $finfo = new \finfo(FILEINFO_MIME_TYPE);
+        $mimeType = $finfo->file($file['tmp_name']);
+
+        $allowedTypes = [
+            'image/jpeg' => 'jpg',
+            'image/png'  => 'png',
+            'image/webp' => 'webp',
+        ];
+
+        if (!isset($allowedTypes[$mimeType])) {
+            throw new RuntimeException(
+                'Only JPG, PNG and WEBP images are allowed.',
+                422
+            );
+        }
+
+        $uploadDirectory = dirname(__DIR__, 2)
+            . DIRECTORY_SEPARATOR . 'upload'
+            . DIRECTORY_SEPARATOR . 'stores';
+
+        if (
+            !is_dir($uploadDirectory) &&
+            !mkdir($uploadDirectory, 0775, true) &&
+            !is_dir($uploadDirectory)
+        ) {
+            throw new RuntimeException(
+                'Could not create store upload directory.',
+                500
+            );
+        }
+
+        if (!is_writable($uploadDirectory)) {
+            throw new RuntimeException(
+                'Store upload directory is not writable.',
+                500
+            );
+        }
+
+        $fileName = bin2hex(random_bytes(16))
+            . '.'
+            . $allowedTypes[$mimeType];
+
+        $destination = $uploadDirectory
+            . DIRECTORY_SEPARATOR
+            . $fileName;
+
+        if (!move_uploaded_file($file['tmp_name'], $destination)) {
+            throw new RuntimeException(
+                'Could not save store logo.',
+                500
+            );
+        }
+
+        return 'upload/stores/' . $fileName;
     }
 
     /**
      * Resolve store_id
-     *
-     * From:
-     * ?store_id=5
-     *
-     * OR:
-     * {
-     *     "store_id": 5
-     * }
      */
     private function resolveStoreId(array $data): int
     {
@@ -81,30 +173,19 @@ class StoreController
 
     /**
      * GET /api/vendor/stores
-     *
-     * Get authenticated vendor's stores
      */
     public function index(): void
     {
         try {
-
-            /*
-             * Authentication and role checking
-             * are handled by Router Middleware.
-             */
             $authUser = Auth::user();
 
-            $result = $this->storeService->listMyStores(
-                $authUser
-            );
+            $result = $this->storeService->listMyStores($authUser);
 
             Response::success(
                 $result,
                 'Stores fetched successfully'
             );
-
         } catch (Throwable $e) {
-
             Response::error(
                 $e->getMessage(),
                 $this->statusFromException($e)
@@ -114,15 +195,11 @@ class StoreController
 
     /**
      * GET /api/vendor/stores/show?store_id=5
-     *
-     * Show one store belonging to current vendor
      */
     public function show(): void
     {
         try {
-
             $authUser = Auth::user();
-
             $storeId = $this->resolveStoreId([]);
 
             $result = $this->storeService->show(
@@ -134,9 +211,7 @@ class StoreController
                 $result,
                 'Store fetched successfully'
             );
-
         } catch (Throwable $e) {
-
             Response::error(
                 $e->getMessage(),
                 $this->statusFromException($e)
@@ -146,15 +221,11 @@ class StoreController
 
     /**
      * POST /api/vendor/stores
-     *
-     * Create store
      */
     public function store(): void
     {
         try {
-
             $authUser = Auth::user();
-
             $data = $this->getRequestData();
 
             $result = $this->storeService->create(
@@ -167,9 +238,7 @@ class StoreController
                 'Store created successfully',
                 201
             );
-
         } catch (Throwable $e) {
-
             Response::error(
                 $e->getMessage(),
                 $this->statusFromException($e)
@@ -180,22 +249,27 @@ class StoreController
     /**
      * POST /api/vendor/stores/update
      *
-     * Body:
-     *
-     * {
-     *     "store_id": 5,
-     *     "shop_name": "Gaming Store"
-     * }
+     * FormData:
+     * store_id
+     * shop_name
+     * shop_logo (file)
      */
     public function update(): void
     {
+        $uploadedLogoPath = null;
+
         try {
-
             $authUser = Auth::user();
-
             $data = $this->getRequestData();
 
             $storeId = $this->resolveStoreId($data);
+
+            // Upload logo only when a new file was provided
+            $uploadedLogoPath = $this->uploadStoreLogo();
+
+            if ($uploadedLogoPath !== null) {
+                $data['shop_logo'] = $uploadedLogoPath;
+            }
 
             $result = $this->storeService->update(
                 $authUser,
@@ -207,8 +281,22 @@ class StoreController
                 $result,
                 'Store updated successfully'
             );
-
         } catch (Throwable $e) {
+
+            // Remove newly uploaded file if the database update failed
+            if ($uploadedLogoPath !== null) {
+                $filePath = dirname(__DIR__, 2)
+                    . DIRECTORY_SEPARATOR
+                    . str_replace(
+                        '/',
+                        DIRECTORY_SEPARATOR,
+                        $uploadedLogoPath
+                    );
+
+                if (is_file($filePath)) {
+                    @unlink($filePath);
+                }
+            }
 
             Response::error(
                 $e->getMessage(),
@@ -219,19 +307,11 @@ class StoreController
 
     /**
      * POST /api/vendor/stores/delete
-     *
-     * Body:
-     *
-     * {
-     *     "store_id": 5
-     * }
      */
     public function destroy(): void
     {
         try {
-
             $authUser = Auth::user();
-
             $data = $this->getRequestData();
 
             $storeId = $this->resolveStoreId($data);
@@ -245,15 +325,14 @@ class StoreController
                 [],
                 'Store deleted successfully'
             );
-
         } catch (Throwable $e) {
-
             Response::error(
                 $e->getMessage(),
                 $this->statusFromException($e)
             );
         }
     }
+
     public function publicIndex(): void
     {
         try {

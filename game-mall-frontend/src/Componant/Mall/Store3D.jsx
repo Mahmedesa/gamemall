@@ -1,5 +1,8 @@
-import { Text } from "@react-three/drei";
+import { Text, useTexture } from "@react-three/drei";
 import { mallMaterials } from "./MallMaterials";
+
+
+
 
 /*
 |--------------------------------------------------------------------------
@@ -41,6 +44,7 @@ const getStatusTheme = (status) => {
 export default function Store3D({
     id,
     storeName,
+    shopLogo,
     storeStatus = "AVAILABLE",
     storeRating = { average_rating: 0, reviews_count: 0 },
     position = [0, 0, 0],
@@ -55,6 +59,21 @@ export default function Store3D({
 const reviewsCount = Number(storeRating?.reviews_count) || 0;
     const signWidth = Math.min(width * 0.8, 7);
     const entranceWidth = Math.min(width * 0.32, 2.4);
+
+    function StoreLogo({ url, position, width = 0.8, height = 0.45 }) {
+    const texture = useTexture(url);
+
+    return (
+        <mesh position={position}>
+            <planeGeometry args={[width, height]} />
+            <meshBasicMaterial
+                map={texture}
+                transparent
+                toneMapped={false}
+            />
+        </mesh>
+    );
+}
 
     return (
         <group position={position} rotation={[0, rotation, 0]}>
@@ -109,17 +128,29 @@ const reviewsCount = Number(storeRating?.reviews_count) || 0;
             </mesh>
 
             {/* STORE NAME / NEON */}
-            <Text
-                position={[0, height * 0.9, depth / 2 + 0.22]}
-                fontSize={0.38}
-                color="#ffffff"
-                anchorX="center"
-                anchorY="middle"
-                outlineWidth={0.02}
-                outlineColor={theme.statusColor}
-            >
-                {displayName}
-            </Text>
+           {/* Store Logo */}
+{shopLogo && (
+    <StoreLogo
+        url={shopLogo}
+        position={[-signWidth * 0.25, height * 0.9, depth / 2 + 0.23]}
+        width={0.8}
+        height={0.5}
+    />
+)}
+
+{/* Store Name */}
+<Text
+    position={[signWidth * 0.16, height * 0.9, depth / 2 + 0.23]}
+    fontSize={0.3}
+    maxWidth={signWidth * 0.55}
+    color="#ffffff"
+    anchorX="center"
+    anchorY="middle"
+    outlineWidth={0.02}
+    outlineColor={theme.statusColor}
+>
+    {displayName}
+</Text>
 
             {/* STORE RATING */}
 {storeRating.reviews_count > 0 && (
