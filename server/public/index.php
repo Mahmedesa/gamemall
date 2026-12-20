@@ -3,7 +3,10 @@
 // ============================================================
 // CORS
 // ============================================================
-header('Access-Control-Allow-Origin: http://localhost:5173');
+$allowedOrigins = ['http://localhost:5173', 'http://xcitymall.ddns.net', 'https://xcitymall.ddns.net'];
+$requestOrigin = $_SERVER['HTTP_ORIGIN'] ?? '';
+header('Access-Control-Allow-Origin: ' . (in_array($requestOrigin, $allowedOrigins, true) ? $requestOrigin : 'http://localhost:5173'));
+header('Vary: Origin');
 header('Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS');
 header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With');
 header('Access-Control-Allow-Credentials: true');

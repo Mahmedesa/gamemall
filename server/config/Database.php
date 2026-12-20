@@ -1,16 +1,19 @@
 <?php
 
+// Production copy: settings come from server/.env, with the local defaults as fallback.
+$env = static fn(string $key, string $default) => (isset($_ENV[$key]) && $_ENV[$key] !== '') ? $_ENV[$key] : (getenv($key) ?: $default);
+
 return [
 
-    'host' => 'localhost',
+    'host' => $env('DB_HOST', 'localhost'),
 
-    'port' => '3306',
+    'port' => $env('DB_PORT', '3306'),
 
-    'database' => 'gamemall',
+    'database' => $env('DB_NAME', 'gamemall'),
 
-    'username' => 'root',
+    'username' => $env('DB_USER', 'root'),
 
-    'password' => '',
+    'password' => $_ENV['DB_PASSWORD'] ?? (getenv('DB_PASSWORD') ?: ''),
 
     'charset' => 'utf8mb4'
 
