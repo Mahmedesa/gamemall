@@ -13,6 +13,7 @@ const VendorProductsPage = lazy(() => import("./Pages/vendor/VendorProductsPage"
 const VendorOrdersPage = lazy(() => import("./Pages/vendor/VendorOrdersPage"));
 const AdvertisementPackages = lazy(() => import("./Pages/vendor/AdvertisementPackages"));
 const AddAdvertisement = lazy(() => import("./Pages/vendor/AddAdvertisement"));
+const AvatarPage = lazy(() => import("./Pages/AvatarPage"));
 
 const pageLoading = (
     <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#0b0f1a", color: "#9ca3af", fontFamily: "sans-serif" }}>
@@ -41,6 +42,11 @@ function App() {
                 <Route
                     path="/mall"
                     element={<Mall />}
+                />
+
+                <Route
+                    path="/avatar"
+                    element={<AvatarPage />}
                 />
 
                 {/* Vendor */}
