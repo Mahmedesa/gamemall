@@ -160,6 +160,7 @@ export default function Avatar({
     const avatarRef = useRef();
     const keys = useRef({});
     const isMovingRef = useRef(false);
+    const velocityRef = useRef(new THREE.Vector3());
 
     useEffect(() => {
         const handleKeyDown = (e) => {
@@ -192,43 +193,79 @@ export default function Avatar({
 
         if (isTransitioning) return;
 
-        const moveSpeed = 8 * delta;
+        // movement is relative to the camera: W / up always walks away from the camera,
+        // A / D strafe left and right on screen. Shift runs. Speed eases in and out.
+        const k = keys.current;
+        const isUp = k["w"] || k["arrowup"] || k["KeyW"];
+        const isDown = k["s"] || k["arrowdown"] || k["KeyS"];
+        const isLeft = k["a"] || k["arrowleft"] || k["KeyA"];
+        const isRight = k["d"] || k["arrowright"] || k["KeyD"];
+        const isRun = k["shift"] || k["ShiftLeft"] || k["ShiftRight"];
 
-        const isUp = keys.current["w"] || keys.current["arrowup"] || keys.current["KeyW"];
-        const isDown = keys.current["s"] || keys.current["arrowdown"] || keys.current["KeyS"];
-        const isLeft = keys.current["a"] || keys.current["arrowleft"] || keys.current["KeyA"];
-        const isRight = keys.current["d"] || keys.current["arrowright"] || keys.current["KeyD"];
-
-        let moveX = 0;
-        let moveZ = 0;
-
-        if (isUp) moveZ -= moveSpeed;
-        if (isDown) moveZ += moveSpeed;
-        if (isLeft) moveX -= moveSpeed;
-        if (isRight) moveX += moveSpeed;
+        let inF = (isUp ? 1 : 0) - (isDown ? 1 : 0);   // forward / back on screen
+        let inR = (isRight ? 1 : 0) - (isLeft ? 1 : 0); // right / left on screen
 
         if (joystickInput && (joystickInput.x !== 0 || joystickInput.z !== 0)) {
-            moveX = joystickInput.x * moveSpeed;
-            moveZ = joystickInput.z * moveSpeed;
+            inR = joystickInput.x;
+            inF = -joystickInput.z;
         }
 
-        const isMoving = moveX !== 0 || moveZ !== 0;
+        const cam = state.camera;
+        const fwd = new THREE.Vector3();
+        cam.getWorldDirection(fwd);
+        fwd.y = 0;
+        if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, -1);
+        fwd.normalize();
+        const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
+
+        const wish = new THREE.Vector3()
+            .addScaledVector(fwd, inF)
+            .addScaledVector(right, inR);
+        if (wish.lengthSq() > 1) wish.normalize();
+
+        const maxSpeed = isRun ? 11 : 6.5;
+        const target = wish.multiplyScalar(maxSpeed);
+        const vel = velocityRef.current;
+        const blend = 1 - Math.exp(-(target.lengthSq() > 0 ? 12 : 16) * delta);
+        vel.lerp(target, blend);
+        if (vel.lengthSq() < 0.0004) vel.set(0, 0, 0);
+
+        const isMoving = vel.lengthSq() > 0.05;
         isMovingRef.current = isMoving;
 
         if (!isMoving) return;
 
-        const angle = Math.atan2(moveX, moveZ);
-        avatarRef.current.rotation.y = angle;
+        // turn smoothly toward the walking direction
+        const wantAngle = Math.atan2(vel.x, vel.z);
+        let dA = wantAngle - avatarRef.current.rotation.y;
+        dA = Math.atan2(Math.sin(dA), Math.cos(dA));
+        avatarRef.current.rotation.y += dA * (1 - Math.exp(-14 * delta));
 
-        const nextPosition = [pos.x + moveX, pos.y, pos.z + moveZ];
+        const moveX = vel.x * delta;
+        const moveZ = vel.z * delta;
 
-        if (canMove && !canMove(nextPosition)) {
+        // try the full step, then slide along a wall (one axis at a time)
+        const tries = [
+            [pos.x + moveX, pos.y, pos.z + moveZ],
+            [pos.x + moveX, pos.y, pos.z],
+            [pos.x, pos.y, pos.z + moveZ],
+        ];
+
+        const next = canMove ? tries.find((t) => canMove(t)) : tries[0];
+
+        if (!next) {
+            vel.multiplyScalar(0.5);
             return;
         }
 
-        pos.x = nextPosition[0];
-        pos.y = nextPosition[1];
-        pos.z = nextPosition[2];
+        if (next !== tries[0]) {
+            if (next[0] === pos.x) vel.x = 0;
+            if (next[2] === pos.z) vel.z = 0;
+        }
+
+        pos.x = next[0];
+        pos.y = next[1];
+        pos.z = next[2];
     });
 
     return (

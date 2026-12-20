@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { Text, Html } from "@react-three/drei";
 import ProductDisplay from "./ProductDisplay";
+import { API_ROOT, SERVER_ROOT } from "../../Api/serverBase";
 
-const API_BASE_URL = "http://localhost/gmaemalling/server/public/api";
-const SERVER_BASE_URL = "http://localhost/gmaemalling/server";
+const API_BASE_URL = `${API_ROOT}/api`;
+const SERVER_BASE_URL = SERVER_ROOT;
 
 function getProductsFromResponse(response) {
     if (Array.isArray(response)) return response;
@@ -432,6 +433,8 @@ export default function StoreInterior({
     store,
     onExit,
     onProductSelect,
+    onLayoutLoaded,
+    onProductsLoaded,
 }) {
     const [products, setProducts] = useState([]);
     const [productsLoading, setProductsLoading] = useState(false);
@@ -487,6 +490,7 @@ const [layoutError, setLayoutError] = useState("");
 
                 const productList = getProductsFromResponse(responseData);
                 setProducts(productList);
+                onProductsLoaded?.(productList);
 
                 if (productList.length === 0) {
                     setProductsError("لا توجد منتجات متاحة للعرض في هذا المحل حاليًا.");
@@ -545,6 +549,7 @@ useEffect(() => {
             }
 
             setSavedLayout(responseData.data);
+            onLayoutLoaded?.(responseData.data);
         } catch (error) {
             if (error.name !== "AbortError") {
                 console.error("Failed to load store layout:", error);
@@ -819,58 +824,8 @@ product={pricedProduct}
                 color="#10b981"
             />
 
-            {/* Product loading/error status */}
-            <Html fullscreen>
-                <div
-                    style={{
-                        position: "absolute",
-                        top: "20px",
-                        left: "20px",
-                        zIndex: 500,
-                        maxWidth: "320px",
-                        padding: "10px 14px",
-                        borderRadius: "10px",
-                        background: "rgba(15,23,42,0.9)",
-                        color: "#fff",
-                        fontSize: "13px",
-                        pointerEvents: "none",
-                    }}
-                >
-                    {layoutLoading
-    ? "جاري تحميل تصميم المحل..."
-    : layoutError
-      ? layoutError
-      : productsLoading
-        ? "جاري تحميل المنتجات..."
-        : productsError || `عدد المنتجات المحمّلة: ${products.length}`}
-                </div>
-
-                  {/* Exit button */}
-                <div
-                    style={{
-                        position: "absolute",
-                        top: "20px",
-                        right: "20px",
-                        zIndex: 500,
-                        pointerEvents: "auto",
-                    }}
-                >
-                    <button
-                        onClick={onExit}
-                        style={{
-                            padding: "12px 22px",
-                            borderRadius: "10px",
-                            border: "1px solid rgba(255,255,255,0.2)",
-                            background: "rgba(15,23,42,0.9)",
-                            color: "#fff",
-                            cursor: "pointer",
-                            fontWeight: "bold",
-                        }}
-                    >
-                        ← خروج من المحل
-                    </button>
-                </div>
-            </Html>
+            {/* status and the exit button are page overlays in Mall.jsx (the products list and
+                "خروج من المحل"): drawn here they floated in the 3D view and could land off screen */}
         </group>
     );
 }

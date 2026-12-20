@@ -25,11 +25,12 @@ import { useAuth } from "../context/AuthContext";
 import { createStoreLayout } from "../Componant/Mall/StoreLayout";
 import CartPanel from "../Componant/Mall/Cart/CartPanel";
 import MyOrders from "../Componant/Mall/Order/MyOrders";
+import { API_ROOT, SERVER_ROOT } from "../Api/serverBase";
 
 
 
-const API_BASE_URL = "http://localhost/gmaemalling/server/public";
-const SERVER_BASE_URL = "http://localhost/gmaemalling/server";
+const API_BASE_URL = API_ROOT;
+const SERVER_BASE_URL = SERVER_ROOT;
 
 const ESCALATOR_LEFT_GROUND = [-33.5, 0, 0];
 const ESCALATOR_LEFT_SECOND = [-20.5, 5.5, 0];
@@ -171,19 +172,137 @@ function useIsMobile() {
     return isMobile;
 }
 
+// Phone-width layout flag (works while resizing / rotating too, not just on first load).
+function useIsNarrow(maxWidth = 640) {
+    const [narrow, setNarrow] = useState(
+        () => typeof window !== "undefined" && window.innerWidth <= maxWidth
+    );
+
+    useEffect(() => {
+        const handleResize = () => setNarrow(window.innerWidth <= maxWidth);
+        handleResize();
+        window.addEventListener("resize", handleResize);
+        window.addEventListener("orientationchange", handleResize);
+        return () => {
+            window.removeEventListener("resize", handleResize);
+            window.removeEventListener("orientationchange", handleResize);
+        };
+    }, [maxWidth]);
+
+    return narrow;
+}
+
 /* =========================================================
    CAMERA FOLLOWER
 ========================================================= */
 
-function CameraFollower({ avatarMeshRef, controlsRef }) {
+function CameraFollower({ avatarMeshRef, controlsRef, isInsideStore = false, activeStore = null }) {
     const prevAvatarPos = useRef(null);
     const { scene, camera } = useThree();
     const raycaster = useMemo(() => new THREE.Raycaster(), []);
     const frameCount = useRef(0);
 
+    // the distance the user picked with zoom; the camera only comes closer than this
+    // while a real wall is between it and the avatar, then eases back out
+    const desiredDist = useRef(null);
+    const allowedDist = useRef(null);
+    const userActive = useRef(false);
+    const settleFrames = useRef(0);
+
+    useEffect(() => {
+        const controls = controlsRef.current;
+        if (!controls) return;
+
+        // OrbitControls applies a wheel/pinch zoom on its next update(), so the new
+        // distance is read a few frames after the gesture ends (see useFrame)
+        const onStart = () => { userActive.current = true; };
+        const onEnd = () => { userActive.current = false; settleFrames.current = 6; };
+
+        controls.addEventListener("start", onStart);
+        controls.addEventListener("end", onEnd);
+
+        return () => {
+            controls.removeEventListener("start", onStart);
+            controls.removeEventListener("end", onEnd);
+        };
+    }, [controlsRef]);
+
+    // inside a store: look down a bit more and stay closer, so counters and shelves
+    // don't stand between the camera and the avatar, AND stand the camera on the shop's
+    // door side (store-local +Z is the entrance) looking in: the orbit angle kept from
+    // the mall view could sit on the inner side, looking out through the single-sided
+    // walls at the plaza (looks like you are still outside). The mall view comes back on exit.
+    useEffect(() => {
+        const controls = controlsRef.current;
+        if (!controls) return;
+
+        if (isInsideStore) {
+            controls.maxPolarAngle = 1.15;
+            controls.maxDistance = 9;
+            const rot = Number(activeStore?.rotation) || 0;
+            const cosR = Math.cos(rot), sinR = Math.sin(rot);
+            const spos = activeStore?.position || [0, 0, 0];
+            const halfW = Math.max(((Number(activeStore?.width) || 6) / 2) - 0.5, 0.5);
+            const halfD = (Number(activeStore?.depth) || 10) / 2;
+            const avatar = avatarMeshRef.current && avatarMeshRef.current.position;
+            const want = 4.6, camHeight = 3.2;
+            if (avatar) {
+                // Camera on the shop's door side (store-local +Z is the entrance), then
+                // clamped INSIDE the room (local |x| <= w/2-0.5, z <= depth/2-0.5) so it
+                // never sits in / behind the shopfront shell: the shop interior always
+                // stays in view, and walking deeper pulls the camera in with the avatar.
+                const wx = avatar.x + sinR * want;
+                const wz = avatar.z + cosR * want;
+                const dx = wx - spos[0], dz = wz - spos[2];
+                let lx = dx * cosR - dz * sinR;
+                let lz = dx * sinR + dz * cosR;
+                lx = Math.max(-halfW, Math.min(halfW, lx));
+                lz = Math.max(-halfD + 0.7, Math.min(halfD - 0.5, lz));
+                controls.object.position.set(
+                    spos[0] + lx * cosR + lz * sinR,
+                    (avatar.y || 0) + camHeight,
+                    spos[2] - lx * sinR + lz * cosR
+                );
+                controls.target.set(avatar.x, (avatar.y || 0) + 1.2, avatar.z);
+                prevAvatarPos.current = avatar.clone();
+            } else {
+                const d = controls.object.position.distanceTo(controls.target);
+                const w2 = Math.min(Math.max(d, 4), 6.5);
+                controls.object.position.sub(controls.target).setLength(w2).add(controls.target);
+            }
+            desiredDist.current = want;
+            allowedDist.current = want;
+            userActive.current = false;
+            settleFrames.current = 0;
+        } else {
+            controls.maxPolarAngle = Math.PI / 2.05;
+            controls.maxDistance = 40;
+        }
+
+        controls.update();
+    }, [isInsideStore, controlsRef, activeStore]);
+
+    // true for things the camera may look through: the avatar itself,
+    // hidden objects, glass and other see-through materials, lines and sprites
+    const ignoreHit = (object) => {
+        if (!object.isMesh) return true;
+
+        for (let o = object; o; o = o.parent) {
+            if (o === avatarMeshRef.current) return true;
+            if (o.visible === false) return true;
+        }
+
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+
+        return materials.every(
+            (m) => !m || m.visible === false || (m.transparent && m.opacity < 0.6) || m.depthWrite === false
+        );
+    };
+
     useFrame(() => {
         if (!avatarMeshRef.current || !controlsRef.current) return;
 
+        const controls = controlsRef.current;
         const currentPos = avatarMeshRef.current.position;
 
         if (prevAvatarPos.current) {
@@ -191,65 +310,90 @@ function CameraFollower({ avatarMeshRef, controlsRef }) {
             const deltaY = currentPos.y - prevAvatarPos.current.y;
             const deltaZ = currentPos.z - prevAvatarPos.current.z;
 
-            controlsRef.current.target.x += deltaX;
-            controlsRef.current.target.y += deltaY;
-            controlsRef.current.target.z += deltaZ;
+            controls.target.x += deltaX;
+            controls.target.y += deltaY;
+            controls.target.z += deltaZ;
 
-            controlsRef.current.object.position.x += deltaX;
-            controlsRef.current.object.position.y += deltaY;
-            controlsRef.current.object.position.z += deltaZ;
+            controls.object.position.x += deltaX;
+            controls.object.position.y += deltaY;
+            controls.object.position.z += deltaZ;
 
-            // فحص الحجب (occlusion) مكلّف جدًا (raycast على كل المشهد recursive)
-            // مش محتاجينه كل فريم؛ كل 4 فريمات (~15 مرة/ثانية) كفاية بصريًا
-            // وبيقلل التكلفة لحوالي ربع القيمة الأصلية
-            frameCount.current += 1;
+            if (desiredDist.current === null) {
+                desiredDist.current = camera.position.distanceTo(controls.target);
+                allowedDist.current = desiredDist.current;
+            }
 
-            if (frameCount.current % 4 === 0) {
-                const targetVec = controlsRef.current.target.clone();
-                const camVec = camera.position.clone();
+            if (settleFrames.current > 0) {
+                settleFrames.current -= 1;
+                if (settleFrames.current === 0) {
+                    desiredDist.current = camera.position.distanceTo(controls.target);
+                    allowedDist.current = desiredDist.current;
+                }
+            } else if (!userActive.current && !isInsideStore) {
+                const minDist = controls.minDistance || 2;
 
-                const dir = camVec.clone().sub(targetVec).normalize();
-                const maxDist = camVec.distanceTo(targetVec);
+                // occlusion check is costly (recursive raycast), so every 4 frames
+                frameCount.current += 1;
 
-                raycaster.set(targetVec, dir);
+                if (frameCount.current % 4 === 0) {
+                    const dir = camera.position.clone().sub(controls.target).normalize();
 
-                const intersects = raycaster.intersectObjects(
-                    scene.children,
-                    true
-                );
+                    raycaster.set(controls.target, dir);
+                    raycaster.far = desiredDist.current;
 
-                const validIntersects = intersects.filter(
-                    (hit) =>
-                        hit.distance < maxDist &&
-                        hit.object !== avatarMeshRef.current
-                );
+                    const hit = raycaster
+                        .intersectObjects(scene.children, true)
+                        .find((h) => !ignoreHit(h.object));
 
-                if (validIntersects.length > 0) {
-                    const safeDist = Math.max(
-                        validIntersects[0].distance - 0.5,
-                        2.0
-                    );
+                    allowedDist.current = hit
+                        ? Math.max(hit.distance - 0.3, minDist)
+                        : desiredDist.current;
+                }
 
-                    const newCamPos = targetVec
-                        .clone()
-                        .add(dir.multiplyScalar(safeDist));
+                // ease toward the allowed distance (in when blocked, back out when clear)
+                const offset = camera.position.clone().sub(controls.target);
+                const dist = offset.length();
+                const next = THREE.MathUtils.lerp(dist, allowedDist.current, 0.15);
 
-                    camera.position.lerp(newCamPos, 0.2);
+                if (Math.abs(next - dist) > 0.001) {
+                    camera.position.copy(controls.target).add(offset.setLength(next));
                 }
             }
 
-            controlsRef.current.update();
+            controls.update();
         } else {
-            controlsRef.current.target.set(
+            controls.target.set(
                 currentPos.x,
                 currentPos.y + 1.2,
                 currentPos.z
             );
 
-            controlsRef.current.update();
+            controls.update();
         }
 
         prevAvatarPos.current = currentPos.clone();
+
+        // Inside a store: keep the orbit camera inside the room (drag-rotate can never
+        // swing it out through the single-sided walls into the plaza void).
+        if (isInsideStore && activeStore) {
+            const rot = Number(activeStore.rotation) || 0;
+            const cosR = Math.cos(rot), sinR = Math.sin(rot);
+            const spos = activeStore.position || [0, 0, 0];
+            const halfW = Math.max(((Number(activeStore.width) || 6) / 2) - 0.45, 0.45);
+            const halfD = Math.max(((Number(activeStore.depth) || 10) / 2) - 0.45, 0.45);
+            const cam = controls.object.position;
+            const dx = cam.x - spos[0], dz = cam.z - spos[2];
+            const lx = dx * cosR - dz * sinR;
+            const lz = dx * sinR + dz * cosR;
+            const clx = Math.max(-halfW, Math.min(halfW, lx));
+            const clz = Math.max(-halfD, Math.min(halfD, lz));
+            if (clx !== lx || clz !== lz) {
+                cam.x = spos[0] + clx * cosR + clz * sinR;
+                cam.z = spos[2] - clx * sinR + clz * cosR;
+            }
+            const maxY = ((Number(activeStore.height) || 5.5) - 0.45);
+            cam.y = Math.max(1.3, Math.min(maxY, cam.y));
+        }
     });
 
     return null;
@@ -317,69 +461,30 @@ function worldToStoreLocal(point, store) {
         z: dx * sin + dz * cos,
     };
 }
-function isInsideInteriorObstacle(point, store) {
-    if (!store) return false;
+// the store interior only draws the vendor's saved layout (shelves, displays, counter),
+// so the avatar collides with exactly those boxes, nothing invisible
+const AVATAR_RADIUS_INDOOR = 0.3;
+
+function isInsideInteriorObstacle(point, store, layout) {
+    if (!store || !layout?.items?.length) return false;
 
     const local = worldToStoreLocal(point, store);
 
-    const avatarRadius = 0.65;
-
-    const layout = createStoreLayout(store);
-
-    // ==========================================
-    // SHELVES
-    // ==========================================
-
-    for (const shelf of layout.shelves) {
-        const dx = local.x - shelf.position[0];
-        const dz = local.z - shelf.position[2];
-
-        const cos = Math.cos(-shelf.rotation);
-        const sin = Math.sin(-shelf.rotation);
-
-        const obstacleX =
-            dx * cos - dz * sin;
-
-        const obstacleZ =
-            dx * sin + dz * cos;
-
-        const halfWidth =
-            0.7 / 2 + avatarRadius;
-
-        const halfDepth =
-            shelf.width / 2 + avatarRadius;
+    for (const item of layout.items) {
+        const w = Math.max(Number(item.width) || 1, 0.1);
+        const d = Math.max(Number(item.depth) || 1, 0.1);
+        const dx = local.x - (Number(item.position_x) || 0);
+        const dz = local.z - (Number(item.position_z) || 0);
+        const r = -(Number(item.rotation_y) || 0);
+        const ox = dx * Math.cos(r) - dz * Math.sin(r);
+        const oz = dx * Math.sin(r) + dz * Math.cos(r);
 
         if (
-            Math.abs(obstacleX) <= halfWidth &&
-            Math.abs(obstacleZ) <= halfDepth
+            Math.abs(ox) <= w / 2 + AVATAR_RADIUS_INDOOR &&
+            Math.abs(oz) <= d / 2 + AVATAR_RADIUS_INDOOR
         ) {
             return true;
         }
-    }
-
-    // ==========================================
-    // COUNTER
-    // ==========================================
-
-    const counter = layout.counter;
-
-    const counterDX =
-        local.x - counter.position[0];
-
-    const counterDZ =
-        local.z - counter.position[2];
-
-    const counterHalfWidth =
-        counter.width / 2 + avatarRadius;
-
-    const counterHalfDepth =
-        counter.depth / 2 + avatarRadius;
-
-    if (
-        Math.abs(counterDX) <= counterHalfWidth &&
-        Math.abs(counterDZ) <= counterHalfDepth
-    ) {
-        return true;
     }
 
     return false;
@@ -517,7 +622,7 @@ function isValidInsideStorePosition(point, store) {
 
     const local = worldToStoreLocal(point, store);
 
-    const avatarRadius = 0.65;
+    const avatarRadius = AVATAR_RADIUS_INDOOR + 0.05;
 
     const halfWidth = store.width / 2 - avatarRadius;
     const halfDepth = store.depth / 2 - avatarRadius;
@@ -672,7 +777,7 @@ function getStoreEntrancePosition(store, inside = true) {
    MASTER COLLISION CHECKER
 ========================================================= */
 
-function createCollisionChecker(stores, activeStore, isInsideStore) {
+function createCollisionChecker(stores, activeStore, isInsideStore, storeLayout) {
     return (nextPosition) => {
 
         // ==========================================
@@ -684,7 +789,8 @@ function createCollisionChecker(stores, activeStore, isInsideStore) {
     if (
         isInsideInteriorObstacle(
             nextPosition,
-            activeStore
+            activeStore,
+            storeLayout
         )
     ) {
         return false;
@@ -748,6 +854,8 @@ function MallScene({
     isInsideStore,
     avatarStartPosition,
     onProductSelect,
+    onLayoutLoaded,
+    onProductsLoaded,
 }) { 
     return (
         <>
@@ -768,6 +876,8 @@ function MallScene({
         store={activeStore}
         onExit={onExitStore}
         onProductSelect={onProductSelect}
+        onLayoutLoaded={onLayoutLoaded}
+        onProductsLoaded={onProductsLoaded}
     />
 )}
 
@@ -788,6 +898,8 @@ function MallScene({
             <CameraFollower
                 avatarMeshRef={avatarMeshRef}
                 controlsRef={controlsRef}
+                isInsideStore={isInsideStore}
+                activeStore={activeStore}
             />
 
             <EscalatorController
@@ -904,7 +1016,10 @@ function VirtualJoystick({ onMove }) {
 ========================================================= */
 
 function MiniMap({ stores, avatarPos }) {
-    const MAP_SIZE = 170;
+    // Responsive: on phone-width screens the map shrinks so the HUD doesn't eat
+    // half the screen (legend, stores and avatar dot scale with MAP_SIZE).
+    const NARROW = useIsNarrow();
+    const MAP_SIZE = NARROW ? 112 : 170;
     const WORLD_MIN_X = -60;
     const WORLD_MAX_X = 60;
     const WORLD_MIN_Z = -55;
@@ -932,13 +1047,13 @@ function MiniMap({ stores, avatarPos }) {
         <div
             style={{
                 position: "absolute",
-                top: "20px",
-                right: "20px",
+                top: NARROW ? "10px" : "20px",
+                right: NARROW ? "10px" : "20px",
                 zIndex: 260,
                 background: "rgba(15,23,42,0.85)",
                 border: "2px solid rgba(124,60,255,0.5)",
                 borderRadius: "12px",
-                padding: "10px",
+                padding: NARROW ? "6px" : "10px",
                 boxShadow: "0 4px 15px rgba(0,0,0,0.5)",
                 pointerEvents: "none",
                 userSelect: "none",
@@ -1176,6 +1291,7 @@ const [showStoreReviews, setShowStoreReviews] = useState(false);
 const [isMusicEnabled, setIsMusicEnabled] = useState(true);
 
     const isMobile = useIsMobile();
+  const narrow = useIsNarrow();
 
     const avatarMeshRef = useRef(null);
     const controlsRef = useRef(null);
@@ -1190,17 +1306,28 @@ const latestServerPositionRef = useRef(0);
     storesRef.current = [...groundStores, ...secondStores];
 
 
+const [storeLayout, setStoreLayout] = useState(null);
+const [showStoreProducts, setShowStoreProducts] = useState(false);
+
+useEffect(() => {
+    // a new store: forget the last one's layout
+    setStoreLayout(null);
+    setShowStoreProducts(false);
+}, [activeStore?.storeId, isInsideStore]);
+
 const canMove = useMemo(() => {
     return createCollisionChecker(
         storesRef.current,
         activeStore,
-        isInsideStore
+        isInsideStore,
+        storeLayout
     );
 }, [
     groundStores,
     secondStores,
     activeStore,
     isInsideStore,
+    storeLayout,
 ]);
     /*
      * بروفايل الأفاتار: نسخة المتصفح + نسخة السيرفر (GET /api/customer/avatar)،
@@ -1275,6 +1402,9 @@ useEffect(() => {
 
     const syncPlayback = async () => {
         if (cancelled || requestInProgress) return;
+        // the song keeps playing locally between checks; no need to ask the server
+        // while the tab is hidden
+        if (document.hidden && currentTrackIdRef.current !== null) return;
 
         requestInProgress = true;
 
@@ -1425,8 +1555,9 @@ useEffect(() => {
     // أول مزامنة فور الدخول
     syncPlayback();
 
-    // تحديث حالة التشغيل من السيرفر كل 3 ثوانٍ
-    intervalId = window.setInterval(syncPlayback, 3000);
+    // تحديث حالة التشغيل من السيرفر كل 15 ثانية (الأغنية شغالة محليًا بين المرات؛
+    // كل 3 ثواني كان بيزحم الخط البطيء)
+    intervalId = window.setInterval(syncPlayback, 15000);
 
     return () => {
         cancelled = true;
@@ -1589,6 +1720,12 @@ useEffect(() => {
         avatarMeshRef.current = meshRef;
 
         if (isTransitioning) return;
+
+        if (isInsideStore && activeStore) {
+            const local = worldToStoreLocal(avatarPos, activeStore);
+            if (local.z > activeStore.depth / 2 + 0.3) exitStore();   // walked out of the door
+            return;
+        }
 
         const [ax, ay, az] = avatarPos;
 
@@ -1807,6 +1944,12 @@ const exitStore = () => {
     const triggerAction = () => {
         if (isTransitioning) return;
 
+        // inside a store E leaves it (same as the "خروج من المحل" button)
+        if (isInsideStore && activeStore) {
+            exitStore();
+            return;
+        }
+
         if (nearEscalator) {
             setIsTransitioning(true);
             setTargetPos(nearEscalator.target);
@@ -1824,7 +1967,7 @@ const exitStore = () => {
 
         window.addEventListener("keydown", handleKeyDown);
         return () => window.removeEventListener("keydown", handleKeyDown);
-    }, [nearEscalator, nearbyStore, isTransitioning]);
+    }, [nearEscalator, nearbyStore, isTransitioning, isInsideStore, activeStore]);
 
     useEffect(() => {
     if (!activeStore?.storeId || isInsideStore) return;
@@ -1914,6 +2057,7 @@ const exitStore = () => {
 
     return (
         <div
+            className="mall-root"
             style={{
                 width: "100vw",
                 height: "100vh",
@@ -1929,9 +2073,13 @@ const exitStore = () => {
     muted={!isMusicEnabled}
     style={{ display: "none" }}
 />
-            {isMobile && <VirtualJoystick onMove={setJoystickInput} />}
+            {isMobile && !selectedProduct && !showPlayerPanel && <VirtualJoystick onMove={setJoystickInput} />}
 
-            <MiniMap stores={storesRef.current} avatarPos={avatarPos} />
+            {/* On phone widths the minimap is hidden while a panel/product is open
+                (and inside stores) so it never overlaps the HUD / exit buttons. */}
+            {!isInsideStore && !(narrow && (selectedProduct || showPlayerPanel)) && (
+                <MiniMap stores={storesRef.current} avatarPos={avatarPos} />
+            )}
 
             {/* زرار تخصيص شكل الأفاتار */}
             
@@ -1940,10 +2088,12 @@ const exitStore = () => {
     <div
         style={{
             position: "absolute",
-            top: "20px",
-            left: "20px",
+            top: narrow ? "10px" : "20px",
+            left: narrow ? "10px" : "20px",
             zIndex: 260,
-            width: showPlayerPanel ? "280px" : "auto",
+            width: showPlayerPanel
+                ? (narrow ? "min(280px, calc(100vw - 20px))" : "280px")
+                : "auto",
             direction: "rtl",
             color: "#fff",
             fontFamily: "Arial, sans-serif",
@@ -1979,6 +2129,9 @@ const exitStore = () => {
                     border: "1px solid rgba(124,60,255,0.6)",
                     boxShadow: "0 8px 30px rgba(0,0,0,0.5)",
                     backdropFilter: "blur(12px)",
+                    maxHeight: narrow ? "calc(100dvh - 92px)" : undefined,
+                    overflowY: narrow ? "auto" : undefined,
+                    boxSizing: "border-box",
                 }}
             >
                 {/* Player Info */}
@@ -2182,22 +2335,25 @@ const exitStore = () => {
                 <div
                     style={{
                         position: "absolute",
-                        bottom: "40px",
+                        bottom: isMobile ? "160px" : "40px",
                         left: "50%",
                         transform: "translateX(-50%)",
                         zIndex: 200,
+                        maxWidth: "calc(100vw - 24px)",
+                        boxSizing: "border-box",
+                        textAlign: "center",
                         background: "rgba(15,23,42,0.9)",
                         color: "#fff",
-                        padding: "14px 28px",
+                        padding: narrow ? "12px 16px" : "14px 28px",
                         borderRadius: "12px",
                         border: "2px solid #10b981",
                         boxShadow: "0 0 20px rgba(16,185,129,0.6)",
-                        fontSize: "18px",
+                        fontSize: narrow ? "15px" : "18px",
                         fontWeight: "bold",
                     }}
                 >
                     اضغط{" "}
-                    <span style={{ color: "#10b981", fontSize: "22px" }}>
+                    <span style={{ color: "#10b981", fontSize: narrow ? "19px" : "22px" }}>
                         [ E ]
                     </span>{" "}
                     {nearEscalator.direction === "UP"
@@ -2210,22 +2366,25 @@ const exitStore = () => {
                 <div
                     style={{
                         position: "absolute",
-                        bottom: "40px",
+                        bottom: isMobile ? "160px" : "40px",
                         left: "50%",
                         transform: "translateX(-50%)",
                         zIndex: 200,
+                        maxWidth: "calc(100vw - 24px)",
+                        boxSizing: "border-box",
+                        textAlign: "center",
                         background: "rgba(15,23,42,0.9)",
                         color: "#fff",
-                        padding: "14px 28px",
+                        padding: narrow ? "12px 16px" : "14px 28px",
                         borderRadius: "12px",
                         border: "2px solid #7c3cff",
                         boxShadow: "0 0 20px rgba(124,60,255,0.6)",
-                        fontSize: "18px",
+                        fontSize: narrow ? "15px" : "18px",
                         fontWeight: "bold",
                     }}
                 >
                     اضغط{" "}
-                    <span style={{ color: "#7c3cff", fontSize: "22px" }}>
+                    <span style={{ color: "#7c3cff", fontSize: narrow ? "19px" : "22px" }}>
                         [ E ]
                     </span>{" "}
                     للدخول إلى {nearbyStore.storeName || nearbyStore.id}
@@ -2408,6 +2567,7 @@ const exitStore = () => {
                         <div
     style={{
         display: "flex",
+        flexWrap: "wrap",
         gap: "10px",
         justifyContent: "center",
         marginTop: "20px",
@@ -2470,16 +2630,143 @@ const exitStore = () => {
 
 {isInsideStore && activeStore && (
     <>
+        {/* leave the store: this button, the E key, or walking out of the door */}
+        {!selectedProduct && (
+            <button
+                onClick={exitStore}
+                style={{
+                    position: "absolute",
+                    top: narrow ? "10px" : "20px",
+                    left: "50%",
+                    transform: "translateX(-50%)",
+                    zIndex: 230,
+                    padding: narrow ? "9px 14px" : "10px 20px",
+                    borderRadius: "10px",
+                    border: "1px solid rgba(255,255,255,0.2)",
+                    background: "rgba(15,23,42,0.9)",
+                    color: "#fff",
+                    cursor: "pointer",
+                    fontWeight: "bold",
+                    fontSize: narrow ? "13px" : "14px",
+                    whiteSpace: "nowrap",
+                }}
+            >
+                ← خروج من المحل (E)
+            </button>
+        )}
+
+        {/* every product of the store in a list: open any product (and Try on) without walking to it */}
+        {!selectedProduct && (
+            <div
+                style={{
+                    position: "absolute",
+                    left: isMobile ? "16px" : "20px",
+                    bottom: isMobile ? "160px" : "20px",
+                    zIndex: 230,
+                    width: showStoreProducts ? "min(340px, calc(100vw - 32px))" : "auto",
+                    maxHeight: isMobile ? "40vh" : "60vh",
+                    overflowY: "auto",
+                    borderRadius: "14px",
+                    background: "rgba(15, 23, 42, 0.94)",
+                    border: "1px solid rgba(124, 60, 255, 0.6)",
+                    color: "#fff",
+                    direction: "rtl",
+                    boxSizing: "border-box",
+                }}
+            >
+                <button
+                    onClick={() => setShowStoreProducts((v) => !v)}
+                    style={{
+                        width: "100%",
+                        padding: "12px 16px",
+                        background: "transparent",
+                        border: "none",
+                        color: "#fff",
+                        fontWeight: 700,
+                        fontSize: "15px",
+                        cursor: "pointer",
+                        textAlign: "right",
+                    }}
+                >
+                    🛍️ منتجات المحل ({storeProducts.length}) {showStoreProducts ? "▾" : "▸"}
+                </button>
+
+                {showStoreProducts && (
+                    <div style={{ padding: "0 10px 10px" }}>
+                        {storeProducts.length === 0 && (
+                            <div style={{ padding: "8px", opacity: 0.7 }}>جاري التحميل...</div>
+                        )}
+
+                        {storeProducts.map((product) => {
+                            const image = product.image
+                                ? `${SERVER_BASE_URL}/${String(product.image).replace(/^\/+/, "")}`
+                                : null;
+                            const tryOn = product.tryon_status === "ready";
+
+                            return (
+                                <button
+                                    key={product.product_id}
+                                    onClick={() => {
+                                        setShowStoreProducts(false);
+                                        setSelectedProduct(product);
+                                        setSelectedProductVariants([]);
+                                        setSelectedVariant(null);
+                                        setSelectedImageIndex(0);
+                                        setCartQuantity(1);
+                                        setCartMessage("");
+                                        setCartMessageType("");
+                                    }}
+                                    style={{
+                                        display: "flex",
+                                        alignItems: "center",
+                                        gap: "10px",
+                                        width: "100%",
+                                        padding: "8px",
+                                        marginTop: "6px",
+                                        borderRadius: "10px",
+                                        background: "rgba(255,255,255,0.06)",
+                                        border: "1px solid rgba(255,255,255,0.08)",
+                                        color: "#fff",
+                                        cursor: "pointer",
+                                        textAlign: "right",
+                                    }}
+                                >
+                                    {image ? (
+                                        <img
+                                            src={image}
+                                            alt=""
+                                            loading="lazy"
+                                            style={{ width: "44px", height: "44px", objectFit: "cover", borderRadius: "8px", flexShrink: 0 }}
+                                        />
+                                    ) : (
+                                        <div style={{ width: "44px", height: "44px", borderRadius: "8px", background: "#252936", flexShrink: 0 }} />
+                                    )}
+                                    <span style={{ flex: 1 }}>
+                                        {product.product_name_ar || product.product_name_en || product.product_name || `#${product.product_id}`}
+                                    </span>
+                                    {tryOn && (
+                                        <span style={{ fontSize: "11px", padding: "3px 7px", borderRadius: "999px", background: "#7c3cff" }}>
+                                            👕 تجربة
+                                        </span>
+                                    )}
+                                </button>
+                            );
+                        })}
+                    </div>
+                )}
+            </div>
+        )}
+
         {/* Product Details Sidebar */}
         {selectedProduct && (
             
             <div
                 style={{
                     position: "absolute",
-                    top: "90px",
-                    left: "20px",
-                    bottom: "20px",
-                    width: "min(390px, calc(100vw - 40px))",
+                    top: narrow ? "10px" : "90px",
+                    left: narrow ? "12px" : "20px",
+                    bottom: narrow ? "12px" : "20px",
+                    width: narrow ? "min(390px, calc(100vw - 24px))" : "min(390px, calc(100vw - 40px))",
                     zIndex: 240,
                     overflowY: "auto",
                     padding: "18px",
@@ -3075,7 +3362,9 @@ const exitStore = () => {
             </div>
         )}
 
-        {/* Exit Store Button */}
+        {/* Exit Store Button (desktop; on phone widths the top exit button is
+            always reachable so it never sits on top of the product sheet) */}
+        {!narrow && (
         <button
             onClick={() => {
                 setSelectedProduct(null);
@@ -3097,6 +3386,7 @@ const exitStore = () => {
         >
             الخروج من المتجر
         </button>
+        )}
     </>
 )}
             <Canvas
@@ -3128,7 +3418,9 @@ const exitStore = () => {
                     isInsideStore={isInsideStore}
                     avatarStartPosition={avatarStartPosition} 
                     
+                    onLayoutLoaded={setStoreLayout}
                     onProductSelect={(product, variants = []) => {
+    setShowStoreProducts(false);
     setSelectedProduct(product);
     setSelectedProductVariants(variants);
     setSelectedVariant(null);
