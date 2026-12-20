@@ -1,5 +1,4 @@
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Component, useEffect, useState } from "react";
 
 import AvatarCustomizer from "../Componant/Mall/AvatarCustomizer";
 import AvatarScreenMusic from "../Componant/Avatar/AvatarScreenMusic";
@@ -19,9 +18,45 @@ import { useAuth } from "../context/AuthContext";
 |--------------------------------------------------------------------------
 */
 
+// Where Cancel / Save go: the mall when we came from it, else the home page.
+// A full page load (not an in-app route change), the same way the mall opens
+// this screen: the mall's 3D page is not built to remount inside the same app.
+function leave() {
+    const fromMall = /\/mall(\?|#|$)/.test(document.referrer.replace(/^https?:\/\/[^/]+/, ""));
+    window.location.assign(fromMall ? "/mall" : "/");
+}
+
+class ScreenBoundary extends Component {
+    state = { failed: false };
+    static getDerivedStateFromError() {
+        return { failed: true };
+    }
+    componentDidCatch(e) {
+        console.error("Avatar screen error:", e);
+    }
+    render() {
+        if (!this.state.failed) return this.props.children;
+        return (
+            <div style={{ height: "100vh", display: "flex", flexDirection: "column", gap: 14, alignItems: "center", justifyContent: "center", background: "#0a0c12", color: "#fff", fontFamily: "sans-serif" }}>
+                <div>حصلت مشكلة في شاشة الأفاتار</div>
+                <button type="button" onClick={leave} style={{ padding: "10px 22px", borderRadius: 10, border: "none", background: "#7c3cff", color: "#fff", cursor: "pointer" }}>
+                    رجوع للمول
+                </button>
+            </div>
+        );
+    }
+}
+
 export default function AvatarPage() {
+    return (
+        <ScreenBoundary>
+            <AvatarScreen />
+        </ScreenBoundary>
+    );
+}
+
+function AvatarScreen() {
     const { user } = useAuth();
-    const navigate = useNavigate();
     const [profile, setProfile] = useState(null);
     const [saving, setSaving] = useState(false);
 
@@ -35,7 +70,7 @@ export default function AvatarPage() {
         };
     }, [user]);
 
-    const backToMall = () => navigate("/mall");
+    const backToMall = leave;
 
     const save = async (next) => {
         setSaving(true);
