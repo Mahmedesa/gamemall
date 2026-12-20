@@ -1,0 +1,48 @@
+<?php
+
+namespace App\Controllers;
+
+use App\Core\Auth;
+use App\Core\Response;
+use App\Services\PresenceService;
+use Throwable;
+
+class PresenceController
+{
+    /** POST /api/mall/presence  {scene, x, y, z, rot_y, state, client} or {leave: true} */
+    public function update(): void
+    {
+        try {
+            $body = json_decode((string) file_get_contents('php://input'), true);
+            Response::success(
+                (new PresenceService())->update(Auth::user(), is_array($body) ? $body : []),
+                'Players nearby'
+            );
+        } catch (Throwable $e) {
+            $this->fail($e);
+        }
+    }
+
+    /** GET /api/mall/presence/avatars?ids=1,2,3 */
+    public function avatars(): void
+    {
+        try {
+            Response::success(
+                (new PresenceService())->avatars(Auth::user(), (string) ($_GET['ids'] ?? '')),
+                'Avatars'
+            );
+        } catch (Throwable $e) {
+            $this->fail($e);
+        }
+    }
+
+    private function fail(Throwable $e): void
+    {
+        $code = (int) $e->getCode();
+        if (!in_array($code, [401, 403, 422, 503], true)) {
+            error_log('[presence] ' . $e->getMessage());
+            $code = $e instanceof \PDOException ? 500 : 400;
+        }
+        Response::error($code === 500 ? 'Server error' : $e->getMessage(), $code);
+    }
+}

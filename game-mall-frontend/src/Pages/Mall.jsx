@@ -27,6 +27,7 @@ import CartPanel from "../Componant/Mall/Cart/CartPanel";
 import MyOrders from "../Componant/Mall/Order/MyOrders";
 import { API_ROOT, SERVER_ROOT } from "../Api/serverBase";
 import MallAdvertisements from "../Componant/Mall/MallAdvertisements";
+import OtherPlayers, { useMallPresence } from "../Componant/Mall/OtherPlayers";
 
 
 
@@ -878,6 +879,7 @@ function MallScene({
     onProductSelect,
     onLayoutLoaded,
     onProductsLoaded,
+    otherPlayers,
 }) { 
     return (
         <>
@@ -909,6 +911,8 @@ function MallScene({
             <VerticalCores />
             <MallDetails />
             <MallAdvertisements />
+
+            <OtherPlayers players={otherPlayers} />
 
             <Avatar 
     position={avatarStartPosition}
@@ -1324,6 +1328,14 @@ const [rentalRequest, setRentalRequest] = useState(null);
   const narrow = useIsNarrow();
 
     const avatarMeshRef = useRef(null);
+
+    // other customers in the same place (the mall, or the same store), web and app
+    const otherPlayers = useMallPresence({
+        token,
+        enabled: !!token && (user?.account_type || "customer") === "customer",
+        avatarRef: avatarMeshRef,
+        scene: isInsideStore && activeStore ? `store:${activeStore.storeId}` : "mall",
+    });
     const controlsRef = useRef(null);
     const audioRef = useRef(null);
 
@@ -3710,6 +3722,7 @@ const exitStore = () => {
                     avatarCustomization={avatarCustomization}
                     isInsideStore={isInsideStore}
                     avatarStartPosition={avatarStartPosition} 
+                    otherPlayers={otherPlayers}
                     
                     onLayoutLoaded={setStoreLayout}
                     onProductSelect={(product, variants = []) => {

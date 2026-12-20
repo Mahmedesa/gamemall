@@ -25,6 +25,7 @@ use App\Controllers\LocationController;
 use App\Controllers\PaymobCallbackController;
 use App\Controllers\AudioController;
 use App\Controllers\TryOnController;
+use App\Controllers\PresenceController;
 use App\Controllers\NotificationController;
 use App\Controllers\AdvertisementController;
 
@@ -1336,3 +1337,24 @@ $router->get('/api/test-route', function () {
         'message' => 'Router Works'
     ]);
 });
+
+// ============================================================
+// OTHER CUSTOMERS IN THE MALL (web + app see each other)
+// ============================================================
+$router->post(
+    '/api/mall/presence',
+    [PresenceController::class, 'update'],
+    [
+        AuthMiddleware::class,
+        [RoleMiddleware::class, 'customer']
+    ]
+);
+
+$router->get(
+    '/api/mall/presence/avatars',
+    [PresenceController::class, 'avatars'],
+    [
+        AuthMiddleware::class,
+        [RoleMiddleware::class, 'customer']
+    ]
+);
