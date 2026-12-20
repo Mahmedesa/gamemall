@@ -213,6 +213,10 @@ function useIsNarrow(maxWidth = 640) {
    CAMERA FOLLOWER
 ========================================================= */
 
+// where the camera starts: this far behind the avatar and this high (metres)
+const START_BEHIND = 4.8;
+const START_HEIGHT = 2.9;
+
 function CameraFollower({ avatarMeshRef, controlsRef, isInsideStore = false, activeStore = null }) {
     const prevAvatarPos = useRef(null);
     const { scene, camera } = useThree();
@@ -380,11 +384,18 @@ function CameraFollower({ avatarMeshRef, controlsRef, isInsideStore = false, act
 
             controls.update();
         } else {
-            controls.target.set(
-                currentPos.x,
-                currentPos.y + 1.2,
-                currentPos.z
+            // first frame: start right behind the avatar, facing the way it faces
+            // (the canvas camera starts at [0, 6, 14], about 60 m from the entrance
+            // spawn, and that distance used to become the kept zoom distance)
+            const yaw = avatarMeshRef.current.rotation.y || 0;
+            controls.target.set(currentPos.x, currentPos.y + 1.2, currentPos.z);
+            camera.position.set(
+                currentPos.x - Math.sin(yaw) * START_BEHIND,
+                currentPos.y + START_HEIGHT,
+                currentPos.z - Math.cos(yaw) * START_BEHIND
             );
+            desiredDist.current = camera.position.distanceTo(controls.target);
+            allowedDist.current = desiredDist.current;
 
             controls.update();
         }
