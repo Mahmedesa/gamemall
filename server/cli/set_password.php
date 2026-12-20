@@ -12,6 +12,9 @@ $row = $pdo->prepare('SELECT auth_id, account_type FROM auth_accounts WHERE user
 $row->execute([$user]);
 $acc = $row->fetch(PDO::FETCH_ASSOC);
 if (!$acc) { fwrite(STDERR, "No account named '$user'\n"); exit(1); }
+if (!(function_exists('posix_isatty') ? posix_isatty(STDIN) : stream_isatty(STDIN)) && !in_array('--random-password', $argv, true)) {
+    fwrite(STDERR, "No terminal: the password would show on screen. Run it with ssh -t (e.g. ssh -t mall@... \"sudo -u www-data php ...\").\n"); exit(1);
+}
 $ask = function (string $label): string { fwrite(STDOUT, $label); shell_exec('stty -echo'); $v = rtrim((string) fgets(STDIN), "\r\n"); shell_exec('stty echo'); fwrite(STDOUT, "\n"); return $v; };
 $p1 = $ask("New password for $user ({$acc['account_type']}): ");
 $p2 = $ask('Type it again: ');

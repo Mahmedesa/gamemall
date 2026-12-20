@@ -11,6 +11,9 @@ $random = in_array('--random-password', $argv, true);
 $user = trim($args[0] ?? '');
 if ($user === '') { fwrite(STDERR, "usage: add_customer.php <username> [first_name] [last_name]\n"); exit(1); }
 
+if (!(function_exists('posix_isatty') ? posix_isatty(STDIN) : stream_isatty(STDIN)) && !in_array('--random-password', $argv, true)) {
+    fwrite(STDERR, "No terminal: the password would show on screen. Run it with ssh -t (e.g. ssh -t mall@... \"sudo -u www-data php ...\").\n"); exit(1);
+}
 $ask = function (string $label): string { fwrite(STDOUT, $label); shell_exec('stty -echo'); $v = rtrim((string) fgets(STDIN), "\r\n"); shell_exec('stty echo'); fwrite(STDOUT, "\n"); return $v; };
 if ($random) { $p1 = $p2 = bin2hex(random_bytes(24)); } else {
     $p1 = $ask("Password for new customer $user: ");
