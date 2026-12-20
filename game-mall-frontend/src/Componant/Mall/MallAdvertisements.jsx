@@ -1,6 +1,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLoader } from "@react-three/fiber";
+import SafeTexture from "./SafeTexture";
 import * as THREE from "three";
 import api from "../../Api/axios";
 import { SERVER_ROOT } from "../../Api/serverBase";
@@ -310,10 +311,9 @@ export default function MallAdvertisements() {
 
     if (advertisement.media_type === "IMAGE") {
         return (
-            <ImageAdvertisement
-                key={advertisement.advertisement_id}
-                advertisement={advertisement}
-            />
+            <SafeTexture key={advertisement.advertisement_id}>
+                <ImageAdvertisement advertisement={advertisement} />
+            </SafeTexture>
         );
     }
 

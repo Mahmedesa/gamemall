@@ -1,4 +1,5 @@
 import { Text, useTexture } from "@react-three/drei";
+import SafeTexture from "./SafeTexture";
 import { mallMaterials } from "./MallMaterials";
 
 
@@ -130,12 +131,14 @@ const reviewsCount = Number(storeRating?.reviews_count) || 0;
             {/* STORE NAME / NEON */}
            {/* Store Logo */}
 {shopLogo && (
+    <SafeTexture resetKey={shopLogo}>
     <StoreLogo
         url={shopLogo}
         position={[-signWidth * 0.25, height * 0.9, depth / 2 + 0.23]}
         width={0.8}
         height={0.5}
     />
+    </SafeTexture>
 )}
 
 {/* Store Name */}

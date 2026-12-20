@@ -2,6 +2,7 @@
 import { Suspense, useMemo, useState } from "react";
 import { Text, useGLTF } from "@react-three/drei";
 import { useLoader } from "@react-three/fiber";
+import SafeTexture from "./SafeTexture";
 import * as THREE from "three";
 
 // تنسيق السعر
@@ -155,18 +156,18 @@ export default function ProductDisplay({
 
             {/* موديل 3D أو صورة المنتج */}
             {modelUrl ? (
-                <Suspense fallback={null}>
+                <SafeTexture resetKey={modelUrl || imageUrl}>
                     <group position={[0, 0.36, 0]}>
                         <ProductModel modelUrl={modelUrl} />
                     </group>
-                </Suspense>
+                </SafeTexture>
             ) : imageUrl ? (
-                <Suspense fallback={null}>
+                <SafeTexture resetKey={modelUrl || imageUrl}>
                     <mesh position={[0, 0.02, 0.206]}>
                         <planeGeometry args={[0.56, 0.52]} />
                         <ProductTexture imageUrl={imageUrl} />
                     </mesh>
-                </Suspense>
+                </SafeTexture>
             ) : null}
 
             {/* اسم المنتج */}
