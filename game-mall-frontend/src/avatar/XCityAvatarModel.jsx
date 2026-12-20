@@ -101,6 +101,12 @@ function WornPart({ url, bones, anchor, weights, hex, isHair, hairColor }) {
             for (const m of ownMaterial(mesh)) {
                 if (!m.userData.xcBaseColor) m.userData.xcBaseColor = m.color.clone();
                 m.color.copy(color ? tintFromHex(color, isHair ? 0.85 : 1) : m.userData.xcBaseColor);
+                if (!isHair) {
+                    // clothes win the depth test where they touch the skin (no skin flicker through the cloth)
+                    m.polygonOffset = true;
+                    m.polygonOffsetFactor = -1;
+                    m.polygonOffsetUnits = -4;
+                }
             }
         }
     }, [meshes, hex, isHair, hairColor]);

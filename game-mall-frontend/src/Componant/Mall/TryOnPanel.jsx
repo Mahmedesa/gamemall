@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { Canvas, useFrame } from "@react-three/fiber";
-import { OrbitControls } from "@react-three/drei";
+import { Canvas } from "@react-three/fiber";
+import { ContactShadows, OrbitControls } from "@react-three/drei";
 
 import XCityAvatarModel, { AvatarPartBoundary } from "../../avatar/XCityAvatarModel";
 import useAvatarAssets from "../../avatar/useAvatarAssets";
@@ -27,12 +27,24 @@ import {
 |--------------------------------------------------------------------------
 */
 
-function Turntable({ children }) {
-    const group = useRef();
-    useFrame((_, delta) => {
-        if (group.current) group.current.rotation.y += delta * 0.4;
-    });
-    return <group ref={group}>{children}</group>;
+// starts facing the viewer; turns slowly by itself only after a few idle seconds,
+// and stops as soon as the customer drags to rotate
+function useIdleSpin(delayMs = 3500) {
+    const [spin, setSpin] = useState(false);
+    const timer = useRef(null);
+    const wait = () => {
+        clearTimeout(timer.current);
+        timer.current = setTimeout(() => setSpin(true), delayMs);
+    };
+    useEffect(() => {
+        wait();
+        return () => clearTimeout(timer.current);
+    }, []);
+    return {
+        spin,
+        onStart: () => { clearTimeout(timer.current); setSpin(false); },
+        onEnd: wait,
+    };
 }
 
 const chip = (active) => ({
@@ -52,6 +64,7 @@ export default function TryOnPanel({ product, profile, user, onClose, onSaved })
     const [chart, setChart] = useState([]);
     const [chosen, setChosen] = useState(null);
     const [saving, setSaving] = useState(false);
+    const idle = useIdleSpin();
 
     const garmentId = productGarmentId(product.tryon_type, male, product.product_id);
     const kind = kindOf(garmentId);
@@ -103,7 +116,7 @@ export default function TryOnPanel({ product, profile, user, onClose, onSaved })
                 position: "absolute",
                 inset: 0,
                 zIndex: 600,
-                background: "rgba(10,12,18,0.96)",
+                background: "#0a0c12",
                 display: "flex",
                 flexDirection: "column",
                 color: "#fff",
@@ -113,13 +126,24 @@ export default function TryOnPanel({ product, profile, user, onClose, onSaved })
                 <h2 style={{ margin: 0, fontSize: "20px" }}>جرّب: {name}</h2>
             </div>
 
-            <div style={{ flex: 1, minHeight: 280 }}>
-                <Canvas camera={{ position: [0, 1.1, 3.2], fov: 35 }}>
-                    <ambientLight intensity={0.9} />
-                    <directionalLight position={[3, 5, 3]} intensity={1.2} />
-                    <directionalLight position={[-3, 2, -2]} intensity={0.4} />
+            <div
+                style={{
+                    flex: 1,
+                    minHeight: 280,
+                    margin: "0 16px",
+                    borderRadius: "16px",
+                    overflow: "hidden",
+                    background: "radial-gradient(ellipse at 50% 40%, #f6f7fb 0%, #dfe2ea 55%, #c4c8d4 100%)",
+                }}
+            >
+                <Canvas camera={{ position: [0, 1.1, 3.2], fov: 35 }} shadows>
+                    <hemisphereLight args={["#ffffff", "#b9bfcc", 0.9]} />
+                    <directionalLight position={[1.5, 3, 4]} intensity={1.8} />
+                    <directionalLight position={[-3, 2.5, 1]} intensity={0.7} />
+                    <directionalLight position={[0, 3, -4]} intensity={0.6} />
+                    <ContactShadows position={[0, 0.001, 0]} opacity={0.45} scale={3} blur={2.4} far={1.5} />
                     {status === "ready" && (
-                        <Turntable>
+                        <group>
                             <AvatarPartBoundary label="try-on">
                                 <Suspense fallback={null}>
                                     <XCityAvatarModel
@@ -130,9 +154,20 @@ export default function TryOnPanel({ product, profile, user, onClose, onSaved })
                                     />
                                 </Suspense>
                             </AvatarPartBoundary>
-                        </Turntable>
+                        </group>
                     )}
-                    <OrbitControls enablePan={false} minDistance={1.2} maxDistance={5} target={[0, 0.95, 0]} />
+                    <OrbitControls
+                        enablePan={false}
+                        minDistance={1.2}
+                        maxDistance={5}
+                        target={[0, 0.95, 0]}
+                        minPolarAngle={0.35}
+                        maxPolarAngle={Math.PI / 1.9}
+                        autoRotate={idle.spin}
+                        autoRotateSpeed={1.6}
+                        onStart={idle.onStart}
+                        onEnd={idle.onEnd}
+                    />
                 </Canvas>
             </div>
 

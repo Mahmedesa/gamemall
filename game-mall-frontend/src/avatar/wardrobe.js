@@ -32,16 +32,19 @@ for (const g of ["m", "f"]) {
     CATALOG[`${g}_shorts`] = { kind: "bottom", covers: ["Pelvis"] };
 }
 
-/** Covered skin and kind per product try-on type. */
+/** Covered skin and kind per product try-on type.
+ * Built product garments keep the torso skin visible: the shirt is draped a little off the body, and the
+ * body's torso part reaches up into the neck, so hiding it left a hole with a jagged edge inside the collar. */
+const NO_TORSO = ALL.filter((r) => r !== "Torso");
 const PRODUCT_TYPES = {
-    tee: { kind: "top", covers: ["Torso"] },
-    shirt: { kind: "top", covers: ["Torso", "UpperArm", "ForeArm"] },
-    sweater: { kind: "top", covers: ["Torso", "UpperArm", "ForeArm"] },
-    dress: { kind: "full", covers: ["Torso", "Pelvis", "UpLeg"] },
+    tee: { kind: "top", covers: [] },
+    shirt: { kind: "top", covers: ["UpperArm", "ForeArm"] },
+    sweater: { kind: "top", covers: ["UpperArm", "ForeArm"] },
+    dress: { kind: "full", covers: ["Pelvis", "UpLeg"] },
     pants: { kind: "bottom", covers: ["Pelvis", "UpLeg", "Leg"] },
     skirt: { kind: "bottom", covers: ["Pelvis", "UpLeg"] },
-    abaya: { kind: "full", covers: ALL },
-    galabeya: { kind: "full", covers: ALL },
+    abaya: { kind: "full", covers: NO_TORSO },
+    galabeya: { kind: "full", covers: NO_TORSO },
     headphones: { kind: "acc", covers: [] },
     cap: { kind: "acc", covers: [] },
     glasses: { kind: "acc", covers: [] },
