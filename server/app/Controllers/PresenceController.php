@@ -27,10 +27,18 @@ class PresenceController
     public function avatars(): void
     {
         try {
-            Response::success(
-                (new PresenceService())->avatars(Auth::user(), (string) ($_GET['ids'] ?? '')),
-                'Avatars'
-            );
+            $byId = (new PresenceService())->avatars(Auth::user(), (string) ($_GET['ids'] ?? ''));
+
+            // ?list=1 → [{id, profile}] for clients without dictionary JSON (Unity JsonUtility)
+            if (!empty($_GET['list'])) {
+                $list = [];
+                foreach ($byId as $id => $profile) {
+                    $list[] = ['id' => (int) $id, 'profile' => $profile];
+                }
+                Response::success($list, 'Avatars');
+            }
+
+            Response::success($byId, 'Avatars');
         } catch (Throwable $e) {
             $this->fail($e);
         }
