@@ -1,0 +1,212 @@
+
+.add-ad-page {
+    min-height: 100vh;
+    padding: 55px 20px;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    direction: rtl;
+    font-family: inherit;
+    color: #f5f5f5;
+    background:
+        radial-gradient(ellipse at 15% 10%, rgba(190, 145, 55, 0.13), transparent 35%),
+        radial-gradient(ellipse at 85% 85%, rgba(40, 75, 120, 0.18), transparent 40%),
+        linear-gradient(145deg, #080d18, #111b2d 55%, #080d18);
+    box-sizing: border-box;
+}
+
+.add-ad-card {
+    position: relative;
+    width: 100%;
+    max-width: 760px;
+    padding: 38px;
+    overflow: hidden;
+    border: 1px solid rgba(212, 175, 92, 0.3);
+    border-radius: 20px;
+    background: linear-gradient(
+        145deg,
+        rgba(26, 38, 58, 0.97),
+        rgba(13, 22, 37, 0.98)
+    );
+    box-shadow:
+        0 20px 60px rgba(0, 0, 0, 0.35),
+        inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    box-sizing: border-box;
+}
+
+.add-ad-card::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 100%;
+    height: 3px;
+    background: linear-gradient(
+        90deg,
+        transparent,
+        #c9a45c,
+        #f3d58b,
+        #c9a45c,
+        transparent
+    );
+}
+
+.add-ad-card h2 {
+    margin: 0 0 12px;
+    color: #f1d18a;
+    font-size: 29px;
+    font-weight: 800;
+}
+
+.add-ad-subtitle {
+    margin: 0 0 30px;
+    color: #aab6c9;
+    font-size: 14px;
+    line-height: 1.9;
+}
+
+.add-ad-card form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.add-ad-card label {
+    margin-top: 12px;
+    color: #e7d4a7;
+    font-size: 14px;
+    font-weight: 700;
+}
+
+.add-ad-card input,
+.add-ad-card textarea,
+.add-ad-card select {
+    width: 100%;
+    padding: 14px 15px;
+    border: 1px solid rgba(175, 190, 210, 0.2);
+    border-radius: 10px;
+    outline: none;
+    color: #f3f5fa;
+    font: inherit;
+    background: rgba(5, 12, 24, 0.65);
+    box-sizing: border-box;
+    transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.add-ad-card input::placeholder,
+.add-ad-card textarea::placeholder {
+    color: #718096;
+}
+
+.add-ad-card input:focus,
+.add-ad-card textarea:focus,
+.add-ad-card select:focus {
+    border-color: #c9a45c;
+    box-shadow: 0 0 0 3px rgba(201, 164, 92, 0.12);
+}
+
+.add-ad-card select option {
+    color: #fff;
+    background: #142137;
+}
+
+.add-ad-card input[type="file"] {
+    padding: 11px;
+    cursor: pointer;
+}
+
+.add-ad-card input[type="file"]::file-selector-button {
+    margin-left: 12px;
+    padding: 9px 15px;
+    border: 1px solid rgba(201, 164, 92, 0.5);
+    border-radius: 7px;
+    color: #f1d18a;
+    background: rgba(201, 164, 92, 0.12);
+    cursor: pointer;
+}
+
+.add-ad-card textarea {
+    resize: vertical;
+    min-height: 120px;
+}
+
+.add-ad-preview {
+    margin-top: 15px;
+    padding: 14px;
+    border: 1px dashed rgba(201, 164, 92, 0.5);
+    border-radius: 13px;
+    background: rgba(5, 12, 24, 0.55);
+    text-align: center;
+}
+
+.add-ad-preview img,
+.add-ad-preview video {
+    display: block;
+    width: 100%;
+    max-height: 420px;
+    object-fit: contain;
+    border-radius: 9px;
+}
+
+.add-ad-card button {
+    margin-top: 22px;
+    padding: 15px;
+    border: 1px solid #e3c47e;
+    border-radius: 10px;
+    color: #171b23;
+    background: linear-gradient(135deg, #f1d58f, #bd9346);
+    font: inherit;
+    font-weight: 800;
+    cursor: pointer;
+    transition: transform 0.2s, box-shadow 0.2s, filter 0.2s;
+}
+
+.add-ad-card button:hover:not(:disabled) {
+    transform: translateY(-2px);
+    filter: brightness(1.08);
+    box-shadow: 0 8px 22px rgba(201, 164, 92, 0.2);
+}
+
+.add-ad-card button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.add-ad-message {
+    margin-bottom: 18px;
+    padding: 13px 15px;
+    border-radius: 9px;
+    line-height: 1.7;
+    font-size: 14px;
+}
+
+.add-ad-message.error {
+    border: 1px solid rgba(220, 80, 80, 0.3);
+    background: rgba(160, 35, 35, 0.15);
+    color: #ffaaaa;
+}
+
+.add-ad-message.success {
+    border: 1px solid rgba(70, 190, 120, 0.3);
+    background: rgba(35, 150, 85, 0.15);
+    color: #9be5b5;
+}
+
+@media (max-width: 600px) {
+    .add-ad-page {
+        padding: 25px 12px;
+    }
+
+    .add-ad-card {
+        padding: 25px 17px;
+        border-radius: 15px;
+    }
+
+    .add-ad-card h2 {
+        font-size: 23px;
+    }
+
+    .add-ad-subtitle {
+        font-size: 13px;
+    }
+}

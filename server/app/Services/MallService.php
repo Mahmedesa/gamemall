@@ -59,8 +59,10 @@ class MallService
 
         $sql = "
             SELECT
-                s.store_id,
-                s.store_code,
+               s.store_id,
+s.store_code,
+s.monthly_rent,
+s.rent_currency_type_id,
 
                 /*
                  * IMPORTANT:
@@ -175,7 +177,9 @@ COALESCE(review_summary.reviews_count, 0) AS reviews_count,
         $sql = "
             SELECT
                 s.store_id,
-                s.store_code,
+s.store_code,
+s.monthly_rent,
+s.rent_currency_type_id,
 
                 /*
                  * IMPORTANT:
@@ -275,6 +279,8 @@ public function checkStoreAccess(int $storeId): array
         SELECT
             s.store_id,
             s.store_code,
+            s.monthly_rent,
+s.rent_currency_type_id,
             s.shop_name,
             s.floor_num,
             s.is_active,
@@ -316,6 +322,8 @@ public function checkStoreAccess(int $storeId): array
             'store_code' => $store['store_code'],
             'store_name' => $store['shop_name'],
             'store_status' => $store['store_status'],
+            'monthly_rent' => (float) $store['monthly_rent'],
+'rent_currency_type_id' => (int) $store['rent_currency_type_id'],
             'can_enter' => false,
             'can_open_rental' => false,
             'access_type' => 'none',
@@ -353,7 +361,8 @@ public function checkStoreAccess(int $storeId): array
                 'store_code' => $store['store_code'],
                 'store_name' => $store['shop_name'],
                 'store_status' => $storeStatus,
-
+'monthly_rent' => (float) $store['monthly_rent'],
+'rent_currency_type_id' => (int) $store['rent_currency_type_id'],
                 'can_enter' => false,
                 'can_open_rental' => true,
 
@@ -367,7 +376,8 @@ public function checkStoreAccess(int $storeId): array
             'store_code' => $store['store_code'],
             'store_name' => $store['shop_name'],
             'store_status' => $storeStatus,
-
+'monthly_rent' => (float) $store['monthly_rent'],
+'rent_currency_type_id' => (int) $store['rent_currency_type_id'],
             'can_enter' => false,
             'can_open_rental' => false,
 
@@ -386,7 +396,8 @@ public function checkStoreAccess(int $storeId): array
             'store_code' => $store['store_code'],
             'store_name' => $store['shop_name'],
             'store_status' => $storeStatus,
-
+'monthly_rent' => (float) $store['monthly_rent'],
+'rent_currency_type_id' => (int) $store['rent_currency_type_id'],
             'can_enter' => false,
             'can_open_rental' => false,
 
@@ -414,7 +425,8 @@ public function checkStoreAccess(int $storeId): array
                 'store_code' => $store['store_code'],
                 'store_name' => $store['shop_name'],
                 'store_status' => $storeStatus,
-
+'monthly_rent' => (float) $store['monthly_rent'],
+'rent_currency_type_id' => (int) $store['rent_currency_type_id'],
                 'can_enter' => true,
                 'can_open_rental' => false,
 
@@ -438,7 +450,8 @@ public function checkStoreAccess(int $storeId): array
                 'store_code' => $store['store_code'],
                 'store_name' => $store['shop_name'],
                 'store_status' => $storeStatus,
-
+'monthly_rent' => (float) $store['monthly_rent'],
+'rent_currency_type_id' => (int) $store['rent_currency_type_id'],
                 'can_enter' => true,
                 'can_open_rental' => false,
 
@@ -457,7 +470,8 @@ public function checkStoreAccess(int $storeId): array
                 'store_code' => $store['store_code'],
                 'store_name' => $store['shop_name'],
                 'store_status' => $storeStatus,
-
+'monthly_rent' => (float) $store['monthly_rent'],
+'rent_currency_type_id' => (int) $store['rent_currency_type_id'],
                 'can_enter' => false,
                 'can_open_rental' => false,
 
@@ -471,7 +485,8 @@ public function checkStoreAccess(int $storeId): array
             'store_code' => $store['store_code'],
             'store_name' => $store['shop_name'],
             'store_status' => $storeStatus,
-
+'monthly_rent' => (float) $store['monthly_rent'],
+'rent_currency_type_id' => (int) $store['rent_currency_type_id'],
             'can_enter' => false,
             'can_open_rental' => false,
 

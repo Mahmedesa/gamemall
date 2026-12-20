@@ -22,9 +22,11 @@ use App\Controllers\CurrencyController;
 use App\Controllers\RentalController;
 use App\Controllers\StoreLayoutController;
 use App\Controllers\LocationController;
-use App\Http\Controllers\PaymobCallbackController;
+use App\Controllers\PaymobCallbackController;
 use App\Controllers\AudioController;
 use App\Controllers\TryOnController;
+use App\Controllers\NotificationController;
+use App\Controllers\AdvertisementController;
 
 /** @var App\Core\Router $router */
 
@@ -907,6 +909,97 @@ $router->post(
         [RoleMiddleware::class, 'vendor']
     ]
 );
+
+
+$router->post(
+    '/api/vendor/rentals/advertisement/paymob/start',
+    [RentalController::class, 'startAdvertisementPaymob'],
+    [
+        AuthMiddleware::class,
+        [RoleMiddleware::class, 'vendor']
+    ]
+);
+
+
+
+$router->post(
+    '/api/vendor/rentals/advertisement/cancel',
+    [RentalController::class, 'cancelAdvertisementSubscription'],
+    [
+        AuthMiddleware::class,
+        [RoleMiddleware::class, 'vendor']
+    ]
+);
+
+$router->post(
+    '/api/vendor/rentals/advertisement/subscribe',
+    [RentalController::class, 'subscribeAdvertisement'],
+    [
+        AuthMiddleware::class,
+        [RoleMiddleware::class, 'vendor']
+    ]
+);
+
+$router->get(
+    '/api/vendor/rentals/advertisement/status',
+    [RentalController::class, 'advertisementSubscriptionStatus'],
+    [AuthMiddleware::class, [RoleMiddleware::class, 'vendor']]
+);
+$router->get(
+    '/api/vendor/rentals/advertisement/package',
+    [RentalController::class, 'advertisementPackage'],
+    [
+        AuthMiddleware::class,
+        [RoleMiddleware::class, 'vendor']
+    ]
+);
+
+// Public mall advertisements
+$router->get(
+    '/api/mall/advertisements',
+    [AdvertisementController::class, 'index']
+);
+
+// Synchronized mall advertisement playback
+$router->get(
+    '/api/mall/advertisements/playback',
+    [AdvertisementController::class, 'playback']
+);
+
+/*
+|--------------------------------------------------------------------------
+| Rental Approval Routes (System User only)
+|--------------------------------------------------------------------------
+*/
+
+$router->post(
+    '/api/user/rentals/approve',
+    [RentalController::class, 'approve'],
+    [
+        AuthMiddleware::class,
+        [
+            RoleMiddleware::class,
+            'user'
+        ]
+    ]
+);
+
+// ============================================================
+// ADMIN - EXPIRE OVERDUE RENTALS (TEMPORARY TEST)
+// ============================================================
+
+$router->post(
+    '/api/admin/rentals/expire-overdue',
+    [RentalController::class, 'expireOverdue'],
+    [
+        AuthMiddleware::class,
+        [
+            RoleMiddleware::class,
+            'user'
+        ]
+    ]
+);
+
 // مثال في ملف الـ routes
 $router->post('/api/paymob/callback/processed', [PaymobCallbackController::class, 'handleProcessed']);
 
@@ -1014,6 +1107,36 @@ $router->post(
         ]
     ]
 );
+
+$router->post(
+    '/api/vendor/advertisements',
+    [AdvertisementController::class, 'store'],
+    [
+        AuthMiddleware::class,
+        [RoleMiddleware::class, 'vendor']
+    ]
+);
+
+
+// Admin Advertisement Management
+$router->get(
+    '/api/user/advertisements/pending',
+    [AdvertisementController::class, 'pending'],
+    [AuthMiddleware::class, [RoleMiddleware::class, 'user']]
+);
+
+$router->post(
+    '/api/user/advertisements/approve',
+    [AdvertisementController::class, 'approve'],
+    [AuthMiddleware::class, [RoleMiddleware::class, 'user']]
+);
+
+$router->post(
+    '/api/user/advertisements/reject',
+    [AdvertisementController::class, 'reject'],
+    [AuthMiddleware::class, [RoleMiddleware::class, 'user']]
+);
+
 
 
 /*
@@ -1183,3 +1306,33 @@ $router->post(
         [RoleMiddleware::class, 'vendor']
     ]
 );
+
+/*
+|--------------------------------------------------------------------------
+| Notifications Routes (All Authenticated Accounts)
+|--------------------------------------------------------------------------
+*/
+
+// Get current user's notifications
+$router->get(
+    '/api/notifications',
+    [NotificationController::class, 'index'],
+    [
+        AuthMiddleware::class
+    ]
+);
+
+// Mark notification as read
+$router->post(
+    '/api/notifications/read',
+    [NotificationController::class, 'markAsRead'],
+    [
+        AuthMiddleware::class
+    ]
+);
+$router->get('/api/test-route', function () {
+    echo json_encode([
+        'success' => true,
+        'message' => 'Router Works'
+    ]);
+});

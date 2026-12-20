@@ -26,11 +26,25 @@ import { createStoreLayout } from "../Componant/Mall/StoreLayout";
 import CartPanel from "../Componant/Mall/Cart/CartPanel";
 import MyOrders from "../Componant/Mall/Order/MyOrders";
 import { API_ROOT, SERVER_ROOT } from "../Api/serverBase";
+import MallAdvertisements from "../Componant/Mall/MallAdvertisements";
 
 
 
 const API_BASE_URL = API_ROOT;
 const SERVER_BASE_URL = SERVER_ROOT;
+function getStoreLogoUrl(path) {
+    if (!path) return null;
+
+    if (/^https?:\/\//i.test(path)) {
+        return path;
+    }
+
+    const cleanPath = String(path)
+        .replace(/^\/+/, "")
+        .replace(/^server\//, "");
+
+    return `${SERVER_BASE_URL}/${cleanPath}`;
+}
 
 const ESCALATOR_LEFT_GROUND = [-33.5, 0, 0];
 const ESCALATOR_LEFT_SECOND = [-20.5, 5.5, 0];
@@ -67,12 +81,14 @@ function mapApiStore(store) {
         storeName: store.shop_name,
         storeStatus: store.store_status,
         vendorId: store.Vendors_com_id,
-        shopLogo: store.shop_logo,
+        shopLogo: getStoreLogoUrl(store.shop_logo),
         shopSpecializes: store.shop_specializes,
         storeRating: store.store_rating || {
     average_rating: 0,
     reviews_count: 0,
 },
+monthlyRent: Number(store.monthly_rent) || 0,
+rentCurrencyTypeId: Number(store.rent_currency_type_id) || 0,
     };
 }
 
@@ -338,6 +354,7 @@ function CameraFollower({ avatarMeshRef, controlsRef, isInsideStore = false, act
                 if (frameCount.current % 4 === 0) {
                     const dir = camera.position.clone().sub(controls.target).normalize();
 
+                    raycaster.camera = camera;
                     raycaster.set(controls.target, dir);
                     raycaster.far = desiredDist.current;
 
@@ -750,6 +767,11 @@ function isInsideAtriumRailing(point) {
 
 function isOutsideMall(point) {
     const [x, , z] = point;
+
+    // السماح بمنطقة المدخل (منصة الدخول)
+    const inEntranceZone = Math.abs(x) <= 8 && z >= -61 && z < -53;
+    if (inEntranceZone) return false;
+
     return x < -58 || x > 58 || z < -53 || z > 53;
 }
 
@@ -862,6 +884,7 @@ function MallScene({
             <color attach="background" args={["#111722"]} />
 
             <MallLighting />
+            <MallLighting />
             <MallFloor />
             <SecondFloorShell />
             <MallFacade />
@@ -885,6 +908,7 @@ function MallScene({
             <Escalators />
             <VerticalCores />
             <MallDetails />
+            <MallAdvertisements />
 
             <Avatar 
     position={avatarStartPosition}
@@ -1240,13 +1264,11 @@ const vendorStoreId = user?.store_id; // أو المعرف الخاص بمحله
         x: 0,
         z: 0,
     });
-    const [avatarStartPosition, setAvatarStartPosition] = useState([
-    0,
-    0,
-    22,
-]);
 
-    const [avatarPos, setAvatarPos] = useState([0, 0, 22]);
+    // فوق، جنب ثوابت السلالم
+const MALL_ENTRANCE_SPAWN = [0, 0,-50]; // عدّل z حسب مكان الباب (جوه الباب بشوية)
+    const [avatarStartPosition] = useState(MALL_ENTRANCE_SPAWN);
+const [avatarPos, setAvatarPos] = useState(MALL_ENTRANCE_SPAWN);
 
     const [avatarCustomization, setAvatarCustomization] =
         useState(null);
@@ -1273,6 +1295,10 @@ const [cartLoading, setCartLoading] = useState(false);
 const [cartMessage, setCartMessage] = useState("");
 const [cartMessageType, setCartMessageType] = useState("");
 const [showMyOrders, setShowMyOrders] = useState(false);
+// Notifications Toast
+const [toastNotification, setToastNotification] = useState(null);
+const shownNotificationIdsRef = useRef(new Set());
+const toastTimerRef = useRef(null);
 const [storeReviews, setStoreReviews] = useState([]);
 const [storeReviewsSummary, setStoreReviewsSummary] = useState({
     average_rating: 0,
@@ -1289,6 +1315,10 @@ const [reviewsLoading, setReviewsLoading] = useState(false);
 const [reviewsError, setReviewsError] = useState("");
 const [showStoreReviews, setShowStoreReviews] = useState(false);
 const [isMusicEnabled, setIsMusicEnabled] = useState(true);
+const [rentalLoading, setRentalLoading] = useState(false);
+const [rentalMessage, setRentalMessage] = useState("");
+const [rentalMessageType, setRentalMessageType] = useState("");
+const [rentalRequest, setRentalRequest] = useState(null);
 
     const isMobile = useIsMobile();
   const narrow = useIsNarrow();
@@ -1314,6 +1344,114 @@ useEffect(() => {
     setStoreLayout(null);
     setShowStoreProducts(false);
 }, [activeStore?.storeId, isInsideStore]);
+useEffect(() => {
+    if (!token) return;
+
+    let isMounted = true;
+    let isFirstLoad = true;
+    let intervalId = null;
+
+    const fetchNotifications = async () => {
+        try {
+            const response = await fetch(
+                `${API_BASE_URL}/api/notifications`,
+                {
+                    method: "GET",
+                    headers: {
+                        Accept: "application/json",
+                        Authorization: `Bearer ${token}`,
+                    },
+                    cache: "no-store",
+                }
+            );
+
+            const result = await response.json();
+
+            if (!response.ok || !result.success) return;
+            if (!isMounted) return;
+
+            const notifications = result.data?.notifications || [];
+
+            // أول تحميل: تجاهل الإشعارات القديمة
+            if (isFirstLoad) {
+                notifications.forEach((notification) => {
+                    shownNotificationIdsRef.current.add(
+                        Number(notification.notification_id)
+                    );
+                });
+
+                isFirstLoad = false;
+                return;
+            }
+
+            // ابحث عن أول إشعار جديد غير مقروء
+            const newNotification = notifications.find((notification) => {
+                const id = Number(notification.notification_id);
+
+                return (
+                    !shownNotificationIdsRef.current.has(id) &&
+                    Number(notification.is_read) === 0
+                );
+            });
+
+            if (!newNotification) return;
+
+            const notificationId = Number(
+                newNotification.notification_id
+            );
+
+            shownNotificationIdsRef.current.add(notificationId);
+
+            setToastNotification(newNotification);
+
+            // إخفاء الإشعار بعد 60 ثانية
+            if (toastTimerRef.current) {
+                clearTimeout(toastTimerRef.current);
+            }
+
+            toastTimerRef.current = setTimeout(() => {
+                if (isMounted) {
+                    setToastNotification(null);
+                }
+            }, 60000);
+
+            // تحويل الإشعار إلى مقروء تلقائيًا
+            await fetch(
+                `${API_BASE_URL}/api/notifications/read`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Accept: "application/json",
+                        Authorization: `Bearer ${token}`,
+                    },
+                    body: JSON.stringify({
+                        notification_id: notificationId,
+                    }),
+                }
+            );
+
+        } catch (error) {
+            console.error("Notifications error:", error);
+        }
+    };
+
+    fetchNotifications();
+
+    intervalId = setInterval(fetchNotifications, 5000);
+
+    return () => {
+        isMounted = false;
+
+        if (intervalId) clearInterval(intervalId);
+
+        if (toastTimerRef.current) {
+            clearTimeout(toastTimerRef.current);
+        }
+    };
+}, [token]);
+
+
 
 const canMove = useMemo(() => {
     return createCollisionChecker(
@@ -1844,6 +1982,68 @@ const checkStoreAccess = async (store) => {
     }
 };
 
+const handleCreateRental = async () => {
+    if (!token) {
+        setRentalMessage("يجب تسجيل الدخول أولاً");
+        setRentalMessageType("error");
+        return;
+    }
+
+    if (!activeStore?.storeId) {
+        setRentalMessage("لم يتم تحديد المحل");
+        setRentalMessageType("error");
+        return;
+    }
+
+    if (rentalLoading) return;
+
+    setRentalLoading(true);
+    setRentalMessage("");
+    setRentalMessageType("");
+
+    try {
+        const response = await fetch(
+            `${API_BASE_URL}/api/vendor/rentals`,
+            {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${token}`,
+                    Accept: "application/json",
+                },
+                body: JSON.stringify({
+                    store_id: Number(activeStore.storeId),
+                }),
+            }
+        );
+
+        const result = await response.json();
+
+        if (!response.ok || !result.success) {
+            throw new Error(
+                result.message || "تعذر إرسال طلب الحجز"
+            );
+        }
+
+        setRentalRequest(result.data?.rental || result.data);
+
+        setRentalMessage(
+            result.message || "تم إرسال طلب حجز المحل بنجاح، وهو الآن في انتظار موافقة الإدارة"
+        );
+
+        setRentalMessageType("success");
+
+    } catch (error) {
+        console.error("Create rental error:", error);
+
+        setRentalMessage(error.message || "حدث خطأ أثناء إرسال طلب الحجز");
+        setRentalMessageType("error");
+
+    } finally {
+        setRentalLoading(false);
+    }
+};
+
 const loadStoreReviews = async (storeId) => {
     if (!storeId) return;
 
@@ -2073,6 +2273,73 @@ const exitStore = () => {
     muted={!isMusicEnabled}
     style={{ display: "none" }}
 />
+
+{toastNotification && (
+    <div
+        style={{
+            position: "absolute",
+            top: "50%",
+            right: "20px",
+            transform: "translateY(-50%)",
+            zIndex: 1000,
+            width: "min(350px, calc(100vw - 40px))",
+            padding: "18px",
+            borderRadius: "15px",
+            background: "rgba(15, 23, 42, 0.97)",
+            border: "1px solid rgba(124, 60, 255, 0.8)",
+            boxShadow: "0 8px 30px rgba(0,0,0,0.5)",
+            color: "#fff",
+            direction: "rtl",
+            animation: "notificationSlideIn 0.4s ease",
+        }}
+    >
+        <div
+            style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "10px",
+                marginBottom: "10px",
+            }}
+        >
+            <span style={{ fontSize: "25px" }}>🔔</span>
+
+            <strong style={{ color: "#c4b5fd", fontSize: "16px" }}>
+                {toastNotification.title || "إشعار جديد"}
+            </strong>
+
+        </div>
+
+        <p
+            style={{
+                margin: 0,
+                color: "#e2e8f0",
+                fontSize: "14px",
+                lineHeight: 1.8,
+                overflowWrap: "anywhere",
+            }}
+        >
+            {toastNotification.message || "لديك إشعار جديد"}
+        </p>
+
+        <div
+            style={{
+                marginTop: "12px",
+                height: "3px",
+                borderRadius: "5px",
+                background: "rgba(124, 60, 255, 0.25)",
+                overflow: "hidden",
+            }}
+        >
+            <div
+                style={{
+                    width: "100%",
+                    height: "100%",
+                    background: "#a78bfa",
+                }}
+            />
+        </div>
+    </div>
+)}
             {isMobile && !selectedProduct && !showPlayerPanel && <VirtualJoystick onMove={setJoystickInput} />}
 
             {/* On phone widths the minimap is hidden while a panel/product is open
@@ -2233,18 +2500,6 @@ const exitStore = () => {
 >
     📦 طلباتي
 </button>
-
-                    <button
-                        type="button"
-                        disabled
-                        style={{
-                            ...playerButtonStyle,
-                            opacity: 0.55,
-                            cursor: "not-allowed",
-                        }}
-                    >
-                        ❤️ المفضلة - قريبًا
-                    </button>
                 </div>
 
                 {/* Mall Status */}
@@ -2418,7 +2673,7 @@ const exitStore = () => {
                     >
                         {activeStore.shopLogo && (
                             <img
-                                src={`${API_BASE_URL}/uploads/${activeStore.shopLogo}`}
+                               src={getStoreLogoUrl(activeStore.shopLogo)}
                                 alt="Store Logo"
                                 style={{
                                     width: "90px",
@@ -2517,10 +2772,22 @@ const exitStore = () => {
                                 textAlign: "right",
                             }}
                         >
+                            
+                            {activeStore.canOpenRental && (
+                                <>
                             <p style={{ margin: "4px 0", color: "#ccc" }}>
                                 رمز المحل: <b>{activeStore.storeCode}</b>
                             </p>
-
+                            <p style={{ margin: "4px 0", color: "#ccc" }}>
+    الإيجار الشهري:{" "}
+    <b style={{ color: "#4ade80" }}>
+        {activeStore.monthlyRent?.toLocaleString("ar-EG", {
+            minimumFractionDigits: 0,
+            maximumFractionDigits: 2,
+        })}{" "}
+        ج.م
+    </b>
+</p></>)}
                             <p style={{ margin: "4px 0", color: "#ccc" }}>
                                 الحالة:{" "}
                                 <b
@@ -2590,25 +2857,51 @@ const exitStore = () => {
     </button>
 )}
 
-    {activeStore.canOpenRental && (
-        <button
-            onClick={() => {
-                alert("جاري الانتقال لحجز المحل...");
-            }}
-            style={{
-                padding: "12px 24px",
-                borderRadius: "10px",
-                border: "none",
-                background: "#7c3cff",
-                color: "#fff",
-                fontWeight: "bold",
-                cursor: "pointer",
-            }}
-        >
-            حجز المحل
-        </button>
-    )}
+    {activeStore.canOpenRental && !rentalRequest && (
+    <button
+        type="button"
+        onClick={handleCreateRental}
+        disabled={rentalLoading}
+        style={{
+            padding: "12px 24px",
+            borderRadius: "10px",
+            border: "none",
+            background: rentalLoading ? "#555" : "#7c3cff",
+            color: "#fff",
+            fontWeight: "bold",
+            cursor: rentalLoading ? "not-allowed" : "pointer",
+            opacity: rentalLoading ? 0.7 : 1,
+        }}
+    >
+        {rentalLoading ? "جاري إرسال الطلب..." : "حجز المحل"}
+    </button>
+)}
 
+{rentalMessage && (
+    <div
+        style={{
+            marginTop: "15px",
+            padding: "12px",
+            borderRadius: "10px",
+            background:
+                rentalMessageType === "success"
+                    ? "rgba(16,185,129,0.12)"
+                    : "rgba(239,68,68,0.12)",
+            border:
+                rentalMessageType === "success"
+                    ? "1px solid rgba(16,185,129,0.4)"
+                    : "1px solid rgba(239,68,68,0.4)",
+            color:
+                rentalMessageType === "success"
+                    ? "#4ade80"
+                    : "#f87171",
+            fontSize: "13px",
+            lineHeight: 1.7,
+        }}
+    >
+        {rentalMessage}
+    </div>
+)}
     <button
         onClick={() => setActiveStore(null)}
         style={{

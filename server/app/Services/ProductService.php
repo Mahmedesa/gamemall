@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use PDO;
+
 use App\Models\Product;
 use App\Models\Store;
 use App\Models\Department;
@@ -161,12 +163,37 @@ class ProductService
             );
         }
 
-        if ((int) $store['Vendors_com_id'] !== $vendorId) {
-            throw new RuntimeException(
-                'You are not authorized to manage this store',
-                403
-            );
-        }
+       $isOwner = isset($store['Vendors_com_id'])
+    && (int) $store['Vendors_com_id'] === (int) $vendorId;
+
+if (!$isOwner) {
+    $db = Database::connection();
+
+    $assignmentStmt = $db->prepare("
+        SELECT assignment_id
+        FROM shop_store_vendor_assignments
+        WHERE store_id = ?
+          AND Vendors_com_id = ?
+          AND assignment_status = 'ACTIVE'
+          AND start_date <= NOW()
+          AND (end_date IS NULL OR end_date >= NOW())
+        LIMIT 1
+    ");
+
+    $assignmentStmt->execute([
+        (int) $store['store_id'],
+        (int) $vendorId
+    ]);
+
+    $assignment = $assignmentStmt->fetch(PDO::FETCH_ASSOC);
+
+    if (!$assignment) {
+        throw new RuntimeException(
+            'You are not authorized to manage this store',
+            403
+        );
+    }
+}
 
         return $store;
     }

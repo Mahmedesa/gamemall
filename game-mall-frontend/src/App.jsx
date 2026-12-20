@@ -11,6 +11,8 @@ const VendorDashboard = lazy(() => import("./Pages/vendor/VendorDashboard"));
 const VendorStoreEditor = lazy(() => import("./Componant/Mall/VendorStoreEditor"));
 const VendorProductsPage = lazy(() => import("./Pages/vendor/VendorProductsPage"));
 const VendorOrdersPage = lazy(() => import("./Pages/vendor/VendorOrdersPage"));
+const AdvertisementPackages = lazy(() => import("./Pages/vendor/AdvertisementPackages"));
+const AddAdvertisement = lazy(() => import("./Pages/vendor/AddAdvertisement"));
 
 const pageLoading = (
     <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#0b0f1a", color: "#9ca3af", fontFamily: "sans-serif" }}>
@@ -59,6 +61,15 @@ function App() {
 <Route
     path="/vendor/store/:storeId/orders"
     element={<VendorOrdersPage />}
+/>
+<Route
+    path="/vendor/store/:storeId/advertisement"
+    element={<AdvertisementPackages />}
+/>
+
+<Route
+    path="/vendor/store/:storeId/advertisement/add"
+    element={<AddAdvertisement />}
 />
 
             </Routes>

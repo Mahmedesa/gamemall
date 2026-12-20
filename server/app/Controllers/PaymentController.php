@@ -407,7 +407,7 @@ class PaymentController
             return $code;
         }
 
-        return 400;
+        return 500;
     }
 
     /**

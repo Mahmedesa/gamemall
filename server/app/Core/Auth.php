@@ -231,6 +231,8 @@ class Auth
             'email' =>
                 $vendor['email'] ?? null,
 
+            'phone' => $vendor['phone'] ?? null,
+
             'vendor_name' =>
                 $vendor['Vendors_com_name'] ?? null,
 

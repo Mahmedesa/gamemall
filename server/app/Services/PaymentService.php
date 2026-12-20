@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Models\VendorStoreRentPayment;
+
 use App\Services\PaymobService;
 use App\Core\Database;
 use App\Models\PaymentMethod;
@@ -11,6 +13,7 @@ use App\Models\Order;
 use App\Models\Customer;
 use App\Models\Currency;
 use App\Models\Store;
+use App\Models\VendorStoreRentPaymentAttempt;
 use RuntimeException;
 
 class PaymentService
@@ -23,6 +26,7 @@ class PaymentService
     private Currency $currency;
     private Store $store;
     private ?PaymobService $paymob = null;
+    private ?RentalService $rentalService = null;
 
     public function __construct()
     {
@@ -48,6 +52,15 @@ class PaymentService
 
         return $this->paymob;
     }
+
+    private function rentalService(): RentalService
+{
+    if ($this->rentalService === null) {
+        $this->rentalService = new RentalService();
+    }
+
+    return $this->rentalService;
+}
 
     /**
      * Get active payment methods
@@ -392,6 +405,38 @@ class PaymentService
             );
         }
 
+        // Do not change payment method after the order is paid.
+if (
+    strtoupper(trim((string) ($order['payment_status'] ?? '')))
+    === 'PAID'
+) {
+    throw new RuntimeException(
+        'Payment method cannot be changed after payment is completed',
+        422
+    );
+}
+
+// Do not modify a transaction that has already started
+// a gateway payment attempt.
+$attempts = $this->paymentTransaction
+    ->where('order_id', '=', $orderId)
+    ->get();
+
+foreach ($attempts as $attempt) {
+    if (
+        strtolower(trim((string) ($attempt['gateway_name'] ?? ''))) === 'paymob'
+        && (
+            !empty($attempt['transaction_reference'])
+            || !empty($attempt['gateway_transaction_id'])
+        )
+    ) {
+        throw new RuntimeException(
+            'Payment method cannot be changed after a Paymob attempt has started',
+            422
+        );
+    }
+}
+
         /*
          * Payment Method must be active
          */
@@ -601,6 +646,114 @@ class PaymentService
                 404
             );
         }
+        // Reject payment if the order is already paid or cancelled.
+$orderPaymentStatus = strtoupper(
+    trim((string) ($order['payment_status'] ?? ''))
+);
+
+$orderStatus = strtoupper(
+    trim((string) ($order['order_status'] ?? ''))
+);
+
+if ($orderPaymentStatus === 'PAID') {
+    throw new RuntimeException(
+        'This order has already been paid',
+        422
+    );
+}
+
+if ($orderStatus === 'CANCELLED') {
+    throw new RuntimeException(
+        'Cannot pay for a cancelled order',
+        422
+    );
+}
+
+// Check all previous attempts to prevent duplicate payment.
+$attempts = $this->paymentTransaction
+    ->where('order_id', '=', $orderId)
+    ->orderBy('payment_transactions_id', 'DESC')
+    ->get();
+
+foreach ($attempts as $attempt) {
+    $attemptStatus = $this->paymentStatus->find(
+        (int) $attempt['payment_statuses_id']
+    );
+
+    if (
+        $attemptStatus &&
+        strtoupper(trim($attemptStatus['payment_status_code'])) === 'PAID'
+    ) {
+        throw new RuntimeException(
+            'This order already has a successful payment attempt',
+            422
+        );
+    }
+}
+
+// Check the latest attempt status.
+$latestStatus = $this->paymentStatus->find(
+    (int) $payment['payment_statuses_id']
+);
+
+if (!$latestStatus) {
+    throw new RuntimeException(
+        'Payment status not found',
+        404
+    );
+}
+
+$latestStatusCode = strtoupper(
+    trim($latestStatus['payment_status_code'])
+);
+
+// A Paymob attempt that has started and is not FAILED
+// must not be started again.
+$hasPaymobReference =
+    strtolower(trim((string) ($payment['gateway_name'] ?? ''))) === 'paymob'
+    && (
+        !empty($payment['transaction_reference'])
+        || !empty($payment['gateway_transaction_id'])
+    );
+
+if ($hasPaymobReference && $latestStatusCode !== 'FAILED') {
+    throw new RuntimeException(
+        'A Paymob payment attempt is already in progress',
+        409
+    );
+}
+
+// If the previous attempt failed, create a NEW transaction.
+// Never reuse or overwrite the failed attempt.
+if ($latestStatusCode === 'FAILED') {
+    $unpaidStatus = $this->getPaymentStatusByCode('UNPAID');
+
+    $newPaymentId = $this->paymentTransaction->createAndGetId([
+        'order_id' => $orderId,
+        'payment_method_id' => (int) $payment['payment_method_id'],
+        'payment_statuses_id' => (int) $unpaidStatus['payment_statuses_id'],
+        'total' => $payment['total'],
+        'currency_type_id' => $payment['currency_type_id'],
+    ]);
+
+    if (!$newPaymentId) {
+        throw new RuntimeException(
+            'Failed to create a new payment attempt',
+            500
+        );
+    }
+
+    $payment = $this->paymentTransaction->find(
+        (int) $newPaymentId
+    );
+
+    if (!$payment) {
+        throw new RuntimeException(
+            'New payment attempt could not be retrieved',
+            500
+        );
+    }
+}
 
         $paymentMethod = $this->paymentMethod
     ->where(
@@ -752,33 +905,40 @@ if ($paymentCode !== 'paymob_card') {
         /*
         * Paymob intention information
         */
-        $intentionOrderId = $intention['intention_order_id']
-            ?? null;
+       $intentionOrderId = trim(
+    (string) ($intention['intention_order_id'] ?? '')
+);
 
-        $intentionId = $intention['id']
-            ?? null;
+$intentionId = trim(
+    (string) ($intention['id'] ?? '')
+);
 
+if ($intentionOrderId === '' || $intentionId === '') {
+    throw new RuntimeException(
+        'Paymob did not return valid intention identifiers',
+        502
+    );
+}
         /*
         * Save Paymob reference on our transaction
         */
         $transactionUpdate = [
-            'gateway_name' => 'paymob'
-        ];
+    'gateway_name' => 'paymob',
+    'gateway_intention_id' => $intentionId,
+    'transaction_reference' => $intentionOrderId,
+];
 
-        if ($intentionId !== null) {
-            $transactionUpdate['gateway_transaction_id'] =
-                (string) $intentionId;
-        }
+$updated = $this->paymentTransaction->update(
+    $payment['payment_transactions_id'],
+    $transactionUpdate
+);
 
-        if ($intentionOrderId !== null) {
-            $transactionUpdate['transaction_reference'] =
-                (string) $intentionOrderId;
-        }
-
-        $this->paymentTransaction->update(
-            $payment['payment_transactions_id'],
-            $transactionUpdate
-        );
+if (!$updated) {
+    throw new RuntimeException(
+        'Failed to save Paymob intention references',
+        500
+    );
+}
 
         /*
         * Create Unified Checkout URL
@@ -1075,6 +1235,45 @@ $store = $this->store->find(
         return $status;
     }
 
+
+    
+
+private function paymobBool($value): bool
+{
+    if (is_bool($value)) {
+        return $value;
+    }
+
+    if (is_int($value) || is_float($value)) {
+        if ($value === 1 || $value === 1.0) {
+            return true;
+        }
+
+        if ($value === 0 || $value === 0.0) {
+            return false;
+        }
+    }
+
+    if (is_string($value)) {
+        $normalized = strtolower(trim($value));
+
+        if (in_array($normalized, ['1', 'true', 'yes'], true)) {
+            return true;
+        }
+
+        if (in_array($normalized, ['0', 'false', 'no'], true)) {
+            return false;
+        }
+    }
+
+    throw new RuntimeException(
+        'Invalid boolean value received from Paymob',
+        422
+    );
+}
+
+
+
     /**
      * معالجة الـ Webhook القادم من Paymob بعد ما العميل يخلّص
      * عملية الدفع (نجاح أو فشل). لازم يتحقق أولًا من الـ HMAC
@@ -1124,77 +1323,650 @@ $store = $this->store->find(
          * أو نستخدم order.id (Paymob's order id) اللي حفظناه إحنا
          * كـ transaction_reference وقت startPaymobPayment
          */
-        $paymobOrderId = (string) ($obj['order']['id'] ?? '');
+        $paymobOrderId = trim(
+    (string) ($obj['order']['id'] ?? '')
+);
 
-        if ($paymobOrderId === '') {
-            throw new RuntimeException(
-                'Missing order reference in webhook payload',
-                422
-            );
-        }
+$merchantOrderId = trim(
+    (string) ($obj['order']['merchant_order_id'] ?? '')
+);
 
-        $payment = $this->paymentTransaction
-            ->where('transaction_reference', '=', $paymobOrderId)
-            ->orderBy('payment_transactions_id', 'DESC')
-            ->first();
+if ($paymobOrderId === '') {
+    throw new RuntimeException(
+        'Missing Paymob order ID',
+        422
+    );
+}
 
-        if (!$payment) {
-            throw new RuntimeException(
-                'Payment transaction not found for this webhook',
-                404
-            );
-        }
+// Check whether this Paymob transaction belongs to a store rental.
+$rentPaymentAttempt = null;
 
-        /*
-         * لو الأوردر ده اتعالج بالفعل قبل كده (Paymob بيبعت الـ
-         * webhook أكتر من مرة أحيانًا)، منعملش حاجة تاني
-         */
-        $currentStatus = $this->paymentStatus->find(
-            (int) $payment['payment_statuses_id']
+if ($merchantOrderId !== '') {
+    $rentPaymentAttempt = (new VendorStoreRentPaymentAttempt())
+        ->where('transaction_reference', '=', $merchantOrderId)
+        ->where('gateway_name', '=', 'paymob')
+        ->first();
+}
+
+
+if ($rentPaymentAttempt) {
+    // 1. Validate Paymob transaction ID
+    $transactionId = trim(
+        (string) ($obj['id'] ?? '')
+    );
+
+    if ($transactionId === '') {
+        throw new RuntimeException(
+            'Missing Paymob transaction ID for rental payment',
+            422
+        );
+    }
+
+    // 2. Validate integration ID
+    $integrationId = (int) ($obj['integration_id'] ?? 0);
+
+    if (
+        $integrationId <= 0 ||
+        $integrationId !== (int) $this->paymob()->getIntegrationId()
+    ) {
+        throw new RuntimeException(
+            'Invalid Paymob integration ID for rental payment',
+            422
+        );
+    }
+
+    // 3. Get the original rent payment
+    $rentPayment = (new VendorStoreRentPayment())->find(
+        (int) $rentPaymentAttempt['rent_payment_id']
+    );
+
+    if (!$rentPayment) {
+        throw new RuntimeException(
+            'Rental payment record not found',
+            404
+        );
+    }
+
+    // 4. Validate amount
+    $expectedAmountCents = (int) round(
+        (float) $rentPayment['amount'] * 100
+    );
+
+    $receivedAmountCents = (int) (
+        $obj['amount_cents'] ?? 0
+    );
+
+    if (
+        $receivedAmountCents <= 0 ||
+        $receivedAmountCents !== $expectedAmountCents
+    ) {
+        throw new RuntimeException(
+            'Paymob amount does not match rental payment amount',
+            422
+        );
+    }
+
+    // 5. Validate currency
+    $receivedCurrency = strtoupper(
+        trim((string) ($obj['currency'] ?? ''))
+    );
+
+    if ($receivedCurrency !== 'EGP') {
+        throw new RuntimeException(
+            'Invalid currency for rental payment',
+            422
+        );
+    }
+    // Independently verify the transaction with Paymob.
+
+$verifiedTransaction = $this->paymob()->getTransaction(
+    (int) $transactionId
+);
+
+// Required fields must exist in Paymob's verified response.
+$requiredFields = [
+    'id',
+    'integration_id',
+    'amount_cents',
+    'currency',
+    'success',
+    'pending',
+    'is_refunded',
+    'is_voided',
+];
+
+foreach ($requiredFields as $field) {
+    if (!array_key_exists($field, $verifiedTransaction)) {
+        throw new RuntimeException(
+            'Missing field in verified Paymob transaction: ' . $field,
+            422
+        );
+    }
+}
+
+// Verify transaction identity.
+if (
+    (int) $verifiedTransaction['id']
+    !== (int) $transactionId
+) {
+    throw new RuntimeException(
+        'Paymob transaction ID verification failed',
+        422
+    );
+}
+
+// Verify merchant order reference independently with Paymob.
+$verifiedMerchantOrderId = trim(
+    (string) (
+        $verifiedTransaction['order']['merchant_order_id']
+        ?? ''
+    )
+);
+
+if (
+    $verifiedMerchantOrderId === '' ||
+    !hash_equals($merchantOrderId, $verifiedMerchantOrderId)
+) {
+    throw new RuntimeException(
+        'Paymob merchant order reference verification failed',
+        422
+    );
+}
+
+// Verify integration.
+if (
+    (int) $verifiedTransaction['integration_id']
+    !== (int) $this->paymob()->getIntegrationId()
+) {
+    throw new RuntimeException(
+        'Invalid verified Paymob integration ID',
+        422
+    );
+}
+
+// Verify amount.
+if (
+    (int) $verifiedTransaction['amount_cents']
+    !== $expectedAmountCents
+) {
+    throw new RuntimeException(
+        'Verified Paymob amount does not match rental payment',
+        422
+    );
+}
+
+// Verify currency.
+$verifiedCurrency = strtoupper(
+    trim((string) $verifiedTransaction['currency'])
+);
+
+if ($verifiedCurrency !== 'EGP') {
+    throw new RuntimeException(
+        'Verified Paymob currency is invalid',
+        422
+    );
+}
+
+// Read verified transaction state.
+$success = $this->paymobBool(
+    $verifiedTransaction['success']
+);
+
+$pending = $this->paymobBool(
+    $verifiedTransaction['pending']
+);
+
+$isRefunded = $this->paymobBool(
+    $verifiedTransaction['is_refunded']
+);
+
+$isVoided = $this->paymobBool(
+    $verifiedTransaction['is_voided']
+);
+// Do not accept a contradictory transaction state.
+if ($success && $pending) {
+    throw new RuntimeException(
+        'Invalid Paymob transaction state',
+        422
+    );
+}
+// A pending transaction must not change local payment status.
+if ($pending) {
+    return;
+}
+
+// A successful transaction cannot also be refunded or voided.
+if ($success && ($isRefunded || $isVoided)) {
+    throw new RuntimeException(
+        'Paymob transaction is refunded or voided',
+        422
+    );
+}
+
+if ($success) {
+    $this->rentalService()->markRentPaymentAsPaidByOrderId(
+    $merchantOrderId,
+    $transactionId
+);
+} else {
+    $this->rentalService()->markRentPaymentAsFailedByOrderId(
+        $merchantOrderId,
+        $transactionId
+    );
+}
+
+return;
+
+
+}
+
+/*
+ * Not a rental payment.
+ * Continue with the existing product-order payment flow.
+ */
+
+/*
+ * Product-order payment webhook.
+ * Rental payments have already been handled above.
+ */
+
+// 1. Find the exact Paymob payment attempt.
+$payment = $this->paymentTransaction
+    ->where('transaction_reference', '=', $paymobOrderId)
+    ->where('gateway_name', '=', 'paymob')
+    ->first();
+
+if (!$payment) {
+    throw new RuntimeException(
+        'Paymob payment transaction not found',
+        404
+    );
+}
+
+// 2. Validate Paymob transaction ID.
+$transactionId = trim(
+    (string) ($obj['id'] ?? '')
+);
+
+if ($transactionId === '') {
+    throw new RuntimeException(
+        'Missing Paymob transaction ID',
+        422
+    );
+}
+
+// 3. Validate integration ID.
+$integrationId = (int) ($obj['integration_id'] ?? 0);
+
+if (
+    $integrationId <= 0 ||
+    $integrationId !== (int) $this->paymob()->getIntegrationId()
+) {
+    throw new RuntimeException(
+        'Invalid Paymob integration ID',
+        422
+    );
+}
+
+// 4. Read Paymob transaction state.
+$success = $this->paymobBool(
+    $obj['success'] ?? false
+);
+
+$pending = $this->paymobBool(
+    $obj['pending'] ?? false
+);
+
+$errorOccurred = $this->paymobBool(
+    $obj['error_occured'] ?? false
+);
+if ($success && $errorOccurred) {
+    throw new RuntimeException(
+        'Invalid Paymob transaction state',
+        422
+    );
+}
+// Ignore transactions that are still pending.
+if ($pending) {
+    return;
+}
+
+// 5. Get order ID before opening the transaction.
+$orderId = (int) ($payment['order_id'] ?? 0);
+
+$paymentId = (int) ($payment['payment_transactions_id'] ?? 0);
+
+if ($orderId <= 0 || $paymentId <= 0) {
+    throw new RuntimeException(
+        'Invalid payment or order reference',
+        422
+    );
+}
+
+$db = Database::connection();
+
+try {
+    $db->beginTransaction();
+
+    /*
+     * Lock order first.
+     * This serializes webhook processing for the same order.
+     */
+    $stmt = $db->prepare(
+        'SELECT *
+         FROM shop_stores_orders
+         WHERE order_id = ?
+         LIMIT 1
+         FOR UPDATE'
+    );
+
+    $stmt->execute([$orderId]);
+
+    $lockedOrder = $stmt->fetch(\PDO::FETCH_ASSOC);
+
+    if (!$lockedOrder) {
+        throw new RuntimeException(
+            'Order not found',
+            404
+        );
+    }
+
+    /*
+     * Lock the exact payment attempt.
+     */
+    $stmt = $db->prepare(
+        'SELECT *
+         FROM shop_payment_transactions
+         WHERE payment_transactions_id = ?
+           AND order_id = ?
+           AND transaction_reference = ?
+           AND gateway_name = ?
+         LIMIT 1
+         FOR UPDATE'
+    );
+
+    $stmt->execute([
+        $paymentId,
+        $orderId,
+        $paymobOrderId,
+        'paymob'
+    ]);
+
+    $lockedPayment = $stmt->fetch(\PDO::FETCH_ASSOC);
+
+    if (!$lockedPayment) {
+        throw new RuntimeException(
+            'Payment attempt could not be verified',
+            404
+        );
+    }
+
+    /*
+     * 6. Validate amount against the locked payment attempt.
+     */
+    $expectedAmountCents = (int) round(
+        (float) $lockedPayment['total'] * 100
+    );
+
+    $receivedAmountCents = (int) (
+        $obj['amount_cents'] ?? 0
+    );
+
+    if (
+        $expectedAmountCents <= 0 ||
+        $receivedAmountCents !== $expectedAmountCents
+    ) {
+        throw new RuntimeException(
+            'Paymob amount does not match payment amount',
+            422
+        );
+    }
+
+    /*
+     * 7. Validate currency against the payment currency.
+     */
+    $currencyId = (int) (
+        $lockedPayment['currency_type_id'] ?? 0
+    );
+
+    $currency = $currencyId > 0
+        ? $this->currency->find($currencyId)
+        : null;
+
+    if (!$currency) {
+        throw new RuntimeException(
+            'Payment currency not found',
+            422
+        );
+    }
+
+    $expectedCurrency = strtoupper(
+        trim(
+            (string) (
+                $currency['currency_abbre']
+                ?? $currency['currency_abbrev']
+                ?? ''
+            )
+        )
+    );
+
+    $receivedCurrency = strtoupper(
+        trim((string) ($obj['currency'] ?? ''))
+    );
+
+    if (
+        $expectedCurrency === '' ||
+        $receivedCurrency !== $expectedCurrency
+    ) {
+        throw new RuntimeException(
+            'Paymob currency does not match payment currency',
+            422
+        );
+    }
+
+    /*
+     * 8. Get current payment status.
+     */
+    $currentStatus = $this->paymentStatus->find(
+        (int) $lockedPayment['payment_statuses_id']
+    );
+
+    if (!$currentStatus) {
+        throw new RuntimeException(
+            'Payment status not found',
+            404
+        );
+    }
+
+    $currentStatusCode = strtoupper(
+        trim((string) $currentStatus['payment_status_code'])
+    );
+
+    /*
+     * Idempotency:
+     * A repeated callback for the same transaction is ignored.
+     * A different transaction ID cannot overwrite a final attempt.
+     */
+    if (
+        in_array(
+            $currentStatusCode,
+            ['PAID', 'FAILED'],
+            true
+        )
+    ) {
+        $savedTransactionId = trim(
+            (string) ($lockedPayment['gateway_transaction_id'] ?? '')
         );
 
         if (
-            $currentStatus &&
-            in_array(
-                $currentStatus['payment_status_code'],
-                ['PAID', 'FAILED'],
-                true
-            )
+            $savedTransactionId === '' ||
+            $savedTransactionId !== $transactionId
         ) {
-            return;
+            throw new RuntimeException(
+                'Paymob transaction ID does not match the processed attempt',
+                409
+            );
         }
 
-        $success = (bool) ($obj['success'] ?? false);
-        $pending = (bool) ($obj['pending'] ?? false);
+        $db->commit();
+        return;
+    }
 
-        if ($pending) {
-            return;
-        }
+    if (
+        in_array(
+            $currentStatusCode,
+            ['CANCELLED', 'REFUNDED'],
+            true
+        )
+    ) {
+        throw new RuntimeException(
+            'This payment attempt cannot be processed in its current state',
+            409
+        );
+    }
 
-        $newStatusCode = $success ? 'PAID' : 'FAILED';
+    /*
+     * 9. Find the latest attempt for this order.
+     */
+    $stmt = $db->prepare(
+        'SELECT payment_transactions_id
+         FROM shop_payment_transactions
+         WHERE order_id = ?
+         ORDER BY payment_transactions_id DESC
+         LIMIT 1
+         FOR UPDATE'
+    );
 
-        $newStatus = $this->getPaymentStatusByCode($newStatusCode);
+    $stmt->execute([$orderId]);
 
-        $this->paymentTransaction->update(
-            (int) $payment['payment_transactions_id'],
+    $latestPayment = $stmt->fetch(\PDO::FETCH_ASSOC);
+
+    $isLatestAttempt = $latestPayment &&
+        (int) $latestPayment['payment_transactions_id'] === $paymentId;
+
+    /*
+     * 10. Check whether another attempt has already succeeded.
+     */
+    $paidStatus = $this->getPaymentStatusByCode('PAID');
+
+    $stmt = $db->prepare(
+        'SELECT payment_transactions_id
+         FROM shop_payment_transactions
+         WHERE order_id = ?
+           AND payment_statuses_id = ?
+           AND payment_transactions_id <> ?
+         LIMIT 1
+         FOR UPDATE'
+    );
+
+    $stmt->execute([
+        $orderId,
+        (int) $paidStatus['payment_statuses_id'],
+        $paymentId
+    ]);
+
+    $otherSuccessfulAttempt = $stmt->fetch(\PDO::FETCH_ASSOC);
+
+    /*
+     * A successful Paymob callback must not overwrite
+     * a payment already completed by another method/attempt.
+     */
+    $orderPaymentStatus = strtoupper(
+        trim((string) ($lockedOrder['payment_status'] ?? ''))
+    );
+
+    if (
+        $success &&
+        (
+            $otherSuccessfulAttempt ||
+            $orderPaymentStatus === 'PAID'
+        )
+    ) {
+        throw new RuntimeException(
+            'Another payment has already completed this order',
+            409
+        );
+    }
+
+    /*
+     * 11. Determine final payment status.
+     */
+    $newStatusCode = $success ? 'PAID' : 'FAILED';
+
+    $newStatus = $this->getPaymentStatusByCode(
+        $newStatusCode
+    );
+
+    /*
+     * 12. Update this exact payment attempt.
+     */
+    $updated = $this->paymentTransaction->update(
+        $paymentId,
+        [
+            'gateway_transaction_id' => $transactionId,
+            'payment_statuses_id' =>
+                (int) $newStatus['payment_statuses_id']
+        ]
+    );
+
+    if (!$updated) {
+        throw new RuntimeException(
+            'Failed to update payment transaction',
+            500
+        );
+    }
+
+    /*
+     * 13. Update order status.
+     *
+     * Success on any valid attempt means the order is paid.
+     * Failure updates the order only when this is the latest
+     * attempt and no other attempt has succeeded.
+     */
+    if ($success) {
+        $orderUpdated = $this->order->update(
+            $orderId,
             [
-                'gateway_transaction_id' => (string) (
-                    $obj['id'] ?? $payment['gateway_transaction_id']
-                ),
-                'payment_statuses_id' =>
-                    $newStatus['payment_statuses_id']
+                'payment_status' => 'PAID'
             ]
         );
 
-        /*
-         * تحديث نسخة الحالة المختصرة على الأوردر نفسه كمان
-         * (للعرض السريع بدون الحاجة تجيب PaymentTransaction كل مرة)
-         */
-        $this->order->update(
-            (int) $payment['order_id'],
+        if (!$orderUpdated) {
+            throw new RuntimeException(
+                'Failed to update order payment status',
+                500
+            );
+        }
+    } elseif (
+        $isLatestAttempt &&
+        !$otherSuccessfulAttempt &&
+        $orderPaymentStatus !== 'PAID'
+    ) {
+        $orderUpdated = $this->order->update(
+            $orderId,
             [
-                'payment_status' => $newStatusCode
+                'payment_status' => 'FAILED'
             ]
         );
+
+        if (!$orderUpdated) {
+            throw new RuntimeException(
+                'Failed to update order payment status',
+                500
+            );
+        }
+    }
+
+    $db->commit();
+
+} catch (\Throwable $e) {
+
+    if ($db->inTransaction()) {
+        $db->rollBack();
+    }
+
+    throw $e;
+}
+
     }
 }

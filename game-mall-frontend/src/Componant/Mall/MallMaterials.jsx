@@ -1,22 +1,22 @@
 import * as THREE from "three";
 
-export const mallMaterials = {
-    floor: new THREE.MeshStandardMaterial({
-        color: "#d8d8dc",
-        roughness: 0.65,
-        metalness: 0.08,
-    }),
+export const mallMaterials = {   
+floor: new THREE.MeshStandardMaterial({
+    color: "#d8d8dc",
+    roughness: 0.22,
+    metalness: 0.12,
+}),
 
     floorTile: new THREE.MeshStandardMaterial({
-        color: "#eeeeee",
-        roughness: 0.55,
-        metalness: 0.05,
-    }),
+    color: "#eeeeee",
+    roughness: 0.20,
+    metalness: 0.10,
+}),
 
-    corridor: new THREE.MeshStandardMaterial({
+corridor: new THREE.MeshStandardMaterial({
     color: "#eeeeef",
-    roughness: 0.65,
-    metalness: 0.08,
+    roughness: 0.22,
+    metalness: 0.12,
 }),
 
     storeBody: new THREE.MeshStandardMaterial({
@@ -47,16 +47,16 @@ export const mallMaterials = {
     }),
 
     atriumFloor: new THREE.MeshStandardMaterial({
-        color: "#f1f1f3",
-        roughness: 0.45,
-        metalness: 0.08,
-    }),
+    color: "#f1f1f3",
+    roughness: 0.20,
+    metalness: 0.12,
+}),
 
-    atriumBorder: new THREE.MeshStandardMaterial({
-        color: "#9da3ad",
-        roughness: 0.4,
-        metalness: 0.3,
-    }),
+atriumBorder: new THREE.MeshStandardMaterial({
+    color: "#9da3ad",
+    roughness: 0.25,
+    metalness: 0.30,
+}),
 
     railingMetal: new THREE.MeshStandardMaterial({
         color: "#7d8793",

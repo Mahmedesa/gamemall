@@ -67,7 +67,16 @@ class RentalController
             );
         }
 
-        return (int) $storeId;
+        $storeId = (int) $storeId;
+
+if ($storeId <= 0) {
+    throw new RuntimeException(
+        'store_id must be greater than zero',
+        422
+    );
+}
+
+return $storeId;
     }
 
     /**
@@ -248,4 +257,308 @@ class RentalController
         );
     }
 }
+
+public function startAdvertisementPaymob(): void
+{
+    try {
+        $authUser = Auth::user();
+
+        $data = $this->getRequestData();
+
+        $rentalId =
+            $_GET['rental_id']
+            ?? $data['rental_id']
+            ?? null;
+
+        if (
+            $rentalId === null ||
+            filter_var(
+                $rentalId,
+                FILTER_VALIDATE_INT
+            ) === false
+        ) {
+            throw new RuntimeException(
+                'A valid rental_id is required',
+                422
+            );
+        }
+
+        $result =
+            $this->rentalService
+                ->startAdvertisementPaymobPayment(
+                    $authUser,
+                    (int) $rentalId
+                );
+
+        Response::success(
+            $result,
+            'Advertisement payment started successfully'
+        );
+
+    } catch (Throwable $e) {
+        Response::error(
+            $e->getMessage(),
+            $this->statusFromException($e)
+        );
+    }
+}
+
+/**
+ * POST /api/user/rentals/approve
+ *
+ * Approve rental request by system user.
+ */
+public function approve(): void
+{
+    try {
+
+        $authUser = Auth::user();
+
+        // Extra protection: only system users can approve.
+        if (
+            strtolower(
+                trim((string) ($authUser['account_type'] ?? ''))
+            ) !== 'user'
+        ) {
+            throw new RuntimeException(
+                'Only system users can approve rental requests',
+                403
+            );
+        }
+
+        $data = $this->getRequestData();
+
+        $rentalId = $_GET['rental_id']
+            ?? $data['rental_id']
+            ?? null;
+
+        if (
+            $rentalId === null ||
+            filter_var($rentalId, FILTER_VALIDATE_INT) === false ||
+            (int) $rentalId <= 0
+        ) {
+            throw new RuntimeException(
+                'A valid rental_id is required',
+                422
+            );
+        }
+
+        $result = $this->rentalService->approveRental(
+            (int) $rentalId
+        );
+
+        Response::success(
+            $result,
+            'Rental request approved successfully'
+        );
+
+    } catch (Throwable $e) {
+
+        Response::error(
+            $e->getMessage(),
+            $this->statusFromException($e)
+        );
+    }
+}
+/**
+ * POST /api/admin/rentals/expire-overdue
+ *
+ * Manually expire overdue rentals.
+ * Temporary testing endpoint.
+ */
+public function expireOverdue(): void
+{
+    try {
+
+        $authUser = Auth::user();
+
+        // Only system users can run expiry.
+        if (
+            strtolower(
+                trim((string) ($authUser['account_type'] ?? ''))
+            ) !== 'user'
+        ) {
+            throw new RuntimeException(
+                'Only system users can expire overdue rentals',
+                403
+            );
+        }
+
+        $expiredCount =
+            $this->rentalService->expireOverdueRentals();
+
+        Response::success(
+            [
+                'expired_count' => $expiredCount
+            ],
+            'Overdue rentals processed successfully'
+        );
+
+    } catch (Throwable $e) {
+
+        Response::error(
+            $e->getMessage(),
+            $this->statusFromException($e)
+        );
+    }
+}
+
+
+/**
+ * POST /api/vendor/rentals/advertisement/cancel
+ *
+ * Cancel advertisement auto-renewal.
+ */
+public function cancelAdvertisementSubscription(): void
+{
+    try {
+
+        $authUser = Auth::user();
+
+        $data = $this->getRequestData();
+
+        $rentalId = $_GET['rental_id']
+            ?? $data['rental_id']
+            ?? null;
+
+        if (
+            $rentalId === null ||
+            filter_var($rentalId, FILTER_VALIDATE_INT) === false ||
+            (int) $rentalId <= 0
+        ) {
+            throw new RuntimeException(
+                'A valid rental_id is required',
+                422
+            );
+        }
+
+        $result = $this->rentalService
+            ->cancelStoreAdvertisementSubscription(
+                $authUser,
+                (int) $rentalId
+            );
+
+        Response::success(
+            $result,
+            'Advertisement auto-renewal cancelled successfully'
+        );
+
+    } catch (Throwable $e) {
+
+        Response::error(
+            $e->getMessage(),
+            $this->statusFromException($e)
+        );
+    }
+}
+/**
+ * GET /api/vendor/rentals/advertisement/status
+ */
+public function advertisementSubscriptionStatus(): void
+{
+    try {
+        $authUser = Auth::user();
+        $rentalId = $_GET['rental_id'] ?? null;
+
+        if (
+            $rentalId === null ||
+            filter_var($rentalId, FILTER_VALIDATE_INT) === false ||
+            (int) $rentalId <= 0
+        ) {
+            throw new RuntimeException(
+                'A valid rental_id is required',
+                422
+            );
+        }
+
+        $result = $this->rentalService->getAdvertisementSubscriptionStatus(
+            $authUser,
+            (int) $rentalId
+        );
+
+        Response::success(
+            $result,
+            'Advertisement subscription status fetched successfully'
+        );
+
+    } catch (Throwable $e) {
+        Response::error(
+            $e->getMessage(),
+            $this->statusFromException($e)
+        );
+    }
+}
+/**
+ * GET /api/vendor/rentals/advertisement/package
+ *
+ * Get the active advertisement package.
+ */
+public function advertisementPackage(): void
+{
+    try {
+
+        $result = $this->rentalService
+            ->getActiveAdvertisementPackage();
+
+        Response::success(
+            $result,
+            'Advertisement package fetched successfully'
+        );
+
+    } catch (Throwable $e) {
+
+        Response::error(
+            $e->getMessage(),
+            $this->statusFromException($e)
+        );
+    }
+}
+/**
+ * POST /api/vendor/rentals/advertisement/subscribe
+ *
+ * Subscribe store to advertisement package.
+ */
+public function subscribeAdvertisement(): void
+{
+    try {
+
+        $authUser = Auth::user();
+
+        $data = $this->getRequestData();
+
+        $rentalId = $_GET['rental_id']
+            ?? $data['rental_id']
+            ?? null;
+
+        if (
+            $rentalId === null ||
+            filter_var($rentalId, FILTER_VALIDATE_INT) === false ||
+            (int) $rentalId <= 0
+        ) {
+            throw new RuntimeException(
+                'A valid rental_id is required',
+                422
+            );
+        }
+
+        $result = $this->rentalService
+            ->subscribeStoreToAdvertisement(
+                $authUser,
+                (int) $rentalId
+            );
+
+        Response::success(
+            $result,
+            'Advertisement subscription created successfully'
+        );
+
+    } catch (Throwable $e) {
+
+        Response::error(
+            $e->getMessage(),
+            $this->statusFromException($e)
+        );
+    }
+}
+
 }

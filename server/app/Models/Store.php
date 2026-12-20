@@ -9,13 +9,18 @@ class Store extends BaseModel
     protected string $primaryKey = 'store_id';
 
     protected array $fillable = [
-        'Vendors_com_id',
-        'shop_name',
-        'floor_num',
-        'shop_logo',
-        'shop_specializes',
-        'is_active'
-    ];
+    'Vendors_com_id',
+    'shop_name',
+    'default_shop_name',
+    'floor_num',
+    'shop_logo',
+    'default_shop_logo',
+    'shop_specializes',
+    'is_active',
+    'store_status',
+    'monthly_rent',
+    'rent_currency_type_id'
+];
 
     /**
      * جدول shop_vendors_stores فيه created_at بس (DEFAULT CURRENT_TIMESTAMP)

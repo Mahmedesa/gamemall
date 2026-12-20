@@ -34,6 +34,7 @@ class OrderService
 
     private PaymentTransaction $paymentTransaction;
     private GameService $gameService;
+    private NotificationService $notificationService;
 
     /*
     |--------------------------------------------------------------------------
@@ -119,6 +120,7 @@ class OrderService
         $this->paymentStatus = new PaymentStatus();
         $this->paymentTransaction = new PaymentTransaction();
         $this->gameService = new GameService();
+        $this->notificationService = new NotificationService();
     }
 
     /*
@@ -1102,7 +1104,47 @@ if ($attributesStmt->rowCount() !== 1) {
 
             $db->commit();
 
-            return $createdOrders;
+// Send new order notifications to the related vendors.
+foreach ($createdOrders as $createdOrder) {
+    try {
+        $store = $this->store->find(
+            (int) $createdOrder['store_id']
+        );
+
+        if (!$store) {
+            continue;
+        }
+
+        $vendorId = (int) ($store['Vendors_com_id'] ?? 0);
+
+        if ($vendorId <= 0) {
+            continue;
+        }
+
+        $this->notificationService->create([
+            'recipient_type' => 'VENDOR',
+            'recipient_id' => $vendorId,
+            'notification_type' => 'NEW_ORDER',
+            'title' => 'طلب جديد',
+            'message' => 'وصلك طلب جديد رقم ' .
+                $createdOrder['order_code'],
+            'related_type' => 'ORDER',
+            'related_id' => (int) $createdOrder['order_id'],
+            'event_key' => 'NEW_ORDER_VENDOR_' .
+                $vendorId .
+                '_ORDER_' .
+                (int) $createdOrder['order_id'],
+        ]);
+
+    } catch (\Throwable $notificationError) {
+        error_log(
+            'NEW ORDER NOTIFICATION ERROR: ' .
+            $notificationError->getMessage()
+        );
+    }
+}
+
+return $createdOrders;
 
         } catch (\Throwable $e) {
 
@@ -1149,6 +1191,7 @@ if ($attributesStmt->rowCount() !== 1) {
 |--------------------------------------------------------------------------
 */
 
+
 public function cancelCustomerOrder(
     array $authUser,
     int $orderId
@@ -1156,57 +1199,134 @@ public function cancelCustomerOrder(
 
     $customerId = $this->currentCustomerId($authUser);
 
-    $order = $this->order->find($orderId);
-
-    if (!$order) {
-        throw new RuntimeException(
-            'Order not found',
-            404
-        );
-    }
-
-    // التأكد أن الطلب يخص العميل الحالي
-    if ((int) $order['customer_id'] !== $customerId) {
-        throw new RuntimeException(
-            'You are not authorized to cancel this order',
-            403
-        );
-    }
-
-    $currentStatus = strtoupper(trim(
-        $order['order_status'] ?? ''
-    ));
-
-    // الإلغاء مسموح قبل الشحن فقط
-    if (!in_array($currentStatus, [
-        'PENDING',
-        'CONFIRMED',
-        'PROCESSING'
-    ], true)) {
-        throw new RuntimeException(
-            "You cannot cancel an order with status: {$currentStatus}",
-            422
-        );
-    }
-
-    // لا نلغي طلبًا مدفوعًا قبل وجود نظام Refund
-    if (strtoupper(trim($order['payment_status'] ?? '')) === 'PAID') {
-        throw new RuntimeException(
-            'This order is already paid. Please contact support for cancellation and refund.',
-            422
-        );
-    }
-
     $db = Database::connection();
 
     try {
         $db->beginTransaction();
 
+        // Lock order first to prevent concurrent cancellation/payment updates.
+        $stmt = $db->prepare(
+            'SELECT *
+             FROM shop_stores_orders
+             WHERE order_id = ?
+             LIMIT 1
+             FOR UPDATE'
+        );
+
+        $stmt->execute([$orderId]);
+
+        $order = $stmt->fetch(\PDO::FETCH_ASSOC);
+
+        if (!$order) {
+            throw new RuntimeException(
+                'Order not found',
+                404
+            );
+        }
+
+        // Verify customer ownership.
+        if ((int) $order['customer_id'] !== $customerId) {
+            throw new RuntimeException(
+                'You are not authorized to cancel this order',
+                403
+            );
+        }
+
+        $currentStatus = strtoupper(trim(
+            $order['order_status'] ?? ''
+        ));
+
+        // Cancellation is allowed before shipping only.
+        if (!in_array($currentStatus, [
+            'PENDING',
+            'CONFIRMED',
+            'PROCESSING'
+        ], true)) {
+            throw new RuntimeException(
+                "You cannot cancel an order with status: {$currentStatus}",
+                422
+            );
+        }
+
+        $paymentStatus = strtoupper(trim(
+            $order['payment_status'] ?? ''
+        ));
+
+        if ($paymentStatus === 'PAID') {
+            throw new RuntimeException(
+                'This order is already paid. Please contact support for cancellation and refund.',
+                422
+            );
+        }
+
+        // Lock and inspect all payment attempts.
+        $attemptsStmt = $db->prepare(
+            'SELECT
+                pt.payment_transactions_id,
+                pt.gateway_name,
+                pt.gateway_transaction_id,
+                pt.gateway_intention_id,
+                pt.transaction_reference,
+                ps.payment_status_code
+             FROM shop_payment_transactions pt
+             INNER JOIN st_payment_statuses ps
+                ON ps.payment_statuses_id = pt.payment_statuses_id
+             WHERE pt.order_id = ?
+             ORDER BY pt.payment_transactions_id DESC
+             FOR UPDATE'
+        );
+
+        $attemptsStmt->execute([$orderId]);
+
+        $paymentAttempts = $attemptsStmt->fetchAll(
+            \PDO::FETCH_ASSOC
+        );
+
+        foreach ($paymentAttempts as $attempt) {
+
+            $gatewayName = strtolower(trim(
+                (string) ($attempt['gateway_name'] ?? '')
+            ));
+
+            if ($gatewayName !== 'paymob') {
+                continue;
+            }
+
+            $hasPaymobReference =
+                !empty($attempt['transaction_reference']) ||
+                !empty($attempt['gateway_intention_id']) ||
+                !empty($attempt['gateway_transaction_id']);
+
+            if (!$hasPaymobReference) {
+                continue;
+            }
+
+            $attemptStatus = strtoupper(trim(
+                (string) ($attempt['payment_status_code'] ?? '')
+            ));
+
+            // A completed unsuccessful attempt does not block cancellation.
+            if (in_array($attemptStatus, [
+                'FAILED',
+                'CANCELLED',
+                'DECLINED'
+            ], true)) {
+                continue;
+            }
+
+            // PAID or any non-terminal Paymob attempt blocks cancellation.
+            throw new RuntimeException(
+                'This order has a Paymob payment attempt that is not finalized. Please wait for the payment result before cancelling.',
+                409
+            );
+        }
+
+        // Get order items.
         $orderItems = $this->orderItem
             ->where('order_id', '=', $orderId)
             ->get();
 
-        // إعادة الكميات إلى المخزون
+        // Restore stock.
         foreach ($orderItems as $item) {
 
             $productId = (int) $item['product_id'];
@@ -1260,7 +1380,7 @@ public function cancelCustomerOrder(
             }
         }
 
-        // تحديث حالة الطلب
+        // Cancel order.
         $this->order->update(
             $orderId,
             [
@@ -1281,6 +1401,7 @@ public function cancelCustomerOrder(
         throw $e;
     }
 }
+
 
 
     /*
@@ -1584,9 +1705,13 @@ public function updateOrderShipping(
              FOR UPDATE'
         );
 
+        
+
         $stmt->execute([$orderId]);
 
         $order = $stmt->fetch(\PDO::FETCH_ASSOC);
+
+        
 
         if (!$order) {
             throw new RuntimeException(
@@ -1595,6 +1720,7 @@ public function updateOrderShipping(
             );
         }
 
+        
         // Verify that this order belongs to the vendor
         $store = $this->store->find(
             (int) $order['store_id']
@@ -1609,6 +1735,52 @@ public function updateOrderShipping(
                 403
             );
         }
+        // Lock all payment attempts for this order.
+$attemptsStmt = $db->prepare(
+    'SELECT
+        payment_transactions_id,
+        gateway_name,
+        gateway_transaction_id,
+        gateway_intention_id,
+        transaction_reference
+     FROM shop_payment_transactions
+     WHERE order_id = ?
+     ORDER BY payment_transactions_id DESC
+     FOR UPDATE'
+);
+
+$attemptsStmt->execute([$orderId]);
+$paymentAttempts = $attemptsStmt->fetchAll(\PDO::FETCH_ASSOC);
+
+// Prevent shipping changes after any Paymob attempt has started.
+foreach ($paymentAttempts as $attempt) {
+    $gatewayName = strtolower(
+        trim((string) ($attempt['gateway_name'] ?? ''))
+    );
+
+    $hasPaymobReference =
+        !empty($attempt['transaction_reference']) ||
+        !empty($attempt['gateway_intention_id']) ||
+        !empty($attempt['gateway_transaction_id']);
+
+    if ($gatewayName === 'paymob' && $hasPaymobReference) {
+        throw new RuntimeException(
+            'Shipping cannot be changed after a Paymob payment attempt has started.',
+            409
+        );
+    }
+}
+
+if (empty($paymentAttempts)) {
+    throw new RuntimeException(
+        'No payment attempt found for this order.',
+        500
+    );
+}
+
+ $currentPaymentAttemptId =
+    (int) $paymentAttempts[0]['payment_transactions_id'];
+
 
         // Shipping can only be changed before processing
         $currentStatus = strtoupper(
@@ -1684,16 +1856,19 @@ public function updateOrderShipping(
         ]);
 
         // Keep payment transaction amount synchronized
-        $updatePayment = $db->prepare(
-            'UPDATE shop_payment_transactions
-             SET total = ?
-             WHERE order_id = ?'
-        );
+        // Update only the latest payment attempt.
+$updatePayment = $db->prepare(
+    'UPDATE shop_payment_transactions
+     SET total = ?
+     WHERE payment_transactions_id = ?
+       AND order_id = ?'
+);
 
-        $updatePayment->execute([
-            $totalAmount,
-            $orderId
-        ]);
+$updatePayment->execute([
+    $totalAmount,
+    $currentPaymentAttemptId,
+    $orderId
+]);
 
         $db->commit();
 
@@ -1941,6 +2116,39 @@ if (
                     $status
             ]
         );
+
+        // Send order status notification to customer.
+try {
+    $statusMessages = [
+        'CONFIRMED' => 'تم تأكيد طلبك',
+        'PROCESSING' => 'جاري تجهيز طلبك',
+        'SHIPPED' => 'تم شحن طلبك',
+        'DELIVERED' => 'تم تسليم طلبك',
+        'CANCELLED' => 'تم إلغاء طلبك',
+    ];
+
+    $statusMessage = $statusMessages[$status] ?? null;
+
+    if ($statusMessage && !empty($order['customer_id'])) {
+        $this->notificationService->create([
+            'recipient_type' => 'CUSTOMER',
+            'recipient_id' => (int) $order['customer_id'],
+            'notification_type' => 'ORDER_STATUS_UPDATED',
+            'title' => 'تحديث حالة الطلب',
+            'message' => $statusMessage . ' رقم ' . $order['order_code'],
+            'related_type' => 'ORDER',
+            'related_id' => $orderId,
+            'event_key' => 'ORDER_STATUS_CUSTOMER_' .
+                $orderId . '_' . $status,
+        ]);
+    }
+
+} catch (\Throwable $notificationError) {
+    error_log(
+        'CUSTOMER ORDER NOTIFICATION ERROR: ' .
+        $notificationError->getMessage()
+    );
+}
 
         /*
         |--------------------------------------------------------------------------

@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Instances, Instance } from "@react-three/drei";
+import * as THREE from "three";
 
 /*
 |--------------------------------------------------------------------------
@@ -345,14 +346,50 @@ export default function Atrium() {
             <PlazaLightRing radius={5.25} tube={0.12} y={0.57} color="#38bdf8" />
             <PlazaLightRing radius={6.3} tube={0.07} y={0.1} color="#a855f7" />
 
-            <mesh position={[0, 0.35, 0]}>
-                <cylinderGeometry args={[5, 5, 0.35, 48]} />
-                <meshStandardMaterial
-                    color="#bfc7d1"
-                    metalness={0.35}
-                    roughness={0.3}
-                />
-            </mesh>
+            
+{/* قاعدة النافورة الرخامية */}
+<mesh position={[0, 0.28, 0]}>
+    <cylinderGeometry args={[5.35, 5.5, 0.35, 96]} />
+    <meshStandardMaterial
+        color="#d9dce2"
+        metalness={0.25}
+        roughness={0.24}
+    />
+</mesh>
+
+{/* الحافة الخارجية السفلية */}
+<mesh position={[0, 0.47, 0]}>
+    <cylinderGeometry args={[5.35, 5.35, 0.08, 96]} />
+    <meshStandardMaterial
+        color="#aeb6c2"
+        metalness={0.65}
+        roughness={0.25}
+    />
+</mesh>
+
+{/* الحافة العلوية */}
+<mesh position={[0, 0.65, 0]}>
+    <cylinderGeometry args={[5.05, 5.35, 0.22, 96, 1, true]} />
+    <meshStandardMaterial
+        color="#e8edf3"
+        metalness={0.45}
+        roughness={0.2}
+        side={THREE.DoubleSide}
+    />
+</mesh>
+
+{/* إطار رخامي علوي */}
+<mesh
+    position={[0, 0.77, 0]}
+    rotation={[-Math.PI / 2, 0, 0]}
+>
+    <ringGeometry args={[4.75, 5.35, 96]} />
+    <meshStandardMaterial
+        color="#f4f5f7"
+        metalness={0.3}
+        roughness={0.2}
+    />
+</mesh>
 
             <FountainWater />
 

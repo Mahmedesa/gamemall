@@ -12,6 +12,7 @@ class PaymobService
     private string $publicKey;
     private int $integrationId;
     private string $hmacSecret;
+    private string $apiKey;
 
     public function __construct()
     {
@@ -21,6 +22,7 @@ class PaymobService
         $this->publicKey = $config['public_key'] ?? '';
         $this->integrationId = (int) ($config['integration_id'] ?? 0);
         $this->hmacSecret = $config['hmac_secret'] ?? '';
+        $this->apiKey = $config['api_key'] ?? '';
 
         if ($this->secretKey === '') {
             throw new RuntimeException(
@@ -46,6 +48,11 @@ class PaymobService
             );
         }
     }
+
+    public function getIntegrationId(): int
+{
+    return $this->integrationId;
+}
 
     /**
      * إنشاء Payment Intention في Paymob
@@ -101,8 +108,16 @@ class PaymobService
                 'Paymob redirection URL is not configured'
             );
         }
+        if (trim($customerPhone) === '') {
+    throw new RuntimeException(
+        'Customer phone number is required by Paymob',
+        422
+    );
+}
 
         $payload = [
+            // Checkout intention expires after 30 minutes.
+    'expiration' => 1800,
             'amount' => $amountCents,
 
             'currency' => $currency,
@@ -117,13 +132,20 @@ class PaymobService
 
             'redirection_url' => $config['redirection_url'],
 
-            'items' => [],
+            'items' => [
+    [
+        'name' => 'GameMall Payment',
+        'amount' => $amountCents,
+        'description' => 'Payment reference: ' . $merchantOrderId,
+        'quantity' => 1
+    ]
+],
 
             'billing_data' => [
                 'first_name' => $customerFirstName ?: 'Customer',
                 'last_name' => $customerLastName ?: 'Customer',
                 'email' => $customerEmail,
-                'phone_number' => $customerPhone ?: 'NA',
+                'phone_number' => $customerPhone,
 
                 'apartment' => 'NA',
                 'floor' => 'NA',
@@ -151,13 +173,20 @@ class PaymobService
             $this->baseUrl . '/v1/intention/'
         );
 
+        if ($ch === false) {
+    throw new RuntimeException(
+        'Failed to initialize Paymob intention request',
+        500
+    );
+}
+
         curl_setopt_array($ch, [
             CURLOPT_POST => true,
 
             CURLOPT_RETURNTRANSFER => true,
 
             CURLOPT_HTTPHEADER => [
-                'Authorization: Key ' . $this->secretKey,
+                'Authorization: Token ' . $this->secretKey,
                 'Content-Type: application/json',
                 'Accept: application/json'
             ],
@@ -207,6 +236,38 @@ class PaymobService
     throw new RuntimeException(
         'Paymob API Error | HTTP ' . $httpCode .
         ' | Response: ' . $response,
+        502
+    );
+}
+$intentionId = trim(
+    (string) ($result['id'] ?? '')
+);
+
+$clientSecret = trim(
+    (string) ($result['client_secret'] ?? '')
+);
+
+$intentionOrderId = trim(
+    (string) ($result['intention_order_id'] ?? '')
+);
+
+file_put_contents(
+    dirname(__DIR__, 2) . '/paymob_intention_debug.txt',
+    print_r([
+        'id' => $result['id'] ?? null,
+        'intention_order_id' => $result['intention_order_id'] ?? null,
+        'special_reference' => $result['special_reference'] ?? null,
+        'status' => $result['status'] ?? null,
+    ], true)
+);
+
+if (
+    $intentionId === '' ||
+    $clientSecret === '' ||
+    $intentionOrderId === ''
+) {
+    throw new RuntimeException(
+        'Paymob returned an incomplete intention response',
         502
     );
 }
@@ -356,4 +417,384 @@ class PaymobService
 
         return (string) $value;
     }
+
+/**
+ * Generate Paymob Auth Token for Transaction Inquiry.
+ */
+private function generateAuthToken(): string
+{
+    if ($this->apiKey === '') {
+        throw new RuntimeException(
+            'Paymob API key is not configured'
+        );
+    }
+
+    $payload = json_encode([
+        'api_key' => $this->apiKey
+    ]);
+
+    if ($payload === false) {
+        throw new RuntimeException(
+            'Failed to encode Paymob authentication request'
+        );
+    }
+
+    $ch = curl_init(
+        $this->baseUrl . '/api/auth/tokens'
+    );
+
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HTTPHEADER => [
+            'Content-Type: application/json',
+            'Accept: application/json'
+        ],
+        CURLOPT_POSTFIELDS => $payload,
+        CURLOPT_TIMEOUT => 30,
+        CURLOPT_CONNECTTIMEOUT => 10
+    ]);
+
+    $response = curl_exec($ch);
+
+    if ($response === false) {
+        $error = curl_error($ch);
+        curl_close($ch);
+
+        throw new RuntimeException(
+            'Paymob authentication failed: ' . $error
+        );
+    }
+
+    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    $result = json_decode($response, true);
+
+    if (
+        $httpCode < 200 ||
+        $httpCode >= 300 ||
+        !is_array($result) ||
+        empty($result['token'])
+    ) {
+        throw new RuntimeException(
+            'Unable to generate Paymob Auth Token. HTTP ' . $httpCode
+        );
+    }
+
+    return $result['token'];
+}
+
+
+/**
+ * Retrieve Paymob order details by Order ID.
+ */
+public function getOrderById(string $orderId): array
+{
+    $orderId = trim($orderId);
+
+    if ($orderId === '' || !ctype_digit($orderId)) {
+        throw new RuntimeException(
+            'Invalid Paymob order ID',
+            422
+        );
+    }
+
+    $token = $this->generateAuthToken();
+
+    $url = $this->baseUrl
+        . '/api/ecommerce/orders/'
+        . urlencode($orderId)
+        . '?token='
+        . urlencode($token);
+
+    $ch = curl_init($url);
+
+    if ($ch === false) {
+        throw new RuntimeException(
+            'Failed to initialize Paymob order retrieval'
+        );
+    }
+
+    curl_setopt_array($ch, [
+        CURLOPT_HTTPGET => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HTTPHEADER => [
+            'Accept: application/json'
+        ],
+        CURLOPT_TIMEOUT => 30,
+        CURLOPT_CONNECTTIMEOUT => 10
+    ]);
+
+    $response = curl_exec($ch);
+
+    if ($response === false) {
+        $error = curl_error($ch);
+        curl_close($ch);
+
+        throw new RuntimeException(
+            'Paymob order retrieval failed: ' . $error
+        );
+    }
+
+    $httpCode = curl_getinfo(
+        $ch,
+        CURLINFO_HTTP_CODE
+    );
+
+    curl_close($ch);
+
+    $result = json_decode($response, true);
+
+    if ($httpCode < 200 || $httpCode >= 300) {
+        throw new RuntimeException(
+            'Paymob order retrieval returned HTTP '
+            . $httpCode
+            . ' | Response: '
+            . $response
+        );
+    }
+
+    if (!is_array($result)) {
+        throw new RuntimeException(
+            'Invalid JSON response from Paymob order retrieval'
+        );
+    }
+
+    return $result;
+}
+
+
+/**
+ * Retrieve an existing Paymob transaction.
+ */
+public function getTransaction(int $transactionId): array
+{
+    if ($transactionId <= 0) {
+        throw new RuntimeException(
+            'Invalid Paymob transaction ID',
+            422
+        );
+    }
+
+    $token = $this->generateAuthToken();
+
+    $ch = curl_init(
+    $this->baseUrl .
+    '/api/acceptance/transactions/' .
+    $transactionId
+);
+
+if ($ch === false) {
+    throw new RuntimeException(
+        'Failed to initialize Paymob transaction inquiry'
+    );
+}
+    curl_setopt_array($ch, [
+        CURLOPT_HTTPGET => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HTTPHEADER => [
+            'Authorization: Bearer ' . $token,
+            'Accept: application/json'
+        ],
+        CURLOPT_TIMEOUT => 30,
+        CURLOPT_CONNECTTIMEOUT => 10
+    ]);
+
+    $response = curl_exec($ch);
+
+    if ($response === false) {
+        $error = curl_error($ch);
+        curl_close($ch);
+
+        throw new RuntimeException(
+            'Paymob transaction inquiry failed: ' . $error
+        );
+    }
+
+    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+   $result = json_decode($response, true);
+
+if ($httpCode < 200 || $httpCode >= 300) {
+    throw new RuntimeException(
+        'Paymob transaction inquiry returned HTTP ' . $httpCode
+    );
+}
+
+if (!is_array($result)) {
+    throw new RuntimeException(
+        'Invalid JSON response from Paymob transaction inquiry'
+    );
+}
+
+return $result;
+}
+
+/**
+ * Retrieve the latest Paymob transaction by Order ID.
+ */
+public function getTransactionByOrderId(string $orderId): array
+{
+    $orderId = trim($orderId);
+
+    if ($orderId === '' || !ctype_digit($orderId)) {
+        throw new RuntimeException(
+            'Invalid Paymob order ID',
+            422
+        );
+    }
+
+    $token = $this->generateAuthToken();
+
+    $payload = json_encode([
+    'auth_token' => $token,
+    'order_id' => (int) $orderId,
+]);
+
+    if ($payload === false) {
+        throw new RuntimeException(
+            'Failed to encode Paymob inquiry request'
+        );
+    }
+
+    $ch = curl_init(
+        $this->baseUrl . '/api/ecommerce/orders/transaction_inquiry'
+    );
+
+    if ($ch === false) {
+        throw new RuntimeException(
+            'Failed to initialize Paymob order inquiry'
+        );
+    }
+
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HTTPHEADER => [
+            'Content-Type: application/json',
+            'Accept: application/json'
+        ],
+        CURLOPT_POSTFIELDS => $payload,
+        CURLOPT_TIMEOUT => 30,
+        CURLOPT_CONNECTTIMEOUT => 10
+    ]);
+
+    $response = curl_exec($ch);
+
+    if ($response === false) {
+        $error = curl_error($ch);
+        curl_close($ch);
+
+        throw new RuntimeException(
+            'Paymob order inquiry failed: ' . $error
+        );
+    }
+
+    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    $result = json_decode($response, true);
+
+    if ($httpCode < 200 || $httpCode >= 300) {
+        throw new RuntimeException(
+            'Paymob order inquiry returned HTTP ' . $httpCode .
+            ' | Response: ' . $response
+        );
+    }
+
+    if (!is_array($result)) {
+        throw new RuntimeException(
+            'Invalid JSON response from Paymob order inquiry'
+        );
+    }
+
+    return $result;
+}
+
+/**
+ * Retrieve Paymob transaction by merchant order reference.
+ */
+public function getTransactionByMerchantOrderId(
+    string $merchantOrderId
+): array {
+
+    $merchantOrderId = trim($merchantOrderId);
+
+    if ($merchantOrderId === '') {
+        throw new RuntimeException(
+            'Merchant order ID is required',
+            422
+        );
+    }
+
+    $token = $this->generateAuthToken();
+
+    $payload = json_encode([
+        'auth_token' => $token,
+        'merchant_order_id' => $merchantOrderId,
+    ]);
+
+    if ($payload === false) {
+        throw new RuntimeException(
+            'Failed to encode Paymob inquiry request'
+        );
+    }
+
+    $ch = curl_init(
+        $this->baseUrl .
+        '/api/ecommerce/orders/transaction_inquiry'
+    );
+
+    if ($ch === false) {
+        throw new RuntimeException(
+            'Failed to initialize Paymob inquiry'
+        );
+    }
+
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HTTPHEADER => [
+            'Content-Type: application/json',
+            'Accept: application/json'
+        ],
+        CURLOPT_POSTFIELDS => $payload,
+        CURLOPT_TIMEOUT => 30,
+        CURLOPT_CONNECTTIMEOUT => 10
+    ]);
+
+    $response = curl_exec($ch);
+
+    if ($response === false) {
+        $error = curl_error($ch);
+        curl_close($ch);
+
+        throw new RuntimeException(
+            'Paymob inquiry failed: ' . $error
+        );
+    }
+
+    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    $result = json_decode($response, true);
+
+    if ($httpCode < 200 || $httpCode >= 300) {
+        throw new RuntimeException(
+            'Paymob inquiry returned HTTP ' . $httpCode .
+            ' | Response: ' . $response
+        );
+    }
+
+    if (!is_array($result)) {
+        throw new RuntimeException(
+            'Invalid Paymob inquiry response'
+        );
+    }
+
+    return $result;
+}
+
 }

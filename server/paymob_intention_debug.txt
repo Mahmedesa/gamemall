@@ -1,0 +1,7 @@
+Array
+(
+    [id] => pi_test_88d0078edf66409f80d6427c80085ed9
+    [intention_order_id] => 679192576
+    [special_reference] => AD-000004-000001-534D81EB
+    [status] => intended
+)

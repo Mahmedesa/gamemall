@@ -12,7 +12,12 @@ class VendorStoreRentPayment extends BaseModel
         'rental_id',
         'billing_period',
         'due_date',
+
+        // Payment breakdown
+        'rent_amount',
+        'advertisement_amount',
         'amount',
+
         'currency_type_id',
         'payment_status',
         'payment_method_id',
