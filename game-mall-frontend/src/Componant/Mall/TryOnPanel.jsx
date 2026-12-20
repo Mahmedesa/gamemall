@@ -4,7 +4,7 @@ import { ContactShadows, OrbitControls } from "@react-three/drei";
 
 import XCityAvatarModel, { AvatarPartBoundary } from "../../avatar/XCityAvatarModel";
 import useAvatarAssets from "../../avatar/useAvatarAssets";
-import { getSizeChart, saveProfile } from "../../avatar/avatarApi";
+import { getSizeChart } from "../../avatar/avatarApi";
 import { measureBody } from "../../avatar/bodyShape";
 import { assetUrl } from "../../avatar/config";
 import {
@@ -63,7 +63,7 @@ export default function TryOnPanel({ product, profile, user, onClose, onSaved })
     const { status, assets, measure } = useAvatarAssets(profile.bodyType);
     const [chart, setChart] = useState([]);
     const [chosen, setChosen] = useState(null);
-    const [saving, setSaving] = useState(false);
+    const saving = false;
     const idle = useIdleSpin();
 
     const garmentId = productGarmentId(product.tryon_type, male, product.product_id);
@@ -96,15 +96,11 @@ export default function TryOnPanel({ product, profile, user, onClose, onSaved })
         return next;
     }, [profile, garmentId, male, size, picked]);
 
-    const keepWearing = async () => {
-        setSaving(true);
-        try {
-            const saved = await saveProfile(trial, user);
-            onSaved?.(saved);
-            onClose();
-        } finally {
-            setSaving(false);
-        }
+    // Worn in the mall for this store visit only: never saved to the avatar
+    // profile, so leaving the store or reloading brings the player's own look back.
+    const keepWearing = () => {
+        onSaved?.(trial);
+        onClose();
     };
 
     const name = product.product_name_ar || product.product_name_en || "";

@@ -19,7 +19,7 @@ import Avatar from "../Componant/Mall/Avatar";
 import StoreInterior from "../Componant/Mall/StoreInterior";
 import AvatarCustomizer from "../Componant/Mall/AvatarCustomizer";
 import TryOnPanel from "../Componant/Mall/TryOnPanel";
-import { canTryOn } from "../avatar/wardrobe";
+import { canTryOn, withoutTryOn } from "../avatar/wardrobe";
 import { loadProfile, saveProfile } from "../avatar/avatarApi";
 import { useAuth } from "../context/AuthContext";
 import { createStoreLayout } from "../Componant/Mall/StoreLayout";
@@ -1489,7 +1489,7 @@ const canMove = useMemo(() => {
 
         loadProfile(user).then(({ profile, isNew }) => {
             if (!alive) return;
-            setAvatarCustomization(profile);
+            setAvatarCustomization(withoutTryOn(profile));
             if (isNew) setShowCustomizer(true);
         });
 
@@ -1501,7 +1501,7 @@ const canMove = useMemo(() => {
     const handleCustomizationConfirm = async (profile) => {
         setAvatarSaving(true);
         try {
-            const saved = await saveProfile(profile, user);
+            const saved = await saveProfile(withoutTryOn(profile), user);
             setAvatarCustomization(saved);
             setShowCustomizer(false);
         } finally {
@@ -2132,6 +2132,9 @@ const loadStoreReviews = async (storeId) => {
 const exitStore = () => {
     if (!activeStore) return;
 
+    // a tried-on product is worn for this store visit only
+    setAvatarCustomization((p) => withoutTryOn(p));
+
     const exitPosition = getStoreEntrancePosition(
         activeStore,
         false
@@ -2473,6 +2476,14 @@ const exitStore = () => {
                     >
                         🧑 تخصيص شكل الأفاتار
                     </button>
+
+                    <button
+                        onClick={() => { window.location.href = "/avatar"; }}
+                        style={playerButtonStyle}
+                    >
+                        🪞 شاشة الأفاتار
+                    </button>
+
 
                     <button
     type="button"

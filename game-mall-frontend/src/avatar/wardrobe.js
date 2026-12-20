@@ -131,6 +131,22 @@ export function productIdOf(id) {
     return m ? Number(m[1]) : null;
 }
 
+/**
+ * The player's own look without tried-on store products. A try-on is worn for
+ * one store visit only; older builds saved it, so it is also removed on load.
+ */
+export function withoutTryOn(profile) {
+    if (!profile?.outfit) return profile;
+    const worn = parseWorn(profile.outfit);
+    const own = worn.filter((w) => productIdOf(w.id) === null);
+    if (own.length === worn.length) return profile;
+    const male = String(profile.bodyType || "").toLowerCase() === "male";
+    const kinds = new Set(own.map((w) => kindOf(w.id)));
+    const dressed = kinds.has("full") || (kinds.has("top") && kinds.has("bottom"));
+    const items = dressed ? own : [...own.filter((w) => kindOf(w.id) === "acc"), { id: defaultOutfit(male), hex: "", url: "" }];
+    return { ...profile, outfit: joinWorn(items) };
+}
+
 /** True when the backend has an approved 3D file of this product for the avatar's body. */
 export function canTryOn(product, profile) {
     if (!product || !profile || product.tryon_status !== "ready" || !product.tryon_type) return false;
