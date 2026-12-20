@@ -5,8 +5,9 @@ import { Canvas } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import { Suspense } from "react";
 import ProductDisplay from "../ProductDisplay";
+import { API_ROOT } from "../../../Api/serverBase";
 
-const API_BASE_URL = "http://localhost/gmaemalling/server/public";
+const API_BASE_URL = API_ROOT;
 
 const SERVER_BASE_URL = API_BASE_URL.replace(/\/public\/?$/, "");
 

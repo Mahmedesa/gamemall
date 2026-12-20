@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
+import { API_ROOT } from "../../Api/serverBase";
 
-const API_BASE_URL = "http://localhost/gmaemalling/server/public";
+const API_BASE_URL = API_ROOT;
 
 async function apiRequest(url, token, options = {}) {
     const response = await fetch(`${API_BASE_URL}${url}`, {
@@ -685,7 +686,7 @@ async function handleToggleVariant(variant) {
 <div
     style={{
         display: "grid",
-        gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+        gridTemplateColumns: "repeat(auto-fit, minmax(min(260px, 100%), 1fr))",
         gap: 16,
         marginBottom: 24,
     }}

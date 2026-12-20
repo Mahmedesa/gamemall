@@ -4,10 +4,11 @@ import ProductVariantsManager from "./ProductVariantsManager";
 import ProductTryOnManager from "./ProductTryOnManager";
 import { classifyTryOn, TRYON_STATUS, TRYON_TYPES, TRYON_TYPE_LABEL } from "../../avatar/tryonTypes";
 import { useAuth } from "../../context/AuthContext";
+import { API_ROOT, SERVER_ROOT } from "../../Api/serverBase";
 
 
-const API_BASE_URL = "http://localhost/gmaemalling/server/public";
-const SERVER_BASE_URL = "http://localhost/gmaemalling/server";
+const API_BASE_URL = API_ROOT;
+const SERVER_BASE_URL = SERVER_ROOT;
 
 const EMPTY_FORM = {
     product_name_ar: "",

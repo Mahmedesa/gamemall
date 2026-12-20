@@ -1,7 +1,8 @@
 import axios from "axios";
+import { API_ROOT } from "./serverBase";
 
 const api = axios.create({
-    baseURL: "http://localhost/gmaemalling/server/public",
+    baseURL: API_ROOT,
 
     headers: {
         "Content-Type": "application/json",
