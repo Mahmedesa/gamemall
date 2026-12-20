@@ -19,6 +19,7 @@ import {
     getStoreReviews,
 } from "../../Api/storeLayoutApi";
 import ProductDisplay from "../../Componant/Mall/ProductDisplay";
+import { SERVER_ROOT } from "../../Api/serverBase";
 
 
 
@@ -106,7 +107,7 @@ function clampItemPosition({
     };
 }
 
-const SERVER_BASE_URL = "http://localhost/gmaemalling/server";
+const SERVER_BASE_URL = SERVER_ROOT;
 
 const getProductImageUrl = (product) => {
     const image =
@@ -1714,6 +1715,7 @@ const handleDeleteMusic = async (trackId) => {
         <>
             {/* Rating Summary */}
             <div
+                className="xcity-reviews-grid"
                 style={{
                     display: "grid",
                     gridTemplateColumns: "220px 1fr",
@@ -1859,7 +1861,7 @@ const handleDeleteMusic = async (trackId) => {
                         style={{
                             display: "grid",
                             gridTemplateColumns:
-                                "repeat(auto-fill, minmax(260px, 1fr))",
+                                "repeat(auto-fill, minmax(min(260px, 100%), 1fr))",
                             gap: "12px",
                         }}
                     >
@@ -2350,6 +2352,7 @@ const handleDeleteMusic = async (trackId) => {
             {/* Editor */}
 
             <div
+                className="xcity-editor-grid"
                 style={{
                     display: "grid",
                     gridTemplateColumns:
@@ -2360,6 +2363,7 @@ const handleDeleteMusic = async (trackId) => {
                 {/* Tools */}
 
                 <div
+                    className="xcity-editor-tools"
                     style={{
                         background:
                             "#11111d",
@@ -2543,6 +2547,7 @@ const handleDeleteMusic = async (trackId) => {
                 {/* 3D Editor */}
 
                 <div
+                    className="xcity-editor-canvas"
                     style={{
                         height:
                             "650px",
@@ -2599,6 +2604,7 @@ handleProductTransformEnd={handleProductTransformEnd}
                 {/* Properties */}
 
                 <div
+                    className="xcity-editor-props"
                     style={{
                         background:
                             "#11111d",

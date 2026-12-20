@@ -1,17 +1,27 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 
 import Home from "./Pages/home/Home";
 import Login from "./Pages/auth/Login";
-import Mall from "./Pages/Mall";
 
-import VendorDashboard from "./Pages/vendor/VendorDashboard";
-import VendorStoreEditor from "./Componant/Mall/VendorStoreEditor";
-import VendorProductsPage from "./Pages/vendor/VendorProductsPage";
-import VendorOrdersPage from "./Pages/vendor/VendorOrdersPage";
+// The mall and vendor pages (and the 3D code they use) load only when opened,
+// so the login page stays small and opens fast.
+const Mall = lazy(() => import("./Pages/Mall"));
+const VendorDashboard = lazy(() => import("./Pages/vendor/VendorDashboard"));
+const VendorStoreEditor = lazy(() => import("./Componant/Mall/VendorStoreEditor"));
+const VendorProductsPage = lazy(() => import("./Pages/vendor/VendorProductsPage"));
+const VendorOrdersPage = lazy(() => import("./Pages/vendor/VendorOrdersPage"));
+
+const pageLoading = (
+    <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#0b0f1a", color: "#9ca3af", fontFamily: "sans-serif" }}>
+        Loading...
+    </div>
+);
 
 function App() {
     return (
         <BrowserRouter>
+            <Suspense fallback={pageLoading}>
             <Routes>
 
                 {/* Public */}
@@ -52,6 +62,7 @@ function App() {
 />
 
             </Routes>
+            </Suspense>
         </BrowserRouter>
     );
 }

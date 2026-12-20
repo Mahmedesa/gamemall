@@ -1,0 +1,40 @@
+/* Responsive fixes for small screens (phones / narrow windows) */
+
+html, body, #root { max-width: 100%; }
+body { overflow-x: hidden; }
+
+/* ---- Mall HUD on phones ---- */
+.mall-root { height: 100dvh !important; }
+
+@media (max-width: 960px) {
+  /* Vendor store editor: stack 3D view / Tools / Properties vertically (the
+     desktop 260px + 1fr + 280px grid overflows a phone and pushes the canvas
+     + properties panel off-screen). The 3D store view comes first on phones. */
+  .xcity-editor-grid {
+    grid-template-columns: 1fr !important;
+    gap: 14px !important;
+  }
+  .xcity-editor-grid > * { min-width: 0; }
+  .xcity-editor-canvas {
+    order: 1;
+    height: 320px !important;
+    width: 100%;
+  }
+  .xcity-editor-tools { order: 2; }
+  .xcity-editor-props { order: 3; }
+  /* Store reviews: average card above the rating breakdown. */
+  .xcity-reviews-grid {
+    grid-template-columns: 1fr !important;
+    gap: 14px !important;
+  }
+}
+
+@media (max-width: 600px) {
+  .xcity-vendor-grid { grid-template-columns: 1fr !important; }
+}
+
+@media (max-width: 480px) {
+  .xcity-editor-canvas {
+    height: 260px !important;
+  }
+}

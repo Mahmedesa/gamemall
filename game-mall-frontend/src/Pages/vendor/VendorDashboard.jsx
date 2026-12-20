@@ -71,7 +71,7 @@ function VendorDashboard() {
           </div>
         )}{" "}
         {stores.length > 0 && (
-          <div style={styles.grid}>
+          <div style={styles.grid} className="xcity-vendor-grid">
             {" "}
             {stores.map((store) => (
               <div key={store.store_id} style={styles.card}>

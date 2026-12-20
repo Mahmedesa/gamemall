@@ -212,7 +212,7 @@ export default function ProductTryOnManager({ product, token, onClose, onChanged
                     <div style={{ display: "flex", gap: 10, alignItems: "end", flexWrap: "wrap", marginTop: 16 }}>
                         <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
                             نوع القطعة
-                            <select value={type} onChange={(e) => setType(e.target.value)} style={{ ...cell, width: 220 }}>
+                            <select value={type} onChange={(e) => setType(e.target.value)} style={{ ...cell, width: 220, maxWidth: "100%" }}>
                                 <option value="auto">
                                     تلقائي من الاسم{status?.detected_type ? ` (${TRYON_TYPE_LABEL[status.detected_type] || status.detected_type})` : ""}
                                 </option>
@@ -237,19 +237,21 @@ export default function ProductTryOnManager({ product, token, onClose, onChanged
                     <p style={{ margin: "6px 0 12px", fontSize: 12, color: "#a1a1aa" }}>
                         مقاس جسم العميل اللي كل مقاس بيناسبه. لو سبته فاضي بنستخدم الجدول القياسي.
                     </p>
-                    <div style={{ display: "grid", gridTemplateColumns: "90px repeat(4, 1fr) 36px", gap: 6, alignItems: "center", fontSize: 12 }}>
-                        <span>المقاس</span>
-                        {CM_FIELDS.map(([, label]) => <span key={label}>{label}</span>)}
-                        <span />
-                        {rows.map((row, i) => (
-                            <div key={row.id || `new-${i}`} style={{ display: "contents" }}>
-                                <input aria-label="size" value={row.size_label} maxLength={16} onChange={(e) => setCell(i, "size_label", e.target.value)} style={cell} />
-                                {CM_FIELDS.map(([key]) => (
-                                    <input key={key} aria-label={key} type="number" min={10} max={300} step="0.5" value={row[key] ?? ""} onChange={(e) => setCell(i, key, e.target.value)} style={cell} />
-                                ))}
-                                <button type="button" aria-label="remove size" onClick={() => setRows((old) => old.filter((_, j) => j !== i))} style={btn("transparent", "#34344a")}>✕</button>
-                            </div>
-                        ))}
+                    <div style={{ overflowX: "auto" }}>
+                        <div style={{ display: "grid", gridTemplateColumns: "90px repeat(4, 1fr) 36px", minWidth: 460, gap: 6, alignItems: "center", fontSize: 12 }}>
+                            <span>المقاس</span>
+                            {CM_FIELDS.map(([, label]) => <span key={label}>{label}</span>)}
+                            <span />
+                            {rows.map((row, i) => (
+                                <div key={row.id || `new-${i}`} style={{ display: "contents" }}>
+                                    <input aria-label="size" value={row.size_label} maxLength={16} onChange={(e) => setCell(i, "size_label", e.target.value)} style={cell} />
+                                    {CM_FIELDS.map(([key]) => (
+                                        <input key={key} aria-label={key} type="number" min={10} max={300} step="0.5" value={row[key] ?? ""} onChange={(e) => setCell(i, key, e.target.value)} style={cell} />
+                                    ))}
+                                    <button type="button" aria-label="remove size" onClick={() => setRows((old) => old.filter((_, j) => j !== i))} style={btn("transparent", "#34344a")}>✕</button>
+                                </div>
+                            ))}
+                        </div>
                     </div>
                     <div style={{ display: "flex", gap: 10, marginTop: 12 }}>
                         <button type="button" onClick={() => setRows((old) => [...old, { ...EMPTY_ROW }])} style={btn("transparent", "#7c3aed")}>+ مقاس</button>
