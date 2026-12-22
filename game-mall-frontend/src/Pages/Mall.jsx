@@ -22,6 +22,9 @@ import TryOnPanel from "../Componant/Mall/TryOnPanel";
 import { canTryOn, withoutTryOn } from "../avatar/wardrobe";
 import { loadProfile, saveProfile } from "../avatar/avatarApi";
 import { useAuth } from "../context/AuthContext";
+import { requestRental } from "../Api/rentalApi";
+import { readApiError } from "../Api/apiError";
+import { vendorStatus } from "../Componant/Vendor/vendorStatus";
 import { createStoreLayout } from "../Componant/Mall/StoreLayout";
 import CartPanel from "../Componant/Mall/Cart/CartPanel";
 import MyOrders from "../Componant/Mall/Order/MyOrders";
@@ -1260,7 +1263,13 @@ const playerButtonStyle = {
 
 export default function Mall() {
     
-    const { token, user } = useAuth();
+    const { token, user, refreshUser } = useAuth();
+    const vendorBlocked = vendorStatus(user) !== "active";
+
+    // an admin may have decided since this vendor signed in
+    useEffect(() => {
+        if (vendorBlocked) refreshUser().catch(() => {});
+    }, [vendorBlocked, refreshUser]);
 
     // التحقق هل المستخدم vendor ولديه محل مرتبط أم لا
 const isVendor = user?.role === "vendor" || user?.is_vendor; 
@@ -1950,6 +1959,10 @@ useEffect(() => {
         setNearbyStore(closestStore);
     };
 const checkStoreAccess = async (store) => {
+    // a rental request belongs to the store it was sent for
+    setRentalRequest(null);
+    setRentalMessage("");
+
     if (!token) {
         setActiveStore({
             ...store,
@@ -2025,33 +2038,12 @@ const handleCreateRental = async () => {
     setRentalMessageType("");
 
     try {
-        const response = await fetch(
-            `${API_BASE_URL}/api/vendor/rentals`,
-            {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    Authorization: `Bearer ${token}`,
-                    Accept: "application/json",
-                },
-                body: JSON.stringify({
-                    store_id: Number(activeStore.storeId),
-                }),
-            }
-        );
-
-        const result = await response.json();
-
-        if (!response.ok || !result.success) {
-            throw new Error(
-                result.message || "تعذر إرسال طلب الحجز"
-            );
-        }
+        const result = (await requestRental(activeStore.storeId)).data;
 
         setRentalRequest(result.data?.rental || result.data);
 
         setRentalMessage(
-            result.message || "تم إرسال طلب حجز المحل بنجاح، وهو الآن في انتظار موافقة الإدارة"
+            "تم إرسال طلب حجز المحل بنجاح، وهو الآن في انتظار موافقة الإدارة"
         );
 
         setRentalMessageType("success");
@@ -2059,7 +2051,9 @@ const handleCreateRental = async () => {
     } catch (error) {
         console.error("Create rental error:", error);
 
-        setRentalMessage(error.message || "حدث خطأ أثناء إرسال طلب الحجز");
+        setRentalMessage(
+            error.response ? readApiError(error, "ar").message : error.message || "حدث خطأ أثناء إرسال طلب الحجز"
+        );
         setRentalMessageType("error");
 
     } finally {
@@ -2891,7 +2885,15 @@ const exitStore = () => {
     </button>
 )}
 
-    {activeStore.canOpenRental && !rentalRequest && (
+    {activeStore.canOpenRental && vendorBlocked && (
+    <p style={{ color: "#fbbf24", fontSize: "13px", lineHeight: 1.7 }}>
+        {vendorStatus(user) === "rejected"
+            ? "لم تتم الموافقة على حساب البائع، لذلك لا يمكنك حجز محل."
+            : "حسابك في انتظار موافقة الإدارة. يمكنك حجز محل بعد الموافقة."}
+    </p>
+)}
+
+    {activeStore.canOpenRental && !vendorBlocked && !rentalRequest && (
     <button
         type="button"
         onClick={handleCreateRental}

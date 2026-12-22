@@ -3,6 +3,8 @@ import { BrowserRouter, Routes, Route } from "react-router-dom";
 
 import Home from "./Pages/home/Home";
 import Login from "./Pages/auth/Login";
+import Register from "./Pages/auth/Register";
+import ApprovedVendor from "./Componant/Vendor/ApprovedVendor";
 
 // The mall and vendor pages (and the 3D code they use) load only when opened,
 // so the login page stays small and opens fast.
@@ -14,6 +16,7 @@ const VendorOrdersPage = lazy(() => import("./Pages/vendor/VendorOrdersPage"));
 const AdvertisementPackages = lazy(() => import("./Pages/vendor/AdvertisementPackages"));
 const AddAdvertisement = lazy(() => import("./Pages/vendor/AddAdvertisement"));
 const AvatarPage = lazy(() => import("./Pages/AvatarPage"));
+const VendorApprovals = lazy(() => import("./Pages/admin/VendorApprovals"));
 
 const pageLoading = (
     <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#0b0f1a", color: "#9ca3af", fontFamily: "sans-serif" }}>
@@ -38,6 +41,17 @@ function App() {
                     element={<Login />}
                 />
 
+                <Route
+                    path="/register"
+                    element={<Register />}
+                />
+
+                {/* Mall admin */}
+                <Route
+                    path="/admin/vendors"
+                    element={<VendorApprovals />}
+                />
+
                 {/* Customer */}
                 <Route
                     path="/mall"
@@ -57,25 +71,25 @@ function App() {
 
                 <Route
                     path="/vendor/store/:storeId"
-                    element={<VendorStoreEditor />}
+                    element={<ApprovedVendor><VendorStoreEditor /></ApprovedVendor>}
                 />
                 <Route
     path="/vendor/store/:storeId/products"
-    element={<VendorProductsPage />}
+    element={<ApprovedVendor><VendorProductsPage /></ApprovedVendor>}
 />
 
 <Route
     path="/vendor/store/:storeId/orders"
-    element={<VendorOrdersPage />}
+    element={<ApprovedVendor><VendorOrdersPage /></ApprovedVendor>}
 />
 <Route
     path="/vendor/store/:storeId/advertisement"
-    element={<AdvertisementPackages />}
+    element={<ApprovedVendor><AdvertisementPackages /></ApprovedVendor>}
 />
 
 <Route
     path="/vendor/store/:storeId/advertisement/add"
-    element={<AddAdvertisement />}
+    element={<ApprovedVendor><AddAdvertisement /></ApprovedVendor>}
 />
 
             </Routes>

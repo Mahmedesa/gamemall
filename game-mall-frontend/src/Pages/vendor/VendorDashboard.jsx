@@ -2,8 +2,17 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../../Api/axios";
 import { SERVER_ROOT } from "../../Api/serverBase";
+import { useAuth } from "../../context/AuthContext";
+import { getVendorRentals } from "../../Api/rentalApi";
+import { vendorStatus } from "../../Componant/Vendor/vendorStatus";
+import VendorApprovalCard from "../../Componant/Vendor/VendorApprovalCard";
+import VendorRentPanel from "../../Componant/Vendor/VendorRentPanel";
 function VendorDashboard() {
   const navigate = useNavigate();
+  const { user, refreshUser } = useAuth();
+  const status = vendorStatus(user);
+  const approved = status === "active";
+  const [showRent, setShowRent] = useState(false);
   const [stores, setStores] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -38,6 +47,7 @@ const getStoreLogoUrl = (logo) => {
 
 // فتح نافذة التعديل
 const openStoreEdit = (store) => {
+  if (!approved) return;
   setEditingStore(store);
   setEditShopName(store.shop_name || "");
   setLogoFile(null);
@@ -154,7 +164,7 @@ const loadRentals = async () => {
     setRentalsLoading(true);
     setRentalError("");
 
-    const response = await api.get("/api/vendor/rentals");
+    const response = await getVendorRentals();
 
     const result = response.data?.data;
 
@@ -285,9 +295,9 @@ const toggleNotifications = async () => {
   }
 };
 
-  const loadStores = async () => {
+  const loadStores = async ({ quiet = false } = {}) => {
     try {
-      setLoading(true);
+      if (!quiet) setLoading(true);
       setError("");
       const response = await api.get("/api/vendor/stores");
       console.log("Vendor stores response:", response.data);
@@ -314,6 +324,14 @@ const toggleNotifications = async () => {
   loadNotifications();
 }, []);
 
+  // An admin can decide while this page is open: look again when the vendor comes back to it.
+  useEffect(() => {
+    const check = () => refreshUser().catch(() => {});
+    check();
+    window.addEventListener("focus", check);
+    return () => window.removeEventListener("focus", check);
+  }, [refreshUser]);
+
   const openStoreEditor = (storeId) => {
     navigate(`/vendor/store/${storeId}`);
   };
@@ -330,7 +348,7 @@ const toggleNotifications = async () => {
       {" "}
       <div style={styles.container}>
         {" "}
-        <div style={styles.header}>
+        <div style={styles.header} className="xcity-vendor-header">
   <div>
     <h1 style={styles.title}>Vendor Dashboard</h1>
     <p style={styles.subtitle}>
@@ -435,6 +453,7 @@ const toggleNotifications = async () => {
         startRentalPayment(Number(notification.related_id))
       }
       disabled={
+        !approved ||
         payingRentalId === Number(notification.related_id)
       }
     >
@@ -463,8 +482,20 @@ const toggleNotifications = async () => {
   </div>
 
   <button
+    style={{ ...styles.refreshButton, opacity: approved ? 1 : 0.5, cursor: approved ? "pointer" : "not-allowed" }}
+    onClick={() => setShowRent(!showRent)}
+    disabled={!approved}
+  >
+    {showRent ? "إغلاق" : "+ محل جديد"}
+  </button>
+
+  <button
     style={styles.refreshButton}
-    onClick={loadStores}
+    onClick={() => {
+      refreshUser().catch(() => {});
+      loadStores();
+      loadRentals();
+    }}
   >
     تحديث
   </button>
@@ -472,8 +503,22 @@ const toggleNotifications = async () => {
 
 </div>{" "}
         {error && <div style={styles.error}> {error} </div>}{" "}
-        {!error && stores.length === 0 && (
-          <div style={styles.empty}>
+        {!approved && (
+          <VendorApprovalCard
+            status={status}
+            reason={user?.status_reason}
+            onCheck={refreshUser}
+          />
+        )}
+        {approved && (showRent || (!error && stores.length === 0)) && (
+          <VendorRentPanel
+            rentals={rentals}
+            onRentalsChanged={loadRentals}
+            onStoresChanged={() => loadStores({ quiet: true })}
+          />
+        )}
+        {!error && stores.length === 0 && !approved && (
+          <div style={styles.empty} dir="rtl">
             {" "}
             <h2>لا توجد محلات</h2>{" "}
             <p> لا يوجد أي محل مرتبط بحساب الـVendor الحالي. </p>{" "}
@@ -561,7 +606,8 @@ const toggleNotifications = async () => {
                     </p>
                   )}{" "}
                   <button
-                    style={styles.editorButton}
+                    style={{ ...styles.editorButton, opacity: approved ? 1 : 0.5 }}
+                    disabled={!approved}
                     onClick={() => openStoreEditor(store.store_id)}
                   >
                     {" "}

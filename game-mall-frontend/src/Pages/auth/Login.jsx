@@ -1,9 +1,15 @@
 import { useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
+import { readApiError } from "../../Api/apiError";
+import AuthError from "../../Componant/Auth/AuthError";
 import "./Login.css";
 
 function Login() {
     const { login } = useAuth();
+    const navigate = useNavigate();
+    // set by the sign-up page when the account was made but signing in failed
+    const justCreated = useLocation().state?.created === true;
 
     const [form, setForm] = useState({
         username: "",
@@ -37,8 +43,6 @@ function Login() {
         try {
             const user = await login(form);
 
-            console.log("Logged in:", user);
-
             /*
              * Remember me
              *
@@ -70,6 +74,9 @@ function Login() {
                     window.location.href = "/vendor";
                 } else if (user.account_type === "customer") {
                     window.location.href = "/mall";
+                } else if (user.account_type === "user") {
+                    // the page itself refuses accounts without an admin role
+                    window.location.href = "/admin/vendors";
                 } else {
                     window.location.href = "/";
                 }
@@ -77,11 +84,7 @@ function Login() {
         } catch (error) {
             console.error(error);
 
-            setError(
-                error.response?.data?.message ||
-                error.message ||
-                "Login failed"
-            );
+            setError(readApiError(error));
         } finally {
             setLoading(false);
         }
@@ -98,9 +101,7 @@ function Login() {
     const handleCreateAccount = (e) => {
         e.preventDefault();
 
-        alert(
-            "Registration page will be available soon."
-        );
+        navigate("/register");
     };
 
     const handleSocialLogin = (provider) => {
@@ -209,7 +210,9 @@ function Login() {
                         <h2>WELCOME BACK</h2>
 
                         <p>
-                            Enter the Virtual Mall
+                            {justCreated
+                                ? "Your account is ready. Sign in to continue."
+                                : "Enter the Virtual Mall"}
                         </p>
 
                     </div>
@@ -283,10 +286,10 @@ function Login() {
 
                         {/* Error */}
                         {error && (
-                            <div className="login-error">
-                                <span>!</span>
-                                <p>{error}</p>
-                            </div>
+                            <AuthError
+                                key={error.message + error.retryAfter}
+                                error={error}
+                            />
                         )}
 
                         {/* Options */}

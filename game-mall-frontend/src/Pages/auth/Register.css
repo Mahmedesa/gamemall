@@ -1,0 +1,178 @@
+/* Sign-up page. The look comes from Login.css; this adds only what a longer form needs. */
+
+.register-page {
+    align-items: flex-start;
+    background-attachment: fixed;
+    background-color: #05040d;
+}
+
+.register-page .login-card {
+    max-width: 620px;
+}
+
+.register-page .login-card-header {
+    margin-bottom: 20px;
+}
+
+.register-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-bottom: 18px;
+    padding: 5px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 13px;
+    background: rgba(0, 0, 0, 0.25);
+}
+
+.register-tabs button {
+    height: 42px;
+    border: none;
+    border-radius: 9px;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.65);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    cursor: pointer;
+}
+
+.register-tabs button[aria-selected="true"] {
+    background: linear-gradient(100deg, #6d28d9, #9333ea);
+    color: #ffffff;
+}
+
+.register-note {
+    margin: 0 0 18px;
+    padding: 11px 14px;
+    border: 1px solid rgba(251, 191, 36, 0.35);
+    border-radius: 10px;
+    background: rgba(251, 191, 36, 0.08);
+    color: #fcd34d;
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+.register-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    align-items: start;
+}
+
+.register-field.wide {
+    grid-column: 1 / -1;
+}
+
+.register-field label,
+.register-field legend {
+    display: block;
+    margin: 0 0 7px 2px;
+    padding: 0;
+    color: rgba(255, 255, 255, 0.75);
+    font-size: 12px;
+}
+
+.register-field .required {
+    color: #e879f9;
+}
+
+fieldset.register-field {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: none;
+}
+
+.register-field .input-group {
+    height: 50px;
+}
+
+.register-field .input-group input,
+.register-field .input-group textarea {
+    min-width: 0;
+    padding: 0 16px;
+    color-scheme: dark;
+}
+
+.register-field .input-group textarea {
+    flex: 1;
+    height: 100%;
+    padding: 13px 16px;
+    border: none;
+    outline: none;
+    resize: vertical;
+    background: transparent;
+    color: #ffffff;
+    font: inherit;
+    font-size: 14px;
+}
+
+.register-field .input-group.tall {
+    height: auto;
+    min-height: 90px;
+}
+
+.register-field.invalid .input-group {
+    border-color: rgba(239, 68, 68, 0.75);
+}
+
+.register-field .field-error,
+.register-field .field-hint {
+    margin: 6px 2px 0;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.register-field .field-error {
+    color: #fca5a5;
+}
+
+.register-field .field-hint {
+    color: rgba(255, 255, 255, 0.5);
+}
+
+.register-field .password-toggle {
+    font-size: 12px;
+}
+
+.gender-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.gender-options button {
+    padding: 11px 18px;
+    border: 1px solid rgba(255, 255, 255, 0.23);
+    border-radius: 999px;
+    background: transparent;
+    color: #ffffff;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.gender-options button[aria-pressed="true"] {
+    border-color: #a855f7;
+    background: rgba(168, 85, 247, 0.3);
+}
+
+.register-more {
+    align-self: flex-start;
+    padding: 4px 2px;
+    border: none;
+    background: transparent;
+    color: #c084fc;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.register-page .mall-status {
+    display: none;
+}
+
+@media (max-width: 600px) {
+    .register-grid {
+        grid-template-columns: 1fr;
+    }
+}

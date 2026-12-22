@@ -122,7 +122,17 @@ function NumberRow({ name, text, unit, min, max, value, onChange, optional }) {
     );
 }
 
-export default function AvatarCustomizer({ initialProfile, onConfirm, onCancel, saving }) {
+export default function AvatarCustomizer({
+    initialProfile,
+    onConfirm,
+    onCancel,
+    saving,
+    title = "شكل شخصيتك",
+    subtitle = "نفس الشخصية بتظهر في المول على الويب وعلى تطبيق الموبايل",
+    confirmLabel = "حفظ ودخول المول",
+    cancelLabel = "إلغاء",
+    notice = "",
+}) {
     const [profile, setProfile] = useState(() => ({
         ...defaultProfile(initialProfile?.bodyType || "male"),
         ...(initialProfile || {}),
@@ -168,9 +178,9 @@ export default function AvatarCustomizer({ initialProfile, onConfirm, onCancel, 
             }}
         >
             <div style={{ textAlign: "center", padding: "16px 10px 6px" }}>
-                <h2 style={{ margin: 0, fontSize: "22px" }}>شكل شخصيتك</h2>
+                <h2 style={{ margin: 0, fontSize: "22px" }}>{title}</h2>
                 <p style={{ margin: "4px 0 0", color: "#9ca3af", fontSize: "13px" }}>
-                    نفس الشخصية بتظهر في المول على الويب وعلى تطبيق الموبايل
+                    {subtitle}
                 </p>
             </div>
 
@@ -273,6 +283,12 @@ export default function AvatarCustomizer({ initialProfile, onConfirm, onCancel, 
                 </div>
             </div>
 
+            {notice && (
+                <p role="alert" style={{ margin: 0, padding: "12px 20px", background: "rgba(239,68,68,0.15)", color: "#fca5a5", fontSize: "13px", lineHeight: 1.7 }}>
+                    {notice}
+                </p>
+            )}
+
             <div style={{ display: "flex", gap: "12px", padding: "16px 20px", borderTop: "1px solid rgba(255,255,255,0.1)" }}>
                 {onCancel && (
                     <button
@@ -289,7 +305,7 @@ export default function AvatarCustomizer({ initialProfile, onConfirm, onCancel, 
                             cursor: "pointer",
                         }}
                     >
-                        إلغاء
+                        {cancelLabel}
                     </button>
                 )}
 
@@ -309,7 +325,7 @@ export default function AvatarCustomizer({ initialProfile, onConfirm, onCancel, 
                         boxShadow: "0 0 15px rgba(124,60,255,0.5)",
                     }}
                 >
-                    {saving ? "جاري الحفظ..." : "حفظ ودخول المول"}
+                    {saving ? "جاري الحفظ..." : confirmLabel}
                 </button>
             </div>
         </div>
