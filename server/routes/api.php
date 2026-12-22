@@ -1,8 +1,6 @@
 <?php
 
 use App\Controllers\StatusController;
-use App\Controllers\TestController;
-use App\Controllers\DatabaseController;
 use App\Controllers\AuthController;
 use App\Controllers\StoreController;
 use App\Middleware\AuthMiddleware;
@@ -33,15 +31,8 @@ use App\Controllers\AdvertisementController;
 
 
 $router->get('/api/status', [StatusController::class, 'index']);
-$router->post('/api/test', [TestController::class, 'index']);
-$router->get('/api/database', [
-    DatabaseController::class,
-    'index'
-]);
-$router->post(
-    '/api/auth/register/user',
-    [AuthController::class, 'registerUser']
-);
+// /api/auth/register/user, /api/database and /api/test are closed on purpose:
+// admin ("user") accounts must never be created from a public address.
 $router->post(
     '/api/auth/register/customer',
     [AuthController::class, 'registerCustomer']
