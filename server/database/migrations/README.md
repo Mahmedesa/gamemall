@@ -8,8 +8,10 @@ matching `.down.sql` that undoes it exactly.
 mysql -uroot gamemall < server/database/migrations/2026_12_03_01_product_tryon.up.sql
 mysql -uroot gamemall < server/database/migrations/2026_12_03_02_player_avatar_profile.up.sql
 mysql -uroot gamemall < server/database/migrations/2026_12_03_03_product_size_chart.up.sql
+mysql -uroot gamemall < server/database/migrations/2026_12_22_01_registration.up.sql
 
 # roll back (reverse order)
+mysql -uroot gamemall < server/database/migrations/2026_12_22_01_registration.down.sql
 mysql -uroot gamemall < server/database/migrations/2026_12_03_03_product_size_chart.down.sql
 mysql -uroot gamemall < server/database/migrations/2026_12_03_02_player_avatar_profile.down.sql
 mysql -uroot gamemall < server/database/migrations/2026_12_03_01_product_tryon.down.sql
@@ -20,6 +22,7 @@ mysql -uroot gamemall < server/database/migrations/2026_12_03_01_product_tryon.d
 | `2026_12_03_01_product_tryon` | 8 `tryon_*` columns + index on `shop_vendors_products` | products API, try-on worker, vendor try-on endpoints |
 | `2026_12_03_02_player_avatar_profile` | `avatar_profile`, `avatar_updated_at` on `shop_player_profiles` | `GET/PUT /api/customer/avatar` |
 | `2026_12_03_03_product_size_chart` | table `shop_product_size_chart` | size chart endpoints |
+| `2026_12_22_01_registration` | status `rejected`, table `auth_rate_limits` (and vendor `phone`, `audit_logs` where missing) | sign-up, sign-in limits, vendor approval. Run it before deploying the code |
 
 The code checks that each migration has run before it uses the new fields, so
 deploying the code before the SQL does not break existing endpoints: the new

@@ -5,6 +5,8 @@ use App\Controllers\AuthController;
 use App\Controllers\StoreController;
 use App\Middleware\AuthMiddleware;
 use App\Middleware\RoleMiddleware;
+use App\Middleware\VendorApproverMiddleware;
+use App\Controllers\VendorApprovalController;
 use App\Controllers\ProductController;
 use App\Controllers\CategoryController;
 use App\Controllers\CartController;
@@ -1319,7 +1321,7 @@ $router->post(
     '/api/notifications/read',
     [NotificationController::class, 'markAsRead'],
     [
-        AuthMiddleware::class
+        [AuthMiddleware::class, AuthMiddleware::ALLOW_UNAPPROVED]
     ]
 );
 $router->get('/api/test-route', function () {
@@ -1348,4 +1350,23 @@ $router->get(
         AuthMiddleware::class,
         [RoleMiddleware::class, 'customer']
     ]
+);
+
+// ============================================================
+// VENDOR APPROVAL (roles in config/AdminRoles.php)
+// ============================================================
+$router->get(
+    '/api/user/vendors',
+    [VendorApprovalController::class, 'index'],
+    [AuthMiddleware::class, VendorApproverMiddleware::class]
+);
+$router->post(
+    '/api/user/vendors/approve',
+    [VendorApprovalController::class, 'approve'],
+    [AuthMiddleware::class, VendorApproverMiddleware::class]
+);
+$router->post(
+    '/api/user/vendors/reject',
+    [VendorApprovalController::class, 'reject'],
+    [AuthMiddleware::class, VendorApproverMiddleware::class]
 );

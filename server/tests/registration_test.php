@@ -1,0 +1,421 @@
+<?php
+
+/**
+ * Sign-up, vendor approval, lockout and rate limit, tested over HTTP.
+ *
+ *   php tests/registration_test.php --dump=path/to/gamemall_final.sql [--port=8091] [--mysql=path/to/mysql]
+ *
+ * Creates the scratch database xcity_registration_test, applies the migration, starts
+ * its own PHP servers on --port and --port + 1, and removes all of it at the end.
+ * It never uses another database: it stops if server/.env exists with other settings.
+ */
+
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+
+const DB = 'xcity_registration_test';
+const PASS = 'Test-Pass-2026';
+
+$opt = getopt('', ['dump:', 'port::', 'mysql::']);
+$root = dirname(__DIR__);
+$port = (int) ($opt['port'] ?? 8091);
+$mysql = $opt['mysql'] ?? 'mysql';
+$dump = $opt['dump'] ?? '';
+
+if (!is_file($dump)) {
+    exit("usage: php tests/registration_test.php --dump=<schema dump.sql>\n");
+}
+if (is_file("$root/.env")) {
+    exit("server/.env exists. Run the test in a checkout without one, so it cannot touch a real database.\n");
+}
+
+$passed = 0;
+$failed = [];
+function check(string $name, bool $ok, mixed $got = null): void
+{
+    global $passed, $failed;
+    echo ($ok ? '  ok    ' : '  FAIL  ') . $name . ($ok ? '' : '  got: ' . json_encode($got, JSON_UNESCAPED_UNICODE)) . "\n";
+    $ok ? $passed++ : $failed[] = $name;
+}
+function section(string $title): void
+{
+    echo "\n$title\n";
+}
+function request(string $method, string $path, ?array $body = null, ?string $token = null, array $headers = [], int $server = 0): CurlHandle
+{
+    global $port;
+    $c = curl_init('http://127.0.0.1:' . ($port + $server) . $path);
+    curl_setopt_array($c, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_CUSTOMREQUEST => $method, CURLOPT_TIMEOUT => 20, CURLOPT_HEADER => true,
+        CURLOPT_HTTPHEADER => array_merge(['Content-Type: application/json'], $token ? ["Authorization: Bearer $token"] : [], $headers),
+    ]);
+    if ($body !== null) {
+        curl_setopt($c, CURLOPT_POSTFIELDS, json_encode($body));
+    }
+    return $c;
+}
+function answer(CurlHandle $c, string $raw): array
+{
+    $size = curl_getinfo($c, CURLINFO_HEADER_SIZE);
+    return ['http' => curl_getinfo($c, CURLINFO_RESPONSE_CODE), 'headers' => substr($raw, 0, $size)]
+        + (json_decode(substr($raw, $size), true) ?: ['raw' => substr($raw, $size, 300)]);
+}
+function call(string $method, string $path, ?array $body = null, ?string $token = null, array $headers = []): array
+{
+    $c = request($method, $path, $body, $token, $headers);
+    return answer($c, (string) curl_exec($c));
+}
+function login(string $user, string $pass = PASS): array
+{
+    return call('POST', '/api/auth/login', ['username' => $user, 'password' => $pass]);
+}
+function row(string $sql, array $bind = []): array|false
+{
+    global $pdo;
+    $s = $pdo->prepare($sql);
+    $s->execute($bind);
+    return $s->fetch(PDO::FETCH_ASSOC);
+}
+function freshLimits(): void
+{
+    global $pdo;
+    $pdo->exec('DELETE FROM auth_rate_limits');
+}
+function import(string $file): void
+{
+    global $mysql;
+    $p = proc_open([$mysql, '-uroot', '-hlocalhost', '--default-character-set=utf8mb4', DB], [0 => ['file', $file, 'r'], 1 => STDOUT, 2 => STDERR], $pipes);
+    if (!is_resource($p) || proc_close($p) !== 0) {
+        throw new RuntimeException("Could not import $file");
+    }
+}
+
+$servers = [];
+$admin = null;
+$ownsDb = false;
+$ownsEnv = false;
+
+try {
+    $admin = new PDO('mysql:host=localhost;port=3306;charset=utf8mb4', 'root', '', [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    if ($admin->query("SHOW DATABASES LIKE '" . DB . "'")->fetch()) {
+        throw new RuntimeException('Database ' . DB . ' already exists. Drop it first if it is left over from an old run.');
+    }
+    $admin->exec('CREATE DATABASE ' . DB . ' CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci');
+    $ownsDb = true;
+    import($dump);
+    if (!$admin->query("SHOW TABLES FROM " . DB . " LIKE 'auth_accounts'")->fetch()) {
+        throw new RuntimeException('PHP and the mysql client reached two different database servers.');
+    }
+    foreach (glob("$root/database/migrations/*.up.sql") as $file) {
+        // the dump (16 December) already has the older ones
+        if (str_contains($file, '2026_12_20')) {
+            import($file);
+        }
+    }
+    $pdo = new PDO('mysql:host=localhost;port=3306;charset=utf8mb4;dbname=' . DB, 'root', '', [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+
+    file_put_contents("$root/.env", "DB_HOST=localhost\nDB_PORT=3306\nDB_NAME=" . DB . "\nDB_USER=root\nDB_PASSWORD=\n");
+    $ownsEnv = true;
+    $log = sys_get_temp_dir() . '/xcity_registration_test.log';
+    foreach ([0, 1] as $n) {
+        $servers[] = proc_open(
+            [PHP_BINARY, '-d', 'display_errors=0', '-S', '127.0.0.1:' . ($port + $n), '-t', "$root/public", "$root/public/index.php"],
+            [0 => ['pipe', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']],
+            $pipes
+        );
+    }
+    for ($i = 0; $i < 50 && (call('GET', '/api/status')['http'] ?? 0) !== 200; $i++) {
+        usleep(100000);
+    }
+
+    // Known passwords for a few accounts that came with the dump.
+    $hash = password_hash(PASS, PASSWORD_DEFAULT);
+    $set = $pdo->prepare('UPDATE auth_accounts SET password_hash = ? WHERE username = ?');
+    foreach (['customer01', 'vendor1', 'admin001', 'TEST_ADMIN_001', 'test_user_02', 'mall_manager'] as $u) {
+        $set->execute([$hash, $u]);
+    }
+
+    section('Before the migration');
+    check('existing customer signs in', login('customer01')['http'] === 200);
+
+    $before = $pdo->query('SELECT auth_id, status FROM auth_accounts ORDER BY auth_id')->fetchAll();
+    $up = "$root/database/migrations/2026_12_22_01_registration.up.sql";
+    import($up);
+    import($up);
+    section('Migration');
+    check('runs twice and keeps every account status', $before == $pdo->query('SELECT auth_id, status FROM auth_accounts ORDER BY auth_id')->fetchAll());
+
+    section('Existing accounts');
+    $r = login('customer01');
+    check('existing customer signs in, status active', $r['http'] === 200 && $r['data']['status'] === 'active' && $r['data']['customer_id'] == 1, $r);
+    $r = login('vendor1');
+    $oldVendor = $r['data']['token'] ?? '';
+    check('existing vendor signs in, status active', $r['http'] === 200 && $r['data']['status'] === 'active', $r);
+    $r = call('GET', '/api/auth/me', null, $oldVendor);
+    check('/me gives the status', ($r['data']['status'] ?? '') === 'active', $r);
+
+    section('Closed addresses');
+    check('register/user', call('POST', '/api/auth/register/user', ['username' => 'evil.admin', 'password' => PASS])['http'] === 404);
+    check('database', call('GET', '/api/database')['http'] === 404);
+    check('test', call('POST', '/api/test')['http'] === 404);
+
+    section('Customer sign-up');
+    $good = ['username' => 'new.customer', 'password' => PASS, 'email' => 'new.customer@example.com',
+        'first_name' => 'منى', 'last_name' => 'Ali', 'phone' => '+20 100 (000) 0000', 'Gender' => 2, 'birth_date' => '1995-04-30'];
+    $r = call('POST', '/api/auth/register/customer', $good + ['status' => 'suspended', 'account_type' => 'user', 'roles_id' => 5, 'user_id' => 1, 'vendor_id' => 1, 'is_active' => 0, 'login_enabled' => 0]);
+    check('valid sign-up', $r['http'] === 200 && $r['data']['status'] === 'active' && $r['data']['account_type'] === 'customer', $r);
+    $a = row("SELECT * FROM auth_accounts WHERE username = 'new.customer'");
+    check('status, type and role from the client are ignored', $a['account_type'] === 'customer' && $a['status'] === 'active' && $a['user_id'] === null && $a['vendor_id'] === null && $a['login_enabled'] == 1);
+    $c = row('SELECT * FROM shop_customer WHERE cus_id = ?', [$a['customer_id']]);
+    check('profile saved, phone cleaned, active', $c['phone'] === '+201000000000' && $c['first_name'] === 'منى' && $c['Gender'] == 2 && $c['is_active'] == 1, $c);
+    check('password stored as a hash', password_verify(PASS, $a['password_hash']));
+    $p = row('SELECT avatar_profile FROM shop_player_profiles WHERE cus_id = ?', [$a['customer_id']]);
+    check('default female avatar', (json_decode($p['avatar_profile'] ?? '', true)['bodyType'] ?? '') === 'female', $p);
+    $r = login('new.customer');
+    $customer = $r['data']['token'] ?? '';
+    check('signs in at once', $r['http'] === 200, $r);
+    $r = call('PUT', '/api/customer/avatar', ['bodyType' => 'male', 'updatedAt' => 1700000000000], $customer);
+    check('an avatar made earlier on a phone replaces the default', $r['http'] === 200, $r);
+    $r = call('POST', '/api/auth/register/customer', ['username' => 'app.customer', 'password' => PASS, 'email' => 'app@example.com', 'first_name' => '', 'last_name' => '', 'phone' => '']);
+    check('empty optional fields (as the app sends them)', $r['http'] === 200, $r);
+
+    $bad = [
+        'empty form' => [[], ['username', 'password', 'email']],
+        'missing email' => [['email' => ''], ['email']],
+        'bad email' => [['email' => 'a@b'], ['email']],
+        'short username' => [['username' => 'ab'], ['username']],
+        'username over 60' => [['username' => str_repeat('a', 61)], ['username']],
+        'username with a space' => [['username' => 'a b c'], ['username']],
+        'username as a list' => [['username' => ['x']], ['username']],
+        '7 character password' => [['password' => '1234567'], ['password']],
+        'password over 72 bytes' => [['password' => str_repeat('a', 73)], ['password']],
+        'password as a number' => [['password' => 1234567890], ['password']],
+        'bad phone' => [['phone' => '12ab'], ['phone']],
+        'gender 3' => [['Gender' => 3], ['Gender']],
+        'gender text' => [['Gender' => 'x'], ['Gender']],
+        'impossible birth date' => [['birth_date' => '2001-02-30'], ['birth_date']],
+        'future birth date' => [['birth_date' => '2999-01-01'], ['birth_date']],
+    ];
+    $ok = ['username' => 'bad.customer', 'password' => PASS, 'email' => 'bad@example.com'];
+    freshLimits();
+    foreach ($bad as $name => [$change, $fields]) {
+        $r = call('POST', '/api/auth/register/customer', $change === [] ? [] : array_merge($ok, $change));
+        check("refused: $name", $r['http'] === 422 && $r['code'] === 'VALIDATION_ERROR' && array_keys($r['errors']) === $fields && $r['message'] !== '' && $r['message_en'] !== '', $r);
+    }
+    freshLimits();
+    $r = call('POST', '/api/auth/register/customer', ['username' => 'NEW.customer'] + $ok);
+    check('duplicate username (other letter case)', $r['http'] === 422 && ($r['errors']['username']['code'] ?? '') === 'USERNAME_TAKEN', $r);
+    $r = call('POST', '/api/auth/register/customer', ['email' => 'New.Customer@example.com'] + $ok);
+    check('duplicate email (other letter case)', $r['http'] === 422 && ($r['errors']['email']['code'] ?? '') === 'EMAIL_TAKEN', $r);
+    check('nothing saved by refused sign-ups', !row("SELECT 1 FROM auth_accounts WHERE username = 'bad.customer'") && !row("SELECT 1 FROM shop_customer WHERE email = 'bad@example.com'"));
+
+    // Two servers, same moment.
+    $multi = curl_multi_init();
+    $pair = [];
+    foreach ([0, 1] as $n) {
+        $pair[] = $h = request('POST', '/api/auth/register/customer', ['username' => "race.$n", 'password' => PASS, 'email' => 'race@example.com'], null, [], $n);
+        curl_multi_add_handle($multi, $h);
+    }
+    do {
+        curl_multi_exec($multi, $running);
+        curl_multi_select($multi, 0.05);
+    } while ($running);
+    $codes = array_map(fn($h) => answer($h, (string) curl_multi_getcontent($h))['http'], $pair);
+    sort($codes);
+    check('two sign-ups with one email at the same moment: only one is saved', $codes === [200, 422], $codes);
+
+    section('Vendor sign-up');
+    freshLimits();
+    $vendor = ['username' => 'new.vendor', 'password' => PASS, 'email' => 'new.customer@example.com', 'phone' => '٠١٠٠٠٠٠٠٠٠٠',
+        'Vendors_com_name' => 'شركة التجربة', 'Trade_name' => 'Test Shop', 'com_owner_name' => 'Owner', 'activity_type_id' => 1,
+        'security_question_id' => 1, 'answer_question' => 'Blue'];
+    $r = call('POST', '/api/auth/register/vendor', $vendor + ['status' => 'active', 'approved' => 1, 'is_active' => 0, 'account_type' => 'user', 'roles_id' => 5]);
+    check('valid sign-up is pending, even when the client sends status active', $r['http'] === 200 && $r['data']['status'] === 'pending', $r);
+    $vendorId = (int) ($r['data']['id'] ?? 0);
+    $a = row("SELECT * FROM auth_accounts WHERE username = 'new.vendor'");
+    check('saved as a pending vendor', $a['account_type'] === 'vendor' && $a['status'] === 'pending' && $a['user_id'] === null);
+    $v = row('SELECT * FROM shop_vendors_com WHERE Vendors_com_id = ?', [$vendorId]);
+    check('phone saved, Arabic digits changed', $v['phone'] === '01000000000', $v['phone']);
+    check('security answer stored as a hash', password_verify('blue', $v['answer_question']));
+    check('the same email is allowed for a customer and a vendor', $v['email'] === 'new.customer@example.com');
+
+    foreach ([
+        'empty form' => [null, ['username', 'password', 'email', 'phone', 'Vendors_com_name', 'com_owner_name']],
+        'no phone' => [['phone' => ''], ['phone']],
+        'no company name' => [['Vendors_com_name' => ' '], ['Vendors_com_name']],
+        'no owner name' => [['com_owner_name' => ''], ['com_owner_name']],
+        'unknown activity type' => [['activity_type_id' => 99999], ['activity_type_id']],
+        'text as capital' => [['capital' => 'lots'], ['capital']],
+    ] as $name => [$change, $fields]) {
+        $r = call('POST', '/api/auth/register/vendor', $change === null ? [] : array_merge($vendor, ['username' => 'bad.vendor', 'email' => 'bv@example.com'], $change));
+        check("refused: $name", $r['http'] === 422 && array_keys($r['errors'] ?? []) === $fields, $r);
+    }
+    $r = call('POST', '/api/auth/register/vendor', ['email' => 'other@example.com'] + $vendor);
+    check('duplicate username', ($r['errors']['username']['code'] ?? '') === 'USERNAME_TAKEN', $r);
+    $r = call('POST', '/api/auth/register/vendor', ['username' => 'other.vendor'] + $vendor);
+    check('duplicate email', ($r['errors']['email']['code'] ?? '') === 'EMAIL_TAKEN', $r);
+
+    section('Pending vendor');
+    $r = login('new.vendor');
+    $pending = $r['data']['token'] ?? '';
+    check('signs in, status pending', $r['http'] === 200 && $r['data']['status'] === 'pending', $r);
+    check('/me gives pending', (call('GET', '/api/auth/me', null, $pending)['data']['status'] ?? '') === 'pending');
+    check('can read own stores', call('GET', '/api/vendor/stores', null, $pending)['http'] === 200);
+
+    // Every write route a vendor token can reach, read from routes/api.php itself.
+    require "$root/vendor/autoload.php";
+    $router = new App\Core\Router();
+    require "$root/routes/api.php";
+    $routes = (new ReflectionProperty($router, 'routes'))->getValue($router);
+    $writes = [];
+    foreach ($routes as $method => $list) {
+        foreach ($method === 'GET' ? [] : $list as $uri => $route) {
+            $needsLogin = false;
+            $vendorMay = true;
+            foreach ($route['middleware'] as $m) {
+                [$class, $arg] = is_array($m) ? [$m[0], $m[1] ?? null] : [$m, null];
+                $needsLogin = $needsLogin || $class === App\Middleware\AuthMiddleware::class;
+                if ($class === App\Middleware\RoleMiddleware::class) {
+                    $vendorMay = in_array('vendor', (array) $arg, true);
+                }
+                if ($class === App\Middleware\VendorApproverMiddleware::class) {
+                    $vendorMay = false;
+                }
+            }
+            if ($needsLogin && $vendorMay && $uri !== '/api/notifications/read') {
+                $writes[] = [$method, $uri];
+            }
+            if (!$needsLogin && !preg_match('#^/api/(auth/|payment/paymob/webhook|paymob/callback)#', $uri)) {
+                check("write route without login: $uri", false);
+            }
+        }
+    }
+    check('vendor write routes found: ' . count($writes), count($writes) >= 30);
+    foreach ($writes as [$method, $uri]) {
+        $r = call($method, $uri, ['store_id' => 1, 'shop_name' => 'Blocked shop'], $pending);
+        check("blocked: $method $uri", $r['http'] === 403 && ($r['code'] ?? '') === 'VENDOR_PENDING', $r);
+    }
+    check('no store was created', !row("SELECT 1 FROM shop_vendors_stores WHERE shop_name = 'Blocked shop'"));
+    $r = call('POST', '/api/notifications/read', ['notification_id' => 999999], $pending);
+    check('may still mark notifications as read', ($r['code'] ?? '') !== 'VENDOR_PENDING', $r);
+
+    section('Who may approve');
+    foreach (['customer' => $customer, 'pending vendor' => $pending, 'active vendor' => $oldVendor, 'user with role employees' => login('test_user_02')['data']['token'] ?? '', 'user without a role' => login('mall_manager')['data']['token'] ?? ''] as $who => $token) {
+        check("$who can sign in", $token !== '');
+        foreach ([['GET', '/api/user/vendors'], ['POST', '/api/user/vendors/approve'], ['POST', '/api/user/vendors/reject']] as [$m, $u]) {
+            $r = call($m, $u, $m === 'GET' ? null : ['vendor_id' => $vendorId, 'reason' => 'nope'], $token);
+            check("refused: $who, $u", $r['http'] === 403, $r);
+        }
+    }
+    check('refused: no token', call('POST', '/api/user/vendors/approve', ['vendor_id' => $vendorId])['http'] === 401);
+    check('vendor is still pending', row('SELECT status FROM auth_accounts WHERE vendor_id = ?', [$vendorId])['status'] === 'pending');
+
+    section('Approve and reject');
+    $super = login('admin001')['data']['token'] ?? '';
+    $boss = login('TEST_ADMIN_001')['data']['token'] ?? '';
+    $r = call('GET', '/api/user/vendors', null, $super);
+    check('list shows the pending vendor', $r['http'] === 200 && $r['data']['total'] === 1 && $r['data']['vendors'][0]['vendor_id'] == $vendorId, $r);
+    check('list has no password or security answer', !preg_match('/password|answer/i', json_encode($r['data'])));
+    $r = call('GET', '/api/user/vendors?status=active&per_page=2', null, $boss);
+    check('admin role lists active vendors in pages', $r['http'] === 200 && count($r['data']['vendors']) === 2 && $r['data']['total'] === 4, $r);
+    check('unknown status refused', call('GET', '/api/user/vendors?status=x', null, $super)['http'] === 422);
+    $r = call('POST', '/api/user/vendors/reject', ['vendor_id' => $vendorId], $super);
+    check('reject needs a reason', $r['http'] === 422 && isset($r['errors']['reason']), $r);
+    $r = call('POST', '/api/user/vendors/reject', ['vendor_id' => $vendorId, 'reason' => 'السجل التجاري غير واضح'], $super);
+    check('reject', $r['http'] === 200 && $r['data']['status'] === 'rejected', $r);
+    $r = login('new.vendor');
+    check('rejected vendor signs in and sees the reason', $r['http'] === 200 && $r['data']['status'] === 'rejected' && $r['data']['status_reason'] === 'السجل التجاري غير واضح', $r);
+    $r = call('POST', '/api/vendor/stores', ['shop_name' => 'Blocked shop'], $pending);
+    check('rejected vendor cannot create a store', $r['http'] === 403 && $r['code'] === 'VENDOR_REJECTED', $r);
+    check('rejecting twice is refused', call('POST', '/api/user/vendors/reject', ['vendor_id' => $vendorId, 'reason' => 'again'], $super)['http'] === 409);
+    $r = call('POST', '/api/user/vendors/approve', ['vendor_id' => $vendorId], $boss);
+    check('approve after a rejection', $r['http'] === 200 && $r['data']['status'] === 'active', $r);
+    check('approving twice is refused', call('POST', '/api/user/vendors/approve', ['vendor_id' => $vendorId], $boss)['http'] === 409);
+    check('unknown vendor', call('POST', '/api/user/vendors/approve', ['vendor_id' => 999999], $boss)['http'] === 404);
+    $l = $pdo->query("SELECT user_id, action, created_at FROM audit_logs WHERE entity_type = 'vendor' AND entity_id = $vendorId ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
+    check('log keeps who and when', array_column($l, 'action') === ['reject', 'approve'] && array_column($l, 'user_id') == [1, 2] && $l[1]['created_at'], $l);
+    $r = call('GET', '/api/notifications', null, $pending);
+    check('vendor got both notifications', count(array_filter($r['data']['notifications'] ?? [], fn($n) => str_starts_with($n['notification_type'], 'VENDOR_'))) === 2, $r);
+    $r = call('POST', '/api/vendor/stores', ['shop_name' => 'Approved shop', 'floor_num' => 1], $pending);
+    check('approved vendor creates a store with the same token', $r['http'] === 201, $r);
+    $r = call('POST', '/api/vendor/rentals', ['store_id' => 999999, 'payment_method_id' => 1], $pending);
+    check('approved vendor reaches the rental code', $r['http'] === 404, $r);
+
+    section('Suspended and deleted accounts');
+    foreach (['suspended', 'deleted'] as $s) {
+        $pdo->exec("UPDATE auth_accounts SET status = '$s' WHERE username IN ('new.vendor', 'new.customer')");
+        foreach (['new.vendor' => $pending, 'new.customer' => $customer] as $u => $token) {
+            $r = login($u);
+            check("$s $u cannot sign in", $r['http'] === 403 && $r['code'] === 'ACCOUNT_DISABLED', $r);
+            check("$s $u: old token refused", call('GET', '/api/auth/me', null, $token)['http'] === 401);
+        }
+    }
+    check('approve does not revive a deleted vendor', call('POST', '/api/user/vendors/approve', ['vendor_id' => $vendorId], $super)['http'] === 409);
+    $pdo->exec("UPDATE auth_accounts SET status = 'pending' WHERE username = 'new.customer'");
+    check('pending is for vendors only: a pending customer is refused', login('new.customer')['http'] === 403);
+
+    section('Lockout');
+    freshLimits();
+    for ($i = 1; $i <= 5; $i++) {
+        $r = login('app.customer', 'wrong');
+        check("wrong password $i", $r['http'] === 401 && $r['code'] === 'INVALID_LOGIN', $r);
+    }
+    $r = login('app.customer');
+    check('locked, also with the right password', $r['http'] === 429 && $r['code'] === 'ACCOUNT_LOCKED' && preg_match('/Retry-After: \d+/i', $r['headers']), $r);
+    $pdo->exec("UPDATE auth_accounts SET locked_until = NOW() - INTERVAL 1 SECOND WHERE username = 'app.customer'");
+    check('after the lock ends, one wrong password does not lock again', login('app.customer', 'wrong')['http'] === 401 && row("SELECT failed_login_attempts f, locked_until l FROM auth_accounts WHERE username = 'app.customer'") == ['f' => 1, 'l' => null]);
+    check('right password works and clears the counter', login('app.customer')['http'] === 200 && row("SELECT failed_login_attempts f FROM auth_accounts WHERE username = 'app.customer'")['f'] == 0);
+    $r = login('nobody.here', 'wrong');
+    check('unknown username gives the same answer', $r['http'] === 401 && $r['code'] === 'INVALID_LOGIN', $r);
+
+    section('Rate limit per address');
+    freshLimits();
+    $all = true;
+    for ($i = 0; $i < 35; $i++) {
+        $all = $all && login('app.customer')['http'] === 200;
+    }
+    check('35 correct sign-ins from one address are fine', $all);
+    $codes = [];
+    for ($i = 0; $i < 31; $i++) {
+        $r = call('POST', '/api/auth/login', ['username' => "nobody.$i", 'password' => 'wrong'], null, ["X-Forwarded-For: 10.0.0.$i", "X-Real-IP: 10.0.0.$i"]);
+        $codes[] = $r['http'];
+    }
+    check('failed sign-in 31 is stopped, a fake X-Forwarded-For does not help', array_unique(array_slice($codes, 0, 30)) === [401] && $codes[30] === 429 && $r['code'] === 'TOO_MANY_REQUESTS', $codes);
+    $codes = [];
+    for ($i = 0; $i < 21; $i++) {
+        $codes[] = call('POST', '/api/auth/register/' . ($i % 2 ? 'vendor' : 'customer'), [], null, ["X-Forwarded-For: 10.0.0.$i"])['http'];
+    }
+    check('sign-up attempt 21 is stopped', array_unique(array_slice($codes, 0, 20)) === [422] && $codes[20] === 429, $codes);
+
+    section('Database problems stay private');
+    freshLimits();
+    $pdo->exec('RENAME TABLE shop_customer TO shop_customer_gone');
+    $r = call('POST', '/api/auth/register/customer', ['username' => 'db.error', 'email' => 'db@example.com'] + $ok);
+    $pdo->exec('RENAME TABLE shop_customer_gone TO shop_customer');
+    check('general message only', $r['http'] === 500 && $r['code'] === 'SERVER_ERROR' && !preg_match('/SQL|shop_customer/i', json_encode($r)), $r);
+
+    section('Undo the migration');
+    $pdo->exec("UPDATE auth_accounts SET status = 'rejected' WHERE username = 'new.vendor'");
+    import("$root/database/migrations/2026_12_22_01_registration.down.sql");
+    check('rejected becomes suspended, limits table gone', row("SELECT status FROM auth_accounts WHERE username = 'new.vendor'")['status'] === 'suspended' && !row("SHOW TABLES LIKE 'auth_rate_limits'"));
+    check('sign-in still works without it', login('customer01')['http'] === 200);
+} catch (Throwable $e) {
+    $failed[] = 'stopped early';
+    echo "\nSTOPPED: {$e->getMessage()} (line {$e->getLine()})\n";
+} finally {
+    foreach ($servers as $s) {
+        proc_terminate($s);
+        proc_close($s);
+    }
+    if ($ownsEnv) {
+        unlink("$root/.env");
+    }
+    if ($ownsDb) {
+        $admin->exec('DROP DATABASE ' . DB);
+    }
+}
+
+echo "\n$passed passed, " . count($failed) . " failed\n" . ($failed ? 'Failed: ' . implode('; ', $failed) . "\n" : '');
+exit($failed ? 1 : 0);

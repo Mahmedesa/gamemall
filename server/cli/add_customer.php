@@ -29,19 +29,12 @@ try {
         'password' => $p1,
         'first_name' => $args[1] ?? $user,
         'last_name' => $args[2] ?? null,
-    ]);
-    if ($body !== null) {
-        // same defaults as the web editor's defaultProfile() (avatar/avatarApi.js)
-        $f = $body === 'female';
-        $doc = ['schema' => 1, 'bodyType' => $body, 'heightCm' => $f ? 163 : 175, 'weightKg' => $f ? 58 : 75,
-            'chestCm' => 0, 'waistCm' => 0, 'hipsCm' => 0, 'beard' => !$f, 'hat' => false, 'outfit' => '', 'shoes' => '',
-            'fitLoose' => 0, 'source' => 'manual', 'updatedAt' => (int) round(microtime(true) * 1000)];
-        (new App\Services\AvatarProfileService())->put(['account_type' => 'customer', 'customer_id' => $acc['id']], json_encode($doc));
-        echo "Avatar: default $body.\n";
-    }
+        'Gender' => ['male' => 1, 'female' => 2][$body] ?? null,
+    ], false); // false: no email needed for test customers; --male/--female also saves the default avatar
+    if ($body !== null) echo "Avatar body: $body.\n";
     echo "Customer added: {$acc['username']} (customer_id {$acc['id']}).\n";
     if ($random) echo "Set its password with: sudo -u www-data php " . __DIR__ . "/set_password.php {$acc['username']}\n";
 } catch (Throwable $e) {
-    fwrite(STDERR, 'Not added: ' . $e->getMessage() . "\n");
+    fwrite(STDERR, 'Not added: ' . ($e instanceof App\Core\ApiException ? $e->messageEn : $e->getMessage()) . "\n");
     exit(1);
 }

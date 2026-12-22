@@ -3,17 +3,21 @@
 namespace App\Services;
 
 use App\Models\AuthAccount;
-use App\Models\User;
+use App\Models\BaseModel;
 use App\Models\Customer;
 use App\Models\Vendor;
+use App\Core\AccountStatus;
+use App\Core\ApiException;
 use App\Core\Database;
 use App\Models\AuthSession;
-use RuntimeException;
+use PDOException;
 
 class AuthService
 {
+    private const MAX_FAILED_LOGINS = 5;
+    private const LOCK_MINUTES = 15;
+
     private AuthAccount $authAccount;
-    private User $user;
     private Customer $customer;
     private Vendor $vendor;
     private AuthSession $authSession;
@@ -21,7 +25,6 @@ class AuthService
     public function __construct()
     {
         $this->authAccount = new AuthAccount();
-        $this->user = new User();
         $this->customer = new Customer();
         $this->vendor = new Vendor();
         $this->authSession = new AuthSession();
@@ -62,289 +65,113 @@ class AuthService
     }
 
     /**
-     * Register User
-     */
-    public function registerUser(
-        array $data
-    ): array {
-
-        $username = trim($data['username'] ?? '');
-        $password = $data['password'] ?? '';
-
-        if ($username === '') {
-            throw new RuntimeException(
-                'Username is required'
-            );
-        }
-
-        if ($password === '') {
-            throw new RuntimeException(
-                'Password is required'
-            );
-        }
-
-        if ($this->usernameExists($username)) {
-            throw new RuntimeException(
-                'Username already exists'
-            );
-        }
-
-        $db = Database::connection();
-
-        try {
-
-            $db->beginTransaction();
-
-            /*
-             * Create User
-             */
-            $userData = [
-                'public_id' => $data['public_id'] ?? null,
-                'username' => $username,
-                'first_name' => $data['first_name'] ?? null,
-                'last_name' => $data['last_name'] ?? null,
-                'display_name' => $data['display_name'] ?? null,
-                'email' => $data['email'] ?? null,
-                'phone' => $data['phone'] ?? null,
-                'user_type' => $data['user_type'] ?? null,
-                'status' => $data['status'] ?? 'active',
-                'login_enabled' => 1,
-                'profile_completed' => 0,
-                'failed_login_attempts' => 0,
-                'roles_id' => $data['roles_id'] ?? null,
-                'profile_type' => $data['profile_type'] ?? null
-            ];
-
-            $this->user->create($userData);
-
-            $userId = (int) $db->lastInsertId();
-
-            /*
-             * Create Auth Account
-             */
-            $this->authAccount->create([
-                'username' => $username,
-                'password_hash' => $this->hashPassword($password),
-                'account_type' => 'user',
-                'user_id' => $userId,
-                'status' => 'active',
-                'login_enabled' => 1,
-                'two_factor_enabled' => 0,
-                'failed_login_attempts' => 0
-            ]);
-
-            $db->commit();
-
-            return [
-                'id' => $userId,
-                'username' => $username,
-                'account_type' => 'user'
-            ];
-
-        } catch (\Throwable $e) {
-
-            if ($db->inTransaction()) {
-                $db->rollBack();
-            }
-
-            throw $e;
-        }
-    }
-
-    /**
      * Register Customer
+     *
+     * Only the fields read by RegistrationValidator are used: a status, role or
+     * account type sent by the client is ignored.
+     *
+     * @param bool $emailRequired false only for cli/add_customer.php
      */
     public function registerCustomer(
-        array $data
+        array $data,
+        bool $emailRequired = true
     ): array {
 
-        $username = trim($data['username'] ?? '');
-        $password = $data['password'] ?? '';
+        $clean = (new RegistrationValidator())->customer($data, $emailRequired);
 
-        if ($username === '') {
-            throw new RuntimeException(
-                'Username is required'
-            );
-        }
+        $result = $this->createAccount(
+            'customer',
+            $this->customer,
+            $clean,
+            ['is_active' => 1],
+            AccountStatus::ACTIVE
+        );
 
-        if ($password === '') {
-            throw new RuntimeException(
-                'Password is required'
-            );
-        }
+        $this->saveDefaultAvatar($result['id'], $clean['Gender']);
 
-        if ($this->usernameExists($username)) {
-            throw new RuntimeException(
-                'Username already exists'
-            );
-        }
-
-        $db = Database::connection();
-
-        try {
-
-            $db->beginTransaction();
-
-            /*
-             * Create Customer
-             */
-            $customerData = [
-                'first_name' => $data['first_name'] ?? null,
-                'last_name' => $data['last_name'] ?? null,
-                'email' => $data['email'] ?? null,
-                'phone' => $data['phone'] ?? null,
-                'Gender' => $data['Gender'] ?? null,
-                'birth_date' => $data['birth_date'] ?? null,
-                'is_active' => 1
-            ];
-
-            $this->customer->create(
-                $customerData
-            );
-
-            $customerId = (int) $db->lastInsertId();
-
-            /*
-             * Create Auth Account
-             */
-            $this->authAccount->create([
-                'username' => $username,
-                'password_hash' => $this->hashPassword($password),
-                'account_type' => 'customer',
-                'customer_id' => $customerId,
-                'status' => 'active',
-                'login_enabled' => 1,
-                'two_factor_enabled' => 0,
-                'failed_login_attempts' => 0
-            ]);
-
-            $db->commit();
-
-            return [
-                'id' => $customerId,
-                'username' => $username,
-                'account_type' => 'customer'
-            ];
-
-        } catch (\Throwable $e) {
-
-            if ($db->inTransaction()) {
-                $db->rollBack();
-            }
-
-            throw $e;
-        }
+        return $result;
     }
 
     /**
-     * Register Vendor
+     * Register Vendor: can sign in, but waits for an admin before renting or selling.
      */
     public function registerVendor(
         array $data
     ): array {
 
-        $username = trim($data['username'] ?? '');
-        $password = $data['password'] ?? '';
+        $clean = (new RegistrationValidator())->vendor($data);
 
-        if ($username === '') {
-            throw new RuntimeException(
-                'Username is required'
+        // Nothing reads the answer today; a future check uses password_verify on the same form.
+        if ($clean['answer_question'] !== null) {
+            $clean['answer_question'] = $this->hashPassword(
+                mb_strtolower($clean['answer_question'])
             );
         }
 
-        if ($password === '') {
-            throw new RuntimeException(
-                'Password is required'
-            );
-        }
+        return $this->createAccount(
+            'vendor',
+            $this->vendor,
+            $clean,
+            ['is_active' => 1, 'Enable_two_factor' => 0],
+            AccountStatus::PENDING
+        );
+    }
 
-        if ($this->usernameExists($username)) {
-            throw new RuntimeException(
-                'Username already exists'
-            );
-        }
+    /**
+     * Writes the profile row and its auth_accounts row together.
+     */
+    private function createAccount(
+        string $type,
+        BaseModel $profile,
+        array $clean,
+        array $fixed,
+        string $status
+    ): array {
+
+        $username = $clean['username'];
+        $passwordHash = $this->hashPassword($clean['password']);
+        unset($clean['username'], $clean['password']);
 
         $db = Database::connection();
 
+        // The email columns have no unique key (old rows may repeat), so two
+        // sign-ups with the same email wait for each other here.
+        $lock = 'xcity_reg_' . md5($type . '|' . mb_strtolower((string) $clean['email']));
+        $stmt = $db->prepare('SELECT GET_LOCK(?, 5)');
+        $stmt->execute([$lock]);
+
+        if ((int) $stmt->fetchColumn() !== 1) {
+            throw ApiException::server();
+        }
+
         try {
+
+            $this->assertNotTaken($type, $username, $clean['email']);
 
             $db->beginTransaction();
 
-            /*
-             * Create Vendor
-             */
-            $vendorData = [
-                'Vendors_com_name' =>
-                    $data['Vendors_com_name'] ?? null,
+            $profile->create($fixed + $clean);
 
-                'Trade_name' =>
-                    $data['Trade_name'] ?? null,
+            $profileId = (int) $db->lastInsertId();
 
-                'com_owner_name' =>
-                    $data['com_owner_name'] ?? null,
-
-                'activity_type_id' =>
-                    $data['activity_type_id'] ?? null,
-
-                'establishment_year' =>
-                    $data['establishment_year'] ?? null,
-
-                'Number_employees' =>
-                    $data['Number_employees'] ?? null,
-
-                'capital' =>
-                    $data['capital'] ?? null,
-
-                'About_company' =>
-                    $data['About_company'] ?? null,
-
-                'email' =>
-                    $data['email'] ?? null,
-
-                'security_question_id' =>
-                    $data['security_question_id'] ?? null,
-
-                'answer_question' =>
-                    $data['answer_question'] ?? null,
-
-                'is_active' => 1,
-
-                'Enable_two_factor' => 0
-            ];
-
-            $this->vendor->create(
-                $vendorData
-            );
-
-            $vendorId = (int) $db->lastInsertId();
-
-            /*
-             * Create Auth Account
-             */
             $this->authAccount->create([
                 'username' => $username,
-                'password_hash' =>
-                    $this->hashPassword($password),
-
-                'account_type' => 'vendor',
-
-                'vendor_id' => $vendorId,
-
-                'status' => 'active',
-
+                'password_hash' => $passwordHash,
+                'account_type' => $type,
+                $type . '_id' => $profileId,
+                'status' => $status,
                 'login_enabled' => 1,
-
                 'two_factor_enabled' => 0,
-
                 'failed_login_attempts' => 0
             ]);
 
             $db->commit();
 
             return [
-                'id' => $vendorId,
+                'id' => $profileId,
                 'username' => $username,
-                'account_type' => 'vendor'
+                'account_type' => $type,
+                'status' => $status
             ];
 
         } catch (\Throwable $e) {
@@ -353,10 +180,74 @@ class AuthService
                 $db->rollBack();
             }
 
+            // The same username was saved between the check and the insert.
+            if (
+                $e instanceof PDOException &&
+                ($e->errorInfo[1] ?? null) === 1062 &&
+                $this->usernameExists($username)
+            ) {
+                throw $this->usernameTaken();
+            }
+
             throw $e;
+
+        } finally {
+            $db->prepare('SELECT RELEASE_LOCK(?)')->execute([$lock]);
         }
     }
 
+    private function assertNotTaken(
+        string $type,
+        string $username,
+        ?string $email
+    ): void {
+
+        if ($this->usernameExists($username)) {
+            throw $this->usernameTaken();
+        }
+
+        $profile = $type === 'vendor' ? $this->vendor : $this->customer;
+
+        if ($email !== null && $profile->where('email', '=', $email)->exists()) {
+            throw RegistrationValidator::fieldError(
+                'email',
+                'EMAIL_TAKEN',
+                'هذا البريد الإلكتروني مسجل بالفعل',
+                'This email is already registered'
+            );
+        }
+    }
+
+    private function usernameTaken(): ApiException
+    {
+        return RegistrationValidator::fieldError(
+            'username',
+            'USERNAME_TAKEN',
+            'اسم المستخدم مستخدم بالفعل',
+            'This username is already taken'
+        );
+    }
+
+    /**
+     * The account is already saved, so a problem here must not fail the sign-up.
+     */
+    private function saveDefaultAvatar(int $customerId, ?int $gender): void
+    {
+        $body = RegistrationValidator::GENDERS[$gender ?? 0];
+
+        if ($body === null) {
+            return;
+        }
+
+        try {
+            (new AvatarProfileService())->put(
+                ['account_type' => 'customer', 'customer_id' => $customerId],
+                json_encode(AvatarProfileService::defaultProfile($body))
+            );
+        } catch (\Throwable $e) {
+            error_log('Default avatar not saved: ' . $e->getMessage());
+        }
+    }
 
     private function createSession(
         int $authId
@@ -406,6 +297,9 @@ class AuthService
         string $password
     ): array {
 
+        $limiter = new RateLimiter();
+        $limiter->hit('login');
+
         $account = $this->authAccount
             ->where(
                 'username',
@@ -415,22 +309,13 @@ class AuthService
             ->first();
 
         if (!$account) {
-            throw new RuntimeException(
-                'Invalid username or password'
-            );
+            // Same work as a real check, so the time does not show which names exist.
+            $this->hashPassword($password);
+
+            throw $this->invalidLogin();
         }
 
-        if (!(bool) $account['login_enabled']) {
-            throw new RuntimeException(
-                'Login is disabled'
-            );
-        }
-
-        if ($account['status'] !== 'active') {
-            throw new RuntimeException(
-                'Account is not active'
-            );
-        }
+        $this->assertNotLocked((int) $account['auth_id']);
 
         if (
             !$this->verifyPassword(
@@ -438,10 +323,31 @@ class AuthService
                 $account['password_hash']
             )
         ) {
-            throw new RuntimeException(
-                'Invalid username or password'
+            $this->countFailedLogin((int) $account['auth_id']);
+
+            throw $this->invalidLogin();
+        }
+
+        // Only told to someone who knows the password.
+        if (
+            !(bool) $account['login_enabled'] ||
+            !AccountStatus::canSignIn($account)
+        ) {
+            throw new ApiException(
+                'ACCOUNT_DISABLED',
+                'هذا الحساب غير مفعل. تواصل مع الإدارة.',
+                'This account is not active. Please contact the mall.',
+                403
             );
         }
+
+        $limiter->giveBack('login');
+
+        Database::connection()->prepare(
+            'UPDATE auth_accounts
+                SET failed_login_attempts = 0, locked_until = NULL, last_login_at = NOW()
+              WHERE auth_id = ?'
+        )->execute([(int) $account['auth_id']]);
 
         $token = $this->createSession(
             (int) $account['auth_id']
@@ -461,6 +367,15 @@ class AuthService
             'account_type' =>
                 $account['account_type'],
 
+            // vendors: active, pending or rejected
+            'status' =>
+                $account['status'],
+
+            'status_reason' =>
+                $account['status'] === AccountStatus::REJECTED
+                    ? (new VendorApprovalService())->lastDecision((int) $account['vendor_id'])['reason'] ?? null
+                    : null,
+
             'user_id' =>
                 $account['user_id'] ?? null,
 
@@ -471,6 +386,54 @@ class AuthService
                 $account['vendor_id'] ?? null
         ];
     }
+
+    private function invalidLogin(): ApiException
+    {
+        return new ApiException(
+            'INVALID_LOGIN',
+            'اسم المستخدم أو كلمة المرور غير صحيحة',
+            'Invalid username or password',
+            401
+        );
+    }
+
+    /**
+     * Times are compared by the database, so PHP and MySQL time zones do not matter.
+     */
+    private function assertNotLocked(int $authId): void
+    {
+        $stmt = Database::connection()->prepare(
+            'SELECT TIMESTAMPDIFF(SECOND, NOW(), locked_until)
+               FROM auth_accounts WHERE auth_id = ? AND locked_until > NOW()'
+        );
+        $stmt->execute([$authId]);
+        $seconds = $stmt->fetchColumn();
+
+        if ($seconds !== false) {
+            throw new ApiException(
+                'ACCOUNT_LOCKED',
+                'تم إيقاف الدخول مؤقتًا بسبب محاولات خاطئة كثيرة. حاول مرة أخرى بعد قليل.',
+                'Too many wrong passwords. Sign-in is paused for a few minutes.',
+                429,
+                [],
+                max(1, (int) $seconds)
+            );
+        }
+    }
+
+    private function countFailedLogin(int $authId): void
+    {
+        // A lock that has ended starts a new count. MySQL applies the SET list in
+        // order, so the second line sees the new counter.
+        Database::connection()->prepare(
+            'UPDATE auth_accounts
+                SET failed_login_attempts = IF(locked_until IS NOT NULL, 1, failed_login_attempts + 1),
+                    locked_until = IF(failed_login_attempts >= ' . self::MAX_FAILED_LOGINS . ',
+                                      NOW() + INTERVAL ' . self::LOCK_MINUTES . ' MINUTE, NULL)
+              WHERE auth_id = ?'
+        )->execute([$authId]);
+    }
+
     public function logout(string $token): bool
     {
         $tokenHash = hash(

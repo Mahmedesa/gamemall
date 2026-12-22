@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Services\AuthService;
+use App\Services\RateLimiter;
 use App\Core\Response;
 use App\Core\Auth;
 use App\Middleware\AuthMiddleware;
@@ -41,37 +42,13 @@ class AuthController
     }
 
     /**
-     * Register User
-     */
-    public function registerUser(): void
-    {
-        try {
-
-            $data = $this->getRequestData();
-
-            $result = $this->authService
-                ->registerUser($data);
-
-            Response::success(
-                $result,
-                'User registered successfully'
-            );
-
-        } catch (Throwable $e) {
-
-            Response::error(
-                $e->getMessage(),
-                400
-            );
-        }
-    }
-
-    /**
      * Register Customer
      */
     public function registerCustomer(): void
     {
         try {
+
+            (new RateLimiter())->hit('register');
 
             $data = $this->getRequestData();
 
@@ -85,10 +62,7 @@ class AuthController
 
         } catch (Throwable $e) {
 
-            Response::error(
-                $e->getMessage(),
-                400
-            );
+            Response::exception($e);
         }
     }
 
@@ -99,6 +73,8 @@ class AuthController
     {
         try {
 
+            (new RateLimiter())->hit('register');
+
             $data = $this->getRequestData();
 
             $result = $this->authService
@@ -106,15 +82,12 @@ class AuthController
 
             Response::success(
                 $result,
-                'Vendor registered successfully'
+                'Vendor registered successfully. The account is waiting for admin approval.'
             );
 
         } catch (Throwable $e) {
 
-            Response::error(
-                $e->getMessage(),
-                400
-            );
+            Response::exception($e);
         }
     }
 
@@ -127,12 +100,13 @@ class AuthController
 
             $data = $this->getRequestData();
 
-            $username = trim(
-                $data['username'] ?? ''
-            );
+            $username = is_string($data['username'] ?? null)
+                ? trim($data['username'])
+                : '';
 
-            $password =
-                $data['password'] ?? '';
+            $password = is_string($data['password'] ?? null)
+                ? $data['password']
+                : '';
 
             if ($username === '') {
 
@@ -166,10 +140,7 @@ class AuthController
 
         } catch (Throwable $e) {
 
-            Response::error(
-                $e->getMessage(),
-                401
-            );
+            Response::exception($e);
         }
     }
 

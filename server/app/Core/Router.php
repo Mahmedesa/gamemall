@@ -125,6 +125,10 @@ class Router
                 $route['action']
             );
 
+        } catch (ApiException $e) {
+
+            Response::fail($e);
+
         } catch (Throwable $e) {
 
             http_response_code(401);
