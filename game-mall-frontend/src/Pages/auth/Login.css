@@ -1,3 +1,4 @@
+@import "../../siteBackground.css";
 * {
     box-sizing: border-box;
 }
@@ -25,7 +26,8 @@ body {
 
     overflow: hidden;
 
-    background-image: url("/images/login-mall.webp");
+    background-color: #05040d;
+    background-image: var(--site-background);
     background-repeat: no-repeat;
     background-size: cover;
     background-position: center center;

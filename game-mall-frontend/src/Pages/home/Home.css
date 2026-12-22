@@ -1,5 +1,6 @@
+@import "../../siteBackground.css";
 /* Home and "page not found" */
-.site-page { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; background: linear-gradient(rgba(5, 4, 13, 0.55), rgba(5, 4, 13, 0.8)), url("/images/login-mall.webp") center / cover #05040d; color: #ffffff; font-family: Arial, Helvetica, sans-serif; }
+.site-page { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; background-color: #05040d; background-image: var(--site-background); background-position: center; background-size: cover; color: #ffffff; font-family: Arial, Helvetica, sans-serif; }
 .site-card { width: 100%; max-width: 560px; padding: 40px 36px; border: 1px solid rgba(168, 85, 247, 0.35); border-radius: 24px; background: rgba(8, 6, 20, 0.88); }
 .site-card h1 { margin: 0 0 12px; font-size: 36px; }
 .site-lead { margin: 0 0 20px; font-size: 18px; line-height: 1.5; }

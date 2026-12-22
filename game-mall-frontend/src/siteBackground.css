@@ -1,0 +1,8 @@
+/* Background of the home, login and sign-up pages.
+   To use a picture: put it in public/images and write url("/images/name.webp") here. */
+:root {
+    --site-background:
+        radial-gradient(circle at 15% 10%, rgba(109, 40, 217, 0.45), transparent 45%),
+        radial-gradient(circle at 85% 90%, rgba(192, 38, 211, 0.28), transparent 45%),
+        linear-gradient(160deg, #120a2e, #05040d 60%, #0d0720);
+}
