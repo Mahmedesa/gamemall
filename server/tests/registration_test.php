@@ -3,7 +3,7 @@
 /**
  * Sign-up, vendor approval, lockout and rate limit, tested over HTTP.
  *
- *   php tests/registration_test.php --dump=path/to/gamemall_final.sql [--port=8091] [--mysql=path/to/mysql]
+ *   php tests/registration_test.php --dump=path/to/gamemall_final.sql [--port=8091] [--mysql=path/to/mysql] [--db-host=127.0.0.1 --db-port=3399]
  *
  * Creates the scratch database xcity_registration_test, applies the migration, starts
  * its own PHP servers on --port and --port + 1, and removes all of it at the end.
@@ -18,11 +18,13 @@ if (PHP_SAPI !== 'cli') {
 const DB = 'xcity_registration_test';
 const PASS = 'Test-Pass-2026';
 
-$opt = getopt('', ['dump:', 'port::', 'mysql::']);
+$opt = getopt('', ['dump:', 'port::', 'mysql::', 'db-host::', 'db-port::']);
 $root = dirname(__DIR__);
 $port = (int) ($opt['port'] ?? 8091);
 $mysql = $opt['mysql'] ?? 'mysql';
 $dump = $opt['dump'] ?? '';
+$dbHost = $opt['db-host'] ?? 'localhost';
+$dbPort = $opt['db-port'] ?? '3306';
 
 if (!is_file($dump)) {
     exit("usage: php tests/registration_test.php --dump=<schema dump.sql>\n");
@@ -85,8 +87,8 @@ function freshLimits(): void
 }
 function import(string $file): void
 {
-    global $mysql;
-    $p = proc_open([$mysql, '-uroot', '-hlocalhost', '--default-character-set=utf8mb4', DB], [0 => ['file', $file, 'r'], 1 => STDOUT, 2 => STDERR], $pipes);
+    global $mysql, $dbHost, $dbPort;
+    $p = proc_open([$mysql, '-uroot', "-h$dbHost", "-P$dbPort", '--default-character-set=utf8mb4', DB], [0 => ['file', $file, 'r'], 1 => STDOUT, 2 => STDERR], $pipes);
     if (!is_resource($p) || proc_close($p) !== 0) {
         throw new RuntimeException("Could not import $file");
     }
@@ -98,7 +100,7 @@ $ownsDb = false;
 $ownsEnv = false;
 
 try {
-    $admin = new PDO('mysql:host=localhost;port=3306;charset=utf8mb4', 'root', '', [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $admin = new PDO("mysql:host=$dbHost;port=$dbPort;charset=utf8mb4", 'root', '', [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
     if ($admin->query("SHOW DATABASES LIKE '" . DB . "'")->fetch()) {
         throw new RuntimeException('Database ' . DB . ' already exists. Drop it first if it is left over from an old run.');
     }
@@ -114,9 +116,9 @@ try {
             import($file);
         }
     }
-    $pdo = new PDO('mysql:host=localhost;port=3306;charset=utf8mb4;dbname=' . DB, 'root', '', [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $pdo = new PDO("mysql:host=$dbHost;port=$dbPort;charset=utf8mb4;dbname=" . DB, 'root', '', [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 
-    file_put_contents("$root/.env", "DB_HOST=localhost\nDB_PORT=3306\nDB_NAME=" . DB . "\nDB_USER=root\nDB_PASSWORD=\n");
+    file_put_contents("$root/.env", "DB_HOST=$dbHost\nDB_PORT=$dbPort\nDB_NAME=" . DB . "\nDB_USER=root\nDB_PASSWORD=\n");
     $ownsEnv = true;
     $log = sys_get_temp_dir() . '/xcity_registration_test.log';
     foreach ([0, 1] as $n) {

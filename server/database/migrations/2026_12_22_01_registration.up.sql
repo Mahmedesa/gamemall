@@ -7,8 +7,16 @@ ALTER TABLE `auth_accounts`
   MODIFY `status` enum('active','pending','suspended','deleted','rejected') NOT NULL DEFAULT 'pending';
 
 -- Already there on the live schema; missing in older local copies.
-ALTER TABLE `shop_vendors_com`
-  ADD COLUMN IF NOT EXISTS `phone` varchar(30) DEFAULT NULL AFTER `email`;
+-- (MySQL has no ADD COLUMN IF NOT EXISTS, so this asks first; works on MariaDB too.)
+SET @add_phone = IF(
+  (SELECT COUNT(*) FROM information_schema.columns
+    WHERE table_schema = DATABASE() AND table_name = 'shop_vendors_com' AND column_name = 'phone') = 0,
+  'ALTER TABLE `shop_vendors_com` ADD COLUMN `phone` varchar(30) DEFAULT NULL AFTER `email`',
+  'DO 0'
+);
+PREPARE add_phone FROM @add_phone;
+EXECUTE add_phone;
+DEALLOCATE PREPARE add_phone;
 
 -- Sign-in and sign-up attempts per IP address (app/Services/RateLimiter.php).
 CREATE TABLE IF NOT EXISTS `auth_rate_limits` (
