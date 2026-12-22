@@ -3474,7 +3474,7 @@ handleProductTransformEnd={handleProductTransformEnd}
                     color: "#d8b4fe",
                     fontSize: "19px",
                 }}>
-                    🚀 زوّد ظهور محلك في GameMall!
+                    🚀 زوّد ظهور محلك في XCity Mall!
                 </h3>
 
                 <p style={{

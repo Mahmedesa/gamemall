@@ -240,7 +240,7 @@ const updateShipping = async () => {
         <div className="vendor-orders-page" dir="rtl">
             <header className="orders-header">
                 <div>
-                    <span className="orders-eyebrow">GAMEMALL / VENDOR</span>
+                    <span className="orders-eyebrow">XCity Mall / VENDOR</span>
                     <h1>إدارة الطلبات</h1>
                     <p>متابعة وإدارة طلبات هذا المحل</p>
                 </div>

@@ -134,7 +134,7 @@ class PaymobService
 
             'items' => [
     [
-        'name' => 'GameMall Payment',
+        'name' => 'XCity Mall Payment',
         'amount' => $amountCents,
         'description' => 'Payment reference: ' . $merchantOrderId,
         'quantity' => 1

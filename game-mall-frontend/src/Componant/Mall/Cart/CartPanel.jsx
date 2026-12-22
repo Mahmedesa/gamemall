@@ -397,7 +397,7 @@ const handleCheckout = async () => {
 
         <h2>تم إنشاء طلبك بنجاح!</h2>
 
-        <p>شكراً لتسوقك في GameMall. طلبك أصبح قيد المراجعة.</p>
+        <p>شكراً لتسوقك في XCity Mall. طلبك أصبح قيد المراجعة.</p>
 
         <div className="checkout-orders">
             <h3>الطلبات الخاصة بك</h3>

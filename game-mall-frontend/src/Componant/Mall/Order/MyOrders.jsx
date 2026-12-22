@@ -333,7 +333,7 @@ const submitStoreReview = async () => {
                     <div className="my-orders-empty">
                         <div>🛍️</div>
                         <h3>لا توجد طلبات حتى الآن</h3>
-                        <p>ابدأ التسوق واستمتع بتجربة GameMall</p>
+                        <p>ابدأ التسوق واستمتع بتجربة XCity Mall</p>
                     </div>
                 ) : (
                     <div className="my-orders-list">

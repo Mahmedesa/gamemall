@@ -188,7 +188,7 @@ function EntranceCanopy() {
                 outlineWidth={0.045}
                 outlineColor="#7c3cff"
             >
-                GAMEMALL
+                XCity Mall
             </Text>
 
             {/* Support columns */}

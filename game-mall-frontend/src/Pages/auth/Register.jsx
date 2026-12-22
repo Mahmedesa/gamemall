@@ -140,9 +140,9 @@ export default function Register() {
             <div className="login-background-glow glow-two"></div>
 
             <header className="login-brand">
-                <div className="brand-icon">G</div>
+                <div className="brand-icon">X</div>
                 <div className="brand-text">
-                    <h1>GAMEMALL</h1>
+                    <h1>XCity Mall</h1>
                     <span>VIRTUAL GAMING MALL</span>
                 </div>
             </header>

@@ -217,7 +217,7 @@ export default function MallDetails() {
                 anchorX="center"
                 anchorY="middle"
             >
-                GAMEMALL
+                XCity Mall
             </Text>
 
         </group>

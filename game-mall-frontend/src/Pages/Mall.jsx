@@ -2542,7 +2542,7 @@ const exitStore = () => {
                         color: "#c4b5fd",
                     }}
                 >
-                    🏬 GAMEMALL ONLINE
+                    🏬 XCity Mall ONLINE
                     <div style={{ marginTop: "5px", color: "#aaa" }}>
                         {avatarPos[1] < 3 ? "الدور الأرضي" : "الدور الثاني"}
                     </div>

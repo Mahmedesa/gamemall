@@ -145,7 +145,7 @@ const handleSubscribe = async () => {
 
                 <div className="ad-brand">
                     <span className="ad-brand-icon">✦</span>
-                    GameMall
+                    XCity Mall
                 </div>
             </header>
 
@@ -161,7 +161,7 @@ const handleSubscribe = async () => {
                     </h1>
 
                     <p>
-                        زوّد ظهور متجرك داخل GameMall، واجذب المزيد من العملاء
+                        زوّد ظهور متجرك داخل XCity Mall، واجذب المزيد من العملاء
                         من خلال الاشتراك في الخدمة الإعلانية.
                     </p>
 
@@ -218,7 +218,7 @@ const handleSubscribe = async () => {
                                 <h3>{packageData.package_name}</h3>
 
                                 <p className="ad-package-subtitle">
-                                    اشتراك إعلاني شهري لمتجرك داخل GameMall
+                                    اشتراك إعلاني شهري لمتجرك داخل XCity Mall
                                 </p>
 
                                 <div className="ad-price">
@@ -263,7 +263,7 @@ const handleSubscribe = async () => {
 
                 <footer className="ad-footer">
                     <span>✦</span>
-                    <p>متجرك يستحق ظهورًا أفضل مع GameMall</p>
+                    <p>متجرك يستحق ظهورًا أفضل مع XCity Mall</p>
                 </footer>
             </main>
         </div>
