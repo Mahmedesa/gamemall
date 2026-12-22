@@ -104,12 +104,6 @@ function Login() {
         navigate("/register");
     };
 
-    const handleSocialLogin = (provider) => {
-        alert(
-            `${provider} login will be available soon.`
-        );
-    };
-
     return (
         <div className={`login-page ${enteringMall ? "mall-entering" : ""}`}>
 
@@ -368,64 +362,6 @@ function Login() {
                             }
                         >
                             Create one
-                        </button>
-
-                    </div>
-
-                    {/* Divider */}
-                    <div className="login-divider">
-
-                        <span></span>
-
-                        <p>OR</p>
-
-                        <span></span>
-
-                    </div>
-
-                    {/* Social Login */}
-                    <div className="social-login">
-
-                        <button
-                            type="button"
-                            onClick={() =>
-                                handleSocialLogin(
-                                    "Google"
-                                )
-                            }
-                            aria-label="Continue with Google"
-                        >
-                            <span className="google-icon">
-                                G
-                            </span>
-                        </button>
-
-                        <button
-                            type="button"
-                            onClick={() =>
-                                handleSocialLogin(
-                                    "Discord"
-                                )
-                            }
-                            aria-label="Continue with Discord"
-                        >
-                            <span>
-                                ◈
-                            </span>
-                        </button>
-
-                        <button
-                            type="button"
-                            onClick={() =>
-                                handleSocialLogin(
-                                    "Steam"
-                                )
-                            }
-                            aria-label="Continue with Steam"
-                        >
-                            <span>
-                                ◉
-                            </span>
                         </button>
 
                     </div>

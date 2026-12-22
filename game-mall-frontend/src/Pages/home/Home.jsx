@@ -1,41 +1,29 @@
-import { useEffect, useState } from "react";
-import { getStatus } from "../../Api/statusApi";
+import { Link } from "react-router-dom";
+import "./Home.css";
 
-function Home() {
-    const [status, setStatus] = useState(null);
-    const [error, setError] = useState(null);
+// TODO(owner): put the public contact here (email, phone or page).
+// While it is empty, no contact line is shown.
+const CONTACT = "";
 
-    useEffect(() => {
-        const loadStatus = async () => {
-            try {
-                const response = await getStatus();
-
-                setStatus(response.data);
-            } catch (error) {
-                console.error(error);
-
-                setError("Failed to connect to API");
-            }
-        };
-
-        loadStatus();
-    }, []);
-
+export default function Home() {
     return (
-        <div>
-            <h1>GameMall</h1>
-
-            {status && (
-                <pre>
-                    {JSON.stringify(status, null, 2)}
-                </pre>
-            )}
-
-            {error && (
-                <p>{error}</p>
-            )}
+        <div className="site-page">
+            <main className="site-card">
+                <h1>XCity Mall</h1>
+                <p className="site-lead">
+                    A virtual shopping mall you can walk through in 3D.
+                </p>
+                <ul>
+                    <li>Create your own avatar and explore the mall.</li>
+                    <li>Visit stores and shop their products.</li>
+                    <li>Vendors can apply to rent and run a store.</li>
+                </ul>
+                <nav className="site-actions" aria-label="Account">
+                    <Link className="primary" to="/login">Log in</Link>
+                    <Link to="/register">Create an account</Link>
+                </nav>
+                {CONTACT && <p className="site-contact">Contact: {CONTACT}</p>}
+            </main>
         </div>
     );
 }
-
-export default Home;

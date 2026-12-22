@@ -77,7 +77,7 @@ const handleMediaChange = (e) => {
             setSuccess("تم إرسال الإعلان للمراجعة بنجاح.");
 
             setTimeout(() => {
-                navigate("/vendor/dashboard");
+                navigate("/vendor");
             }, 1500);
         } catch (err) {
             setError(

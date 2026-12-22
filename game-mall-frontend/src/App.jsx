@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 
 import Home from "./Pages/home/Home";
+import NotFound from "./Pages/home/NotFound";
 import Login from "./Pages/auth/Login";
 import Register from "./Pages/auth/Register";
 import ApprovedVendor from "./Componant/Vendor/ApprovedVendor";
@@ -91,6 +92,9 @@ function App() {
     path="/vendor/store/:storeId/advertisement/add"
     element={<ApprovedVendor><AddAdvertisement /></ApprovedVendor>}
 />
+
+{/* Keep the address list in server/deploy/nginx/xcitymall.conf the same as these routes. */}
+<Route path="*" element={<NotFound />} />
 
             </Routes>
             </Suspense>
