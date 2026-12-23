@@ -1,6 +1,6 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
-import { useEffect, useState, useRef, useMemo } from "react";
+import { Suspense, useEffect, useState, useRef, useMemo } from "react";
 import * as THREE from "three";
 
 import GroundFloor from "../Componant/Mall/GroundFloor";
@@ -3725,6 +3725,10 @@ const exitStore = () => {
                 }}
                 dpr={[1, 1.5]}
             >
+                {/* The scene waits for its own fonts and models here. Without this the whole page is
+                    suspended while they load, and in dev (StrictMode) React then runs the canvas
+                    clean-up again when the page comes back: WebGL is lost and the mall stays white. */}
+                <Suspense fallback={null}>
                 <MallScene
                     groundStores={groundStores}
                     secondStores={secondStores}
@@ -3760,6 +3764,7 @@ const exitStore = () => {
     setCartMessage("");
     setCartMessageType("");
 }}        />
+                </Suspense>
 
                 <OrbitControls
                     ref={controlsRef}
