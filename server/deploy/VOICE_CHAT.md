@@ -3,9 +3,8 @@
 Every step below changes the live server and needs the owner's yes.
 Order matters: the button appears only with step 6.
 
-**2026-12-23: steps 1, 2, 3 and 5 are done** (backup `/var/backups/xcity/2026-12-23-voice-chat`).
-Open: step 4 (nothing sent to 3478 from outside reaches the server yet), then the test with two
-phones, then steps 6 and 7. In step 3 mask the service while installing
+**All steps are done since 2026-12-23** (backups `/var/backups/xcity/2026-12-23-voice-chat` and
+`2026-12-23-voice-web`; the website before it is `web.prev_2026-12-23-voice-web`). In step 3 mask the service while installing
 (`systemctl mask coturn`), so it never runs with its open default settings.
 
 Checked on 2026-12-23 (read only): Ubuntu 24.04, LAN address 50.0.0.209, 2 CPUs, 3.2 GB memory
