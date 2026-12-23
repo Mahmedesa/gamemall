@@ -2094,7 +2094,8 @@ const handleDeleteMusic = async (trackId) => {
                     },
                     {
                         label: "Start Date",
-                        value: rentalInfo.start_date || "—",
+                        // before the first payment there is no lease yet
+                        value: (rentalInfo.end_date && rentalInfo.start_date) || "Starts on the payment date",
                     },
                     {
                         label: "End Date",
@@ -2189,9 +2190,8 @@ const handleDeleteMusic = async (trackId) => {
                                     margin: "8px 0 0",
                                     lineHeight: 1.6,
                                 }}>
-                                    The contract end date has not been
-                                    provided by the server. Remaining
-                                    days cannot be calculated.
+                                    The lease starts on the day the rent is
+                                    paid. Each payment covers one month.
                                 </p>
                             )}
                         </div>

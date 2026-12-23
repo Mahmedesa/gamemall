@@ -2461,6 +2461,17 @@ public function startAdvertisementPaymobPayment(
  * All operations run inside one database transaction.
  * Repeated successful webhooks can safely complete unfinished activation.
  */
+/**
+ * The lease starts on the day of payment as the calendar shows it in the mall
+ * (Cairo). The server clock is UTC, so just after midnight its date is a day behind.
+ */
+public static function leaseStartDate(string $paidAt): string
+{
+    return (new \DateTimeImmutable($paidAt))
+        ->setTimezone(new \DateTimeZone('Africa/Cairo'))
+        ->format('Y-m-d');
+}
+
 public function markRentPaymentAsPaidByOrderId(
     string $orderId,
     string $transactionId
@@ -2819,7 +2830,7 @@ $addMonthsClamped = static function (
 if ($isFirstPayment) {
 
     // Contract starts on the successful payment date.
-    $contractStartDate = substr($paidAt, 0, 10);
+    $contractStartDate = self::leaseStartDate($paidAt);
 
     $periodStartDate = $contractStartDate;
 
