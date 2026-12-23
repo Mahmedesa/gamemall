@@ -30,6 +30,7 @@ import CartPanel from "../Componant/Mall/Cart/CartPanel";
 import MyOrders from "../Componant/Mall/Order/MyOrders";
 import { API_ROOT, SERVER_ROOT } from "../Api/serverBase";
 import VoiceChat from "../Componant/Mall/VoiceChat";
+import useMallSound from "../Componant/Mall/useMallSound";
 import MallAdvertisements from "../Componant/Mall/MallAdvertisements";
 import OtherPlayers, { useMallPresence } from "../Componant/Mall/OtherPlayers";
 
@@ -1392,7 +1393,6 @@ const [storeReviewsSummary, setStoreReviewsSummary] = useState({
 const [reviewsLoading, setReviewsLoading] = useState(false);
 const [reviewsError, setReviewsError] = useState("");
 const [showStoreReviews, setShowStoreReviews] = useState(false);
-const [isMusicEnabled, setIsMusicEnabled] = useState(true);
 const [rentalLoading, setRentalLoading] = useState(false);
 const [rentalMessage, setRentalMessage] = useState("");
 const [rentalMessageType, setRentalMessageType] = useState("");
@@ -1411,11 +1411,7 @@ const [rentalRequest, setRentalRequest] = useState(null);
         scene: isInsideStore && activeStore ? `store:${activeStore.storeId}` : "mall",
     });
     const controlsRef = useRef(null);
-    const audioRef = useRef(null);
 
-const hasUserInteractedRef = useRef(false);
-const currentTrackIdRef = useRef(null);
-const latestServerPositionRef = useRef(0);
     const storesRef = useRef([]);
 
     // باقي الكود...
@@ -1611,273 +1607,10 @@ const canMove = useMemo(() => {
     };
 
 
-// ==========================================
-// BACKGROUND MUSIC SYSTEM
-// ==========================================
-
-// ==========================================
-// SYNCHRONIZED BACKGROUND MUSIC SYSTEM
-// ==========================================
-
-// 1) مزامنة الموسيقى مع السيرفر
-useEffect(() => {
-    let cancelled = false;
-    let intervalId = null;
-    let requestInProgress = false;
-
-    const audio = audioRef.current;
-    if (!audio) return;
-
-    const storeId =
-        isInsideStore && activeStore?.storeId
-            ? Number(activeStore.storeId)
-            : null;
-
-    const playbackUrl = storeId
-        ? `${API_BASE_URL}/api/audio/playback?scope=store&store_id=${encodeURIComponent(storeId)}`
-        : `${API_BASE_URL}/api/audio/playback?scope=mall`;
-
-    // نبدأ مزامنة جديدة عند الانتقال بين المول والمتجر
-    currentTrackIdRef.current = null;
-
-    const playAudio = async () => {
-        if (!audio.src) return;
-
-        try {
-            await audio.play();
-        } catch (error) {
-            // المتصفح قد يمنع التشغيل التلقائي قبل تفاعل المستخدم
-            // سنعيد المحاولة عند أول تفاعل من المستخدم
-        }
-    };
-
-    const syncPlayback = async () => {
-        if (cancelled || requestInProgress) return;
-        // the song keeps playing locally between checks; no need to ask the server
-        // while the tab is hidden
-        if (document.hidden && currentTrackIdRef.current !== null) return;
-
-        requestInProgress = true;
-
-        const requestStartedAt = performance.now();
-
-        try {
-            const response = await fetch(playbackUrl, {
-                method: "GET",
-                headers: {
-                    Accept: "application/json",
-                },
-                cache: "no-store",
-            });
-
-            if (!response.ok) {
-                throw new Error(`Audio API error: ${response.status}`);
-            }
-
-            const result = await response.json();
-
-            if (cancelled) return;
-
-            if (!result.success) {
-                throw new Error(
-                    result.message || "Failed to fetch audio playback"
-                );
-            }
-
-            const data = result.data;
-            const track = data?.track;
-
-            // لا توجد أغنية متاحة في الـ Playlist
-            if (!track || !track.file_path) {
-                audio.pause();
-                audio.removeAttribute("src");
-                audio.load();
-
-                currentTrackIdRef.current = null;
-                latestServerPositionRef.current = 0;
-
-                return;
-            }
-
-            const trackId = Number(track.track_id);
-            const serverPosition = Math.max(
-                0,
-                Number(data.position) || 0
-            );
-
-            const duration = Number(track.duration) || 0;
-
-            const requestEndedAt = performance.now();
-            const requestDuration =
-                (requestEndedAt - requestStartedAt) / 1000;
-
-            // نضيف نصف وقت الطلب لتعويض تأخير الشبكة
-            let correctedPosition =
-                serverPosition + requestDuration / 2;
-
-            if (duration > 0) {
-                correctedPosition = Math.min(
-                    correctedPosition,
-                    Math.max(0, duration - 0.1)
-                );
-            }
-
-            latestServerPositionRef.current = correctedPosition;
-
-            const isNewTrack =
-                currentTrackIdRef.current !== trackId;
-
-            // تغيير مصدر الصوت فقط عند تغيير الأغنية
-            if (isNewTrack) {
-                currentTrackIdRef.current = trackId;
-
-                const cleanPath = String(track.file_path).replace(
-                    /^\/+/,
-                    ""
-                );
-
-                const audioUrl = `${SERVER_BASE_URL}/${cleanPath}`;
-
-                audio.pause();
-
-                audio.src = audioUrl;
-                audio.load();
-
-                const applyPositionAndPlay = async () => {
-                    if (cancelled) return;
-
-                    try {
-                        const targetPosition =
-                            latestServerPositionRef.current;
-
-                        if (Number.isFinite(targetPosition)) {
-                            audio.currentTime = targetPosition;
-                        }
-                    } catch (error) {
-                        // نتجاهل أي خطأ مؤقت في ضبط موضع الصوت
-                    }
-
-                    await playAudio();
-                };
-
-                if (audio.readyState >= 1) {
-                    await applyPositionAndPlay();
-                } else {
-                    audio.addEventListener(
-                        "loadedmetadata",
-                        applyPositionAndPlay,
-                        { once: true }
-                    );
-                }
-
-                return;
-            }
-
-            // نفس الأغنية: نراجع الفرق بين موضع السيرفر والمتصفح
-            if (audio.readyState >= 1) {
-                const currentPosition = audio.currentTime;
-                const difference = Math.abs(
-                    currentPosition - correctedPosition
-                );
-
-                // نصحح المزامنة فقط لو الفرق أكبر من 1.5 ثانية
-                if (difference > 1.5) {
-                    try {
-                        audio.currentTime = correctedPosition;
-                    } catch (error) {
-                        // نتجاهل الخطأ ونحاول في المزامنة التالية
-                    }
-                }
-            }
-
-            // لو الصوت متوقف نحاول تشغيله مرة أخرى
-            if (audio.paused) {
-                await playAudio();
-            }
-        } catch (error) {
-            if (!cancelled) {
-                console.error("Audio synchronization error:", error);
-            }
-        } finally {
-            requestInProgress = false;
-        }
-    };
-
-    // أول مزامنة فور الدخول
-    syncPlayback();
-
-    // تحديث حالة التشغيل من السيرفر كل 15 ثانية (الأغنية شغالة محليًا بين المرات؛
-    // كل 3 ثواني كان بيزحم الخط البطيء)
-    intervalId = window.setInterval(syncPlayback, 15000);
-
-    return () => {
-        cancelled = true;
-
-        if (intervalId) {
-            window.clearInterval(intervalId);
-        }
-
-        audio.pause();
-        audio.removeAttribute("src");
-        audio.load();
-
-        currentTrackIdRef.current = null;
-    };
-}, [isInsideStore, activeStore?.storeId]);
-
-
-// 2) التحكم في كتم الصوت محليًا فقط
-useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-
-    audio.muted = !isMusicEnabled;
-}, [isMusicEnabled]);
-
-
-// 3) إعادة محاولة التشغيل بعد أول تفاعل من المستخدم
-useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-
-    const handleUserInteraction = async () => {
-        hasUserInteractedRef.current = true;
-
-        if (!audio.src) return;
-
-        try {
-            // نستخدم آخر موضع وصلنا له من السيرفر
-            if (audio.readyState >= 1) {
-                const targetPosition =
-                    latestServerPositionRef.current;
-
-                if (Number.isFinite(targetPosition)) {
-                    const difference = Math.abs(
-                        audio.currentTime - targetPosition
-                    );
-
-                    if (difference > 1.5) {
-                        audio.currentTime = targetPosition;
-                    }
-                }
-            }
-
-            await audio.play();
-        } catch (error) {
-            // قد يظل المتصفح مانعًا للتشغيل؛ ستتم إعادة المحاولة لاحقًا
-        }
-    };
-
-    window.addEventListener("pointerdown", handleUserInteraction);
-    window.addEventListener("keydown", handleUserInteraction);
-    window.addEventListener("touchstart", handleUserInteraction);
-
-    return () => {
-        window.removeEventListener("pointerdown", handleUserInteraction);
-        window.removeEventListener("keydown", handleUserInteraction);
-        window.removeEventListener("touchstart", handleUserInteraction);
-    };
-}, []);
+// the welcome, the mall music and the stores' sound
+const { audioRef, isMusicEnabled, setIsMusicEnabled } = useMallSound(
+    isInsideStore && activeStore?.storeId ? Number(activeStore.storeId) : null
+);
 
     /* Fetch Stores */
     useEffect(() => {        const fetchAllStores = async () => {

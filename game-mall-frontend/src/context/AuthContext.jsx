@@ -27,6 +27,9 @@ export function AuthProvider({ children }) {
 
         const authData = response.data.data;
 
+        // a new visit: the mall says its welcome again (Componant/Mall/useMallSound.js)
+        sessionStorage.removeItem("xcity_mall_greeted");
+
         localStorage.setItem(
             "gamemall_token",
             authData.token
