@@ -8,8 +8,8 @@ const SERVER_BASE_URL = import.meta.env.VITE_SERVER_BASE_URL;
 | Sound of the mall and the stores (tracks come from /api/audio)
 |--------------------------------------------------------------------------
 | - A track shorter than GREETING_MAX_SECONDS is a spoken greeting. It plays
-|   once, from its start: the mall's once per visit (again after a new login),
-|   a store's once each time the customer walks in.
+|   once, from its start: the mall's each time the mall page is opened or
+|   refreshed, a store's each time the customer walks in.
 | - Longer tracks are music. They loop on the server's shared timeline, so
 |   everybody hears the same moment (/api/audio/playback).
 | Moving, clicking and typing never move a sound that is already playing.
@@ -18,7 +18,6 @@ const GREETING_MAX_SECONDS = 30;
 const SYNC_MS = 15000;
 const RETRY_MS = 60000;
 const SOUND_ON_KEY = "xcity_mall_sound"; // localStorage: "off" when the customer muted it
-const GREETED_KEY = "xcity_mall_greeted"; // sessionStorage; AuthContext clears it on login
 
 const isGreeting = (track) => Number(track?.duration) > 0 && Number(track.duration) < GREETING_MAX_SECONDS;
 
@@ -35,6 +34,8 @@ export default function useMallSound(storeId) {
     const enabledRef = useRef(isMusicEnabled);
     // starts what should be playing now if the browser (or mute) held it back
     const resumeRef = useRef(() => {});
+    // the mall's greeting was heard since this page was opened
+    const greetedRef = useRef(false);
 
     useEffect(() => {
         const audio = audioRef.current;
@@ -120,7 +121,7 @@ export default function useMallSound(storeId) {
         };
 
         const onPlaying = () => {
-            if (current?.greeting && !storeId) sessionStorage.setItem(GREETED_KEY, "1");
+            if (current?.greeting && !storeId) greetedRef.current = true;
         };
         const onFinished = () => {
             current = null;
@@ -134,7 +135,7 @@ export default function useMallSound(storeId) {
         };
 
         const start = async () => {
-            if (storeId || !sessionStorage.getItem(GREETED_KEY)) {
+            if (storeId || !greetedRef.current) {
                 try {
                     const tracks = await getData(storeId ? `/api/audio/store?store_id=${storeId}` : "/api/audio/mall");
                     if (cancelled) return;

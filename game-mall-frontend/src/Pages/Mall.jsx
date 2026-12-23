@@ -2220,6 +2220,31 @@ const exitStore = () => {
             {showPlayerPanel ? "✕ إغلاق لوحة اللاعب" : "👤"}
         </button>
 
+        {/* a muted mall is silent without a visible reason, so say it and offer the way back */}
+        {!isMusicEnabled && !showPlayerPanel && (
+            <button
+                type="button"
+                onClick={() => setIsMusicEnabled(true)}
+                style={{
+                    position: "absolute",
+                    top: "58px",
+                    left: 0,
+                    whiteSpace: "nowrap",
+                    padding: "10px 14px",
+                    borderRadius: "12px",
+                    background: "rgba(185,28,28,0.95)",
+                    border: "1px solid rgba(252,165,165,0.8)",
+                    color: "#fff",
+                    cursor: "pointer",
+                    fontSize: "14px",
+                    fontWeight: "bold",
+                    boxShadow: "0 4px 15px rgba(0,0,0,0.4)",
+                }}
+            >
+                🔇 الصوت مقفول، اضغط لتشغيله
+            </button>
+        )}
+
         {/* Dashboard Content */}
             <div
                 style={{
@@ -2307,7 +2332,10 @@ const exitStore = () => {
 
                     <button
     type="button"
-    onClick={() => setIsMusicEnabled((prev) => !prev)}
+    onClick={(event) => {
+        event.currentTarget.blur(); // or the next Space / Enter would switch it again
+        setIsMusicEnabled((prev) => !prev);
+    }}
     style={{
         ...playerButtonStyle,
         background: isMusicEnabled
