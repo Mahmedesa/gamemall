@@ -91,6 +91,25 @@ try {
     $check('vendors cannot use voice chat', $code(fn() => $voice->start(['account_type' => 'vendor'] + $user(6), $at(0, 0) + ['client_key' => $key(6)])) === 403);
     $check('a wrong place or key is refused', $code(fn() => $start(6, $at(0, 0, ['scope' => 'moon']))) === 422 && $code(fn() => $voice->start($user(6), $at(0, 0) + ['client_key' => 'x'])) === 422);
 
+    $voice->sendSignal($user(1), $a, $b, 'OFFER', ['x' => 1]);
+    $poll = $voice->updatePosition($user(2), $b, $at(2, -49, ['poll' => 1]));
+    $check('one call updates the place and returns who is near and the messages', $poll['updated'] && count($poll['customers']) === 1 && (int) $poll['customers'][0]['presence_id'] === $a && count($poll['signals']) === 1, $poll);
+    $check('a presence the server dropped answers updated = false', $voice->updatePosition($user(2), 999999, $at(2, -49, ['poll' => 1])) === ['updated' => false, 'presence_id' => 999999]);
+
+    $setEnv = function (array $values): void { foreach ($values as $k => $v) { $_ENV[$k] = $v; } };
+    $setEnv(['APP_ENV' => 'local', 'VOICE_TURN_URLS' => '', 'VOICE_TURN_SECRET' => '', 'VOICE_TURN_TTL' => '']);
+    $check('without TURN: direct calls, on a local server only', $voice->iceServers($user(1)) === ['ice_servers' => [], 'relay_only' => false, 'ttl' => 3600]);
+    $setEnv(['APP_ENV' => 'production']);
+    $check('a real server without TURN refuses, so no IP address leaks', $code(fn() => $voice->iceServers($user(1))) === 503);
+    $setEnv(['VOICE_TURN_URLS' => 'turn:a.test:3478?transport=udp, turn:a.test:3478?transport=tcp', 'VOICE_TURN_SECRET' => 'test-secret', 'VOICE_TURN_TTL' => '600']);
+    $ice = $voice->iceServers($user(1));
+    $turn = $ice['ice_servers'][0];
+    [$expires, $who] = explode(':', $turn['username']);
+    $check('TURN: relay only, both addresses, a password coturn accepts that ends in 10 minutes',
+        $ice['relay_only'] && count($turn['urls']) === 2 && $turn['urls'][1] === 'turn:a.test:3478?transport=tcp' && $who === '901'
+        && abs((int) $expires - time() - 600) <= 2 && $turn['credential'] === base64_encode(hash_hmac('sha1', $turn['username'], 'test-secret', true)), $ice);
+    $check('the secret itself is never sent', !str_contains(json_encode($ice), 'test-secret'));
+
     $voice->updatePosition($user(2), $b, $at(20, -49));
     $check('walking away ends being near', $voice->nearby($user(1), $a)['count'] === 0);
 

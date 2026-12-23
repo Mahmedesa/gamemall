@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\VoicePresence;
 use App\Models\VoiceSignal;
+use RuntimeException;
 
 class VoiceService
 {
@@ -37,7 +38,46 @@ class VoiceService
     }
 
     /**
-     * Update customer avatar position.
+     * The TURN/STUN servers for a call.
+     *
+     * With VOICE_TURN_URLS and VOICE_TURN_SECRET set, the customer gets a name and password
+     * that stop working after VOICE_TURN_TTL seconds (coturn "use-auth-secret"), and relay_only
+     * tells the client to send the sound only through our server, so that strangers never learn
+     * each other's IP address. Without TURN, calls go directly between the two devices; that is
+     * for local tests only and refused unless APP_ENV=local.
+     */
+    public function iceServers(array $authUser): array
+    {
+        $env = static fn(string $key): string => trim((string) ($_ENV[$key] ?? getenv($key)));
+        $urls = array_values(array_filter(array_map('trim', explode(',', $env('VOICE_TURN_URLS')))));
+        $secret = $env('VOICE_TURN_SECRET');
+
+        if ($urls && $secret !== '') {
+            $ttl = min(86400, max(60, (int) ($env('VOICE_TURN_TTL') ?: 3600)));
+            $username = (time() + $ttl) . ':' . (int) ($authUser['auth_id'] ?? 0);
+
+            return [
+                'ice_servers' => [[
+                    'urls' => $urls,
+                    'username' => $username,
+                    'credential' => base64_encode(hash_hmac('sha1', $username, $secret, true)),
+                ]],
+                'relay_only' => true,
+                'ttl' => $ttl,
+            ];
+        }
+
+        if ($env('APP_ENV') !== 'local') {
+            error_log('Voice chat: VOICE_TURN_URLS and VOICE_TURN_SECRET are not set.');
+            throw new RuntimeException('Voice chat is not available.', 503);
+        }
+
+        return ['ice_servers' => [], 'relay_only' => false, 'ttl' => 3600];
+    }
+
+    /**
+     * Update customer avatar position. With "poll" the answer also has who is near and the
+     * waiting messages, so a client needs one request a second and not three.
      */
     public function updatePosition(
         array $authUser,
@@ -50,10 +90,17 @@ class VoiceService
             $data
         );
 
-        return [
+        $result = [
             'updated' => $updated,
             'presence_id' => $presenceId,
         ];
+
+        if ($updated && !empty($data['poll'])) {
+            $result['customers'] = $this->presence->getNearby($presenceId, $authUser);
+            $result['signals'] = $this->signals->getPendingSignals($presenceId, $authUser);
+        }
+
+        return $result;
     }
 
     /**

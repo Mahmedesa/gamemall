@@ -234,7 +234,8 @@ class VoiceSignal
 
     /**
      * Get pending signals addressed to the authenticated customer.
-     * Signals are consumed once.
+     * Signals are consumed once. No FOR UPDATE: it also locked both customers' presence rows,
+     * and two customers asking at the same moment could deadlock. A client asks one at a time.
      */
     public function getPendingSignals(
         int $receiverPresenceId,
@@ -289,7 +290,6 @@ class VoiceSignal
 
     ORDER BY s.signal_id ASC
     LIMIT 100
-    FOR UPDATE
 ");
 
 $stmt->execute([

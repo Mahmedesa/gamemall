@@ -95,6 +95,7 @@ private function handleError(Throwable $e): void
         404,
         409,
         422,
+        503,
     ];
 
     if (in_array($code, $allowedStatuses, true)) {
@@ -141,6 +142,24 @@ private function handleError(Throwable $e): void
                 $result,
                 'Voice chat started successfully.',
                 201
+            );
+
+        } catch (Throwable $e) {
+            $this->handleError($e);
+        }
+    }
+
+    /**
+     * GET /api/voice/ice
+     */
+    public function iceServers(): void
+    {
+        try {
+            header('Cache-Control: no-store');
+
+            Response::success(
+                $this->voiceService->iceServers($this->getAuthUser()),
+                'Voice connection settings retrieved successfully.'
             );
 
         } catch (Throwable $e) {

@@ -1249,7 +1249,18 @@ $router->post(
     ]
 );
 
-// Update avatar position
+// TURN/STUN servers for a call, with a password that expires
+$router->get(
+    '/api/voice/ice',
+    [VoiceController::class, 'iceServers'],
+    [
+        VoiceChatMiddleware::class,
+        AuthMiddleware::class,
+        [RoleMiddleware::class, 'customer']
+    ]
+);
+
+// Update avatar position ("poll": also returns who is near and the waiting messages)
 $router->post(
     '/api/voice/position',
     [VoiceController::class, 'updatePosition'],
