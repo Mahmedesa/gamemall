@@ -19,15 +19,20 @@ denied-peer-ip=0.0.0.0-255.255.255.255
 denied-peer-ip=::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
 allowed-peer-ip=SERVER_LAN_IP
 no-multicast-peers
+no-tcp-relay
 
 # one customer: at most 6 calls, each may try UDP and TCP
 user-quota=24
 total-quota=200
+# bytes per second: one call, and all calls together
+max-bps=20000
+bps-capacity=4000000
 stale-nonce=600
 
 # the sound itself is always encrypted between the customers (DTLS-SRTP)
 no-tls
 no-dtls
 no-cli
+no-software-attribute
 syslog
 simple-log
