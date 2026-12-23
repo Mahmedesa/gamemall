@@ -1,0 +1,33 @@
+# coturn for the mall's voice chat -> /etc/turnserver.conf (owner root:turnserver, mode 640).
+# Both customers always use this relay, so the sound goes customer -> relay -> relay -> customer.
+# Only port 3478 (UDP and TCP) must be reachable from outside; the relay ports below are used
+# inside this machine only. No public address is needed here, so a changed ddns address is fine.
+listening-port=3478
+listening-ip=SERVER_LAN_IP
+relay-ip=SERVER_LAN_IP
+min-port=49160
+max-port=49359
+
+fingerprint
+realm=xcitymall.ddns.net
+use-auth-secret
+# the same value as VOICE_TURN_SECRET in server/.env (openssl rand -hex 32); never commit it
+static-auth-secret=
+
+# The relay may reach only itself: never the LAN, the database or the internet.
+denied-peer-ip=0.0.0.0-255.255.255.255
+denied-peer-ip=::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+allowed-peer-ip=SERVER_LAN_IP
+no-multicast-peers
+
+# one customer: at most 6 calls, each may try UDP and TCP
+user-quota=24
+total-quota=200
+stale-nonce=600
+
+# the sound itself is always encrypted between the customers (DTLS-SRTP)
+no-tls
+no-dtls
+no-cli
+syslog
+simple-log
