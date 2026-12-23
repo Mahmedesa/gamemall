@@ -28,6 +28,7 @@ use App\Controllers\TryOnController;
 use App\Controllers\PresenceController;
 use App\Controllers\NotificationController;
 use App\Controllers\AdvertisementController;
+use App\Controllers\VoiceController;
 
 /** @var App\Core\Router $router */
 
@@ -1228,6 +1229,74 @@ $router->get(
     '/api/audio/playback',
     [AudioController::class, 'playback']
 );
+
+
+/*
+|--------------------------------------------------------------------------
+| VOICE CHAT ROUTES
+|--------------------------------------------------------------------------
+*/
+
+// Start microphone and voice presence
+$router->post(
+    '/api/voice/start',
+    [VoiceController::class, 'start'],
+    [
+        AuthMiddleware::class,
+        [RoleMiddleware::class, 'customer']
+    ]
+);
+
+// Update avatar position
+$router->post(
+    '/api/voice/position',
+    [VoiceController::class, 'updatePosition'],
+    [
+        AuthMiddleware::class,
+        [RoleMiddleware::class, 'customer']
+    ]
+);
+
+// Get nearby customers
+$router->get(
+    '/api/voice/nearby',
+    [VoiceController::class, 'nearby'],
+    [
+        AuthMiddleware::class,
+        [RoleMiddleware::class, 'customer']
+    ]
+);
+
+// Send WebRTC signal
+$router->post(
+    '/api/voice/signal/send',
+    [VoiceController::class, 'sendSignal'],
+    [
+        AuthMiddleware::class,
+        [RoleMiddleware::class, 'customer']
+    ]
+);
+
+// Receive WebRTC signals
+$router->get(
+    '/api/voice/signal/receive',
+    [VoiceController::class, 'receiveSignals'],
+    [
+        AuthMiddleware::class,
+        [RoleMiddleware::class, 'customer']
+    ]
+);
+
+// Stop microphone and remove presence
+$router->post(
+    '/api/voice/stop',
+    [VoiceController::class, 'stop'],
+    [
+        AuthMiddleware::class,
+        [RoleMiddleware::class, 'customer']
+    ]
+);
+
 
 // ============================================================
 // WEB / MOBILE PARITY: 3D TRY-ON, AVATAR PROFILE, SIZE CHARTS

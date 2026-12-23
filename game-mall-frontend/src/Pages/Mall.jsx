@@ -29,10 +29,17 @@ import { createStoreLayout } from "../Componant/Mall/StoreLayout";
 import CartPanel from "../Componant/Mall/Cart/CartPanel";
 import MyOrders from "../Componant/Mall/Order/MyOrders";
 import { API_ROOT, SERVER_ROOT } from "../Api/serverBase";
+import VoiceChat from "../Componant/Mall/VoiceChat";
 import MallAdvertisements from "../Componant/Mall/MallAdvertisements";
 import OtherPlayers, { useMallPresence } from "../Componant/Mall/OtherPlayers";
 
 
+
+// The customer starts outside the door and walks into the mall on their own.
+const MALL_ENTRANCE_SPAWN = [0, 0, -72];
+const MALL_ENTRANCE_INSIDE = [0, 0, -50]; // must stay > -53 for the collision check
+const INTRO_JOYSTICK = { x: 0, z: -1 };    // same input as the touch joystick: straight ahead
+const INTRO_TIMEOUT = 12;                  // seconds, then the avatar is placed inside
 
 const API_BASE_URL = API_ROOT;
 const SERVER_BASE_URL = SERVER_ROOT;
@@ -262,7 +269,7 @@ function CameraFollower({ avatarMeshRef, controlsRef, isInsideStore = false, act
 
         if (isInsideStore) {
             controls.maxPolarAngle = 1.15;
-            controls.maxDistance = 9;
+            controls.maxDistance = 6;
             const rot = Number(activeStore?.rotation) || 0;
             const cosR = Math.cos(rot), sinR = Math.sin(rot);
             const spos = activeStore?.position || [0, 0, 0];
@@ -300,7 +307,7 @@ function CameraFollower({ avatarMeshRef, controlsRef, isInsideStore = false, act
             settleFrames.current = 0;
         } else {
             controls.maxPolarAngle = Math.PI / 2.05;
-            controls.maxDistance = 40;
+            controls.maxDistance = 12;
         }
 
         controls.update();
@@ -470,6 +477,34 @@ function EscalatorController({
                 targetPos[2]
             );
 
+            onComplete();
+        }
+    });
+
+    return null;
+}
+
+/* =========================================================
+   INTRO WALK (from outside the door into the mall)
+========================================================= */
+
+function IntroWalkController({ active, avatarMeshRef, target, onComplete }) {
+    const elapsed = useRef(0);
+
+    useFrame((_, delta) => {
+        const mesh = avatarMeshRef.current;
+        if (!active || !mesh) return;
+
+        // the avatar walks by itself (INTRO_JOYSTICK); this only watches for the arrival
+        elapsed.current += Math.min(delta, 0.05);
+
+        const arrived = mesh.position.z >= target[2];
+
+        if (arrived || elapsed.current > INTRO_TIMEOUT) {
+            // stuck on the way: place it inside
+            if (!arrived) mesh.position.set(target[0], target[1], target[2]);
+
+            elapsed.current = 0;
             onComplete();
         }
     });
@@ -887,6 +922,8 @@ function MallScene({
     joystickInput,
     activeStore,
     onExitStore,
+    introActive,
+    onIntroComplete,
     avatarCustomization,
     isInsideStore,
     avatarStartPosition,
@@ -926,6 +963,12 @@ function MallScene({
             <MallDetails />
             <MallAdvertisements />
 
+            {/* ground outside the entrance */}
+            <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, -76]}>
+                <planeGeometry args={[70, 40]} />
+                <meshStandardMaterial color="#1b2030" roughness={0.9} />
+            </mesh>
+
             <OtherPlayers players={otherPlayers} />
 
             <Avatar 
@@ -949,6 +992,13 @@ function MallScene({
                 targetPos={targetPos}
                 avatarMeshRef={avatarMeshRef}
                 onComplete={onEscalatorComplete}
+            />
+
+            <IntroWalkController
+                active={introActive}
+                avatarMeshRef={avatarMeshRef}
+                target={MALL_ENTRANCE_INSIDE}
+                onComplete={onIntroComplete}
             />
 
             {/* Fountain */}
@@ -1289,8 +1339,9 @@ const vendorStoreId = user?.store_id; // أو المعرف الخاص بمحله
         z: 0,
     });
 
-    // فوق، جنب ثوابت السلالم
-const MALL_ENTRANCE_SPAWN = [0, 0,-50]; // عدّل z حسب مكان الباب (جوه الباب بشوية)
+    const [isIntroWalking, setIsIntroWalking] = useState(true);
+    // the browser dropped the 3D picture (WebGL context); a message shows until it is back
+    const [is3DLost, setIs3DLost] = useState(false);
     const [avatarStartPosition] = useState(MALL_ENTRANCE_SPAWN);
 const [avatarPos, setAvatarPos] = useState(MALL_ENTRANCE_SPAWN);
 
@@ -1366,6 +1417,26 @@ const latestServerPositionRef = useRef(0);
 
     // باقي الكود...
     storesRef.current = [...groundStores, ...secondStores];
+
+    // where the player is right now (read by VoiceChat)
+    const positionRef = useRef({
+        scope: "mall",
+        floor: "ground",
+        x: MALL_ENTRANCE_SPAWN[0],
+        y: MALL_ENTRANCE_SPAWN[1],
+        z: MALL_ENTRANCE_SPAWN[2],
+    });
+
+    useEffect(() => {
+        positionRef.current = {
+            scope: isInsideStore ? "store" : "mall",
+            storeId: activeStore?.storeId,
+            floor: avatarPos[1] < 3 ? "ground" : "second",
+            x: avatarPos[0],
+            y: avatarPos[1],
+            z: avatarPos[2],
+        };
+    }, [avatarPos, isInsideStore, activeStore]);
 
 
 const [storeLayout, setStoreLayout] = useState(null);
@@ -1499,6 +1570,13 @@ const canMove = useMemo(() => {
     isInsideStore,
     storeLayout,
 ]);
+
+    // while the avatar walks in, only the corridor through the door is open
+    const canMoveNow = useMemo(() => {
+        if (!isIntroWalking) return canMove;
+
+        return (p) => Math.abs(p[0]) <= 8 && p[2] >= -85 && p[2] <= -45;
+    }, [isIntroWalking, canMove]);
     /*
      * بروفايل الأفاتار: نسخة المتصفح + نسخة السيرفر (GET /api/customer/avatar)،
      * والأحدث (updatedAt) هو اللي بيكسب، زي تطبيق الموبايل بالظبط.
@@ -1889,7 +1967,7 @@ useEffect(() => {
     const handleAvatarMove = (avatarPos, meshRef) => {
         avatarMeshRef.current = meshRef;
 
-        if (isTransitioning) return;
+        if (isTransitioning || isIntroWalking) return;
 
         if (isInsideStore && activeStore) {
             const local = worldToStoreLocal(avatarPos, activeStore);
@@ -2360,7 +2438,7 @@ const exitStore = () => {
         </div>
     </div>
 )}
-            {isMobile && !selectedProduct && !showPlayerPanel && <VirtualJoystick onMove={setJoystickInput} />}
+            {isMobile && !isIntroWalking && !selectedProduct && !showPlayerPanel && <VirtualJoystick onMove={setJoystickInput} />}
 
             {/* On phone widths the minimap is hidden while a panel/product is open
                 (and inside stores) so it never overlaps the HUD / exit buttons. */}
@@ -2370,10 +2448,11 @@ const exitStore = () => {
 
             {/* زرار تخصيص شكل الأفاتار */}
             
-{/* Player Dashboard */}
-{!selectedProduct && (
+{/* Player Dashboard. It stays mounted and is only hidden, so the microphone (VoiceChat)
+    is not switched off when the panel is closed or a product is open. */}
     <div
         style={{
+            display: selectedProduct ? "none" : "block",
             position: "absolute",
             top: narrow ? "10px" : "20px",
             left: narrow ? "10px" : "20px",
@@ -2406,9 +2485,9 @@ const exitStore = () => {
         </button>
 
         {/* Dashboard Content */}
-        {showPlayerPanel && (
             <div
                 style={{
+                    display: showPlayerPanel ? "block" : "none",
                     marginTop: "10px",
                     padding: "18px",
                     borderRadius: "16px",
@@ -2508,6 +2587,8 @@ const exitStore = () => {
         : "🔇 تشغيل الموسيقى"}
 </button>
 
+                    <VoiceChat positionRef={positionRef} />
+
                     <button
     type="button"
     onClick={() => {
@@ -2548,9 +2629,7 @@ const exitStore = () => {
                     </div>
                 </div>
             </div>
-        )}
     </div>
-)}
 
 
             {showTryOn && selectedProduct && avatarCustomization && (
@@ -3718,12 +3797,26 @@ const exitStore = () => {
         )}
     </>
 )}
+            {is3DLost && (
+                <div role="alert" dir="auto" style={{ position: "absolute", inset: 0, zIndex: 250, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "14px", padding: "20px", textAlign: "center", background: "#0b0f1a", color: "#fff", fontFamily: "Arial, sans-serif" }}>
+                    <p style={{ margin: 0 }}>توقف عرض المول ثلاثي الأبعاد. أعد تحميل الصفحة.</p>
+                    <p style={{ margin: 0 }}>The 3D view stopped. Please reload the page.</p>
+                    <button type="button" onClick={() => window.location.reload()} style={{ padding: "12px 24px", borderRadius: "10px", border: 0, background: "#7c3cff", color: "#fff", fontWeight: "bold", cursor: "pointer" }}>إعادة التحميل / Reload</button>
+                </div>
+            )}
             <Canvas
+                onCreated={({ gl }) => {
+                    gl.domElement.addEventListener("webglcontextlost", (e) => {
+                        e.preventDefault(); // lets the browser give the context back
+                        setIs3DLost(true);
+                    });
+                    gl.domElement.addEventListener("webglcontextrestored", () => setIs3DLost(false));
+                }}
                 camera={{
-                    position: [0, 6, 14],
+                    position: [0, 4, -77],
                     fov: 65,
                 }}
-                dpr={[1, 1.5]}
+                dpr={[1, 1.25]}
             >
                 {/* The scene waits for its own fonts and models here. Without this the whole page is
                     suspended while they load, and in dev (StrictMode) React then runs the canvas
@@ -3741,8 +3834,10 @@ const exitStore = () => {
                         setNearEscalator(null);
                     }}
                     controlsRef={controlsRef}
-                    canMove={canMove}
-                    joystickInput={joystickInput}
+                    canMove={canMoveNow}
+                    joystickInput={isIntroWalking ? INTRO_JOYSTICK : joystickInput}
+                    introActive={isIntroWalking}
+                    onIntroComplete={() => setIsIntroWalking(false)}
                     activeStore={activeStore}
                     onExitStore={exitStore}
                         
@@ -3775,7 +3870,7 @@ const exitStore = () => {
                     minPolarAngle={0.1}
                     maxPolarAngle={Math.PI / 2.05}
                     minDistance={2}
-                    maxDistance={40}
+                    maxDistance={isInsideStore ? 6 : 12}
                 />
             </Canvas>
 
