@@ -163,6 +163,13 @@ try {
     check('database', call('GET', '/api/database')['http'] === 404);
     check('test', call('POST', '/api/test')['http'] === 404);
 
+    section('Voice chat is off by default');
+    foreach (['POST start', 'POST position', 'GET nearby', 'POST signal/send', 'GET signal/receive', 'POST stop'] as $route) {
+        [$method, $path] = explode(' ', $route);
+        $r = call($method, "/api/voice/$path", $method === 'POST' ? ['presence_id' => 1] : null);
+        check("$path answers 503", $r['http'] === 503 && $r['success'] === false, $r);
+    }
+
     section('Customer sign-up');
     $good = ['username' => 'new.customer', 'password' => PASS, 'email' => 'new.customer@example.com',
         'first_name' => 'منى', 'last_name' => 'Ali', 'phone' => '+20 100 (000) 0000', 'Gender' => 2, 'birth_date' => '1995-04-30'];

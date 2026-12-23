@@ -29,6 +29,7 @@ use App\Controllers\PresenceController;
 use App\Controllers\NotificationController;
 use App\Controllers\AdvertisementController;
 use App\Controllers\VoiceController;
+use App\Middleware\VoiceChatMiddleware;
 
 /** @var App\Core\Router $router */
 
@@ -1233,7 +1234,7 @@ $router->get(
 
 /*
 |--------------------------------------------------------------------------
-| VOICE CHAT ROUTES
+| VOICE CHAT ROUTES (off unless server/.env has VOICE_CHAT=1)
 |--------------------------------------------------------------------------
 */
 
@@ -1242,6 +1243,7 @@ $router->post(
     '/api/voice/start',
     [VoiceController::class, 'start'],
     [
+        VoiceChatMiddleware::class,
         AuthMiddleware::class,
         [RoleMiddleware::class, 'customer']
     ]
@@ -1252,6 +1254,7 @@ $router->post(
     '/api/voice/position',
     [VoiceController::class, 'updatePosition'],
     [
+        VoiceChatMiddleware::class,
         AuthMiddleware::class,
         [RoleMiddleware::class, 'customer']
     ]
@@ -1262,6 +1265,7 @@ $router->get(
     '/api/voice/nearby',
     [VoiceController::class, 'nearby'],
     [
+        VoiceChatMiddleware::class,
         AuthMiddleware::class,
         [RoleMiddleware::class, 'customer']
     ]
@@ -1272,6 +1276,7 @@ $router->post(
     '/api/voice/signal/send',
     [VoiceController::class, 'sendSignal'],
     [
+        VoiceChatMiddleware::class,
         AuthMiddleware::class,
         [RoleMiddleware::class, 'customer']
     ]
@@ -1282,6 +1287,7 @@ $router->get(
     '/api/voice/signal/receive',
     [VoiceController::class, 'receiveSignals'],
     [
+        VoiceChatMiddleware::class,
         AuthMiddleware::class,
         [RoleMiddleware::class, 'customer']
     ]
@@ -1292,6 +1298,7 @@ $router->post(
     '/api/voice/stop',
     [VoiceController::class, 'stop'],
     [
+        VoiceChatMiddleware::class,
         AuthMiddleware::class,
         [RoleMiddleware::class, 'customer']
     ]

@@ -41,6 +41,9 @@ const MALL_ENTRANCE_INSIDE = [0, 0, -50]; // must stay > -53 for the collision c
 const INTRO_JOYSTICK = { x: 0, z: -1 };    // same input as the touch joystick: straight ahead
 const INTRO_TIMEOUT = 12;                  // seconds, then the avatar is placed inside
 
+// Unfinished: customers cannot hear each other yet. Off unless VITE_VOICE_CHAT=1 (see .env.example).
+const VOICE_CHAT_ON = import.meta.env.VITE_VOICE_CHAT === "1";
+
 const API_BASE_URL = API_ROOT;
 const SERVER_BASE_URL = SERVER_ROOT;
 function getStoreLogoUrl(path) {
@@ -2587,7 +2590,7 @@ const exitStore = () => {
         : "🔇 تشغيل الموسيقى"}
 </button>
 
-                    <VoiceChat positionRef={positionRef} />
+                    {VOICE_CHAT_ON && <VoiceChat positionRef={positionRef} />}
 
                     <button
     type="button"
