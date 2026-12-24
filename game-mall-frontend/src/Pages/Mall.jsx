@@ -1,7 +1,7 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import WalkEdges from "../Componant/Mall/WalkEdges";
-import { ESCALATORS, RIDE_SPEED, isWalkable, shopPlacement, worldToStoreLocal } from "../Componant/Mall/mallPlan";
+import { DOOR_RANGE, ESCALATORS, RIDE_SPEED, doorDistance, isWalkable, shopPlacement, worldToStoreLocal } from "../Componant/Mall/mallPlan";
 import { Suspense, useEffect, useState, useRef, useMemo } from "react";
 import * as THREE from "three";
 
@@ -1561,21 +1561,19 @@ const { audioRef, isMusicEnabled, setIsMusicEnabled } = useMallSound(
         let closestStore = null;
         let closestDistance = Infinity;
         const isAvatarOnGround = ay < 3.0;
-        const DETECTION_RANGE = 7.5;
 
         for (const store of storesRef.current) {
-            const [sx, sy, sz] = store.position;
-            const isStoreOnGround = sy < 3.0;
+            const isStoreOnGround = store.position[1] < 3.0;
 
             if (isAvatarOnGround !== isStoreOnGround) {
                 continue;
             }
 
-            const distXZ = Math.hypot(sx - ax, sz - az);
+            const distance = doorDistance(avatarPos, store);
 
-            if (distXZ <= DETECTION_RANGE && distXZ < closestDistance) {
+            if (distance <= DOOR_RANGE && distance < closestDistance) {
                 closestStore = store;
-                closestDistance = distXZ;
+                closestDistance = distance;
             }
         }
 

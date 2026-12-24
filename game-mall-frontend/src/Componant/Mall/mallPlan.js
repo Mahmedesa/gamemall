@@ -75,6 +75,15 @@ export function worldToStoreLocal(point, store) {
     return { x: dx * cos - dz * sin, z: dx * sin + dz * cos };
 }
 
+// this close to a shop's door the customer is offered to enter (shops differ in depth,
+// so the distance to their centre says nothing)
+export const DOOR_RANGE = 3.5;
+
+export function doorDistance(point, store) {
+    const local = worldToStoreLocal(point, store);
+    return Math.hypot(local.x, local.z - store.depth / 2);
+}
+
 /* ------------------------------ furniture ------------------------------- */
 
 export const COLUMNS = [
