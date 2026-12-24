@@ -5,183 +5,203 @@ const SERVER_BASE_URL = import.meta.env.VITE_SERVER_BASE_URL;
 
 /*
 |--------------------------------------------------------------------------
-| Sound of the mall and the stores (tracks come from /api/audio)
+| Sound of the mall and the stores: a playlist that never stops
 |--------------------------------------------------------------------------
-| - A track shorter than GREETING_MAX_SECONDS is a spoken greeting. It plays
-|   once, from its start: the mall's each time the mall page is opened or
-|   refreshed, a store's each time the customer walks in.
-| - Longer tracks are music. They loop on the server's shared timeline, so
-|   everybody hears the same moment (/api/audio/playback).
-| Moving, clicking and typing never move a sound that is already playing.
+| - All active tracks play one after another in the order of /api/audio
+|   (sort_order), then again from the first one. One track alone repeats.
+| - A store with its own tracks plays them while the customer is inside; the
+|   mall's playlist then goes on from where it was. In a store without tracks
+|   the mall's playlist simply keeps playing.
+| - Moving, clicking and typing never restart or move a sound.
+| - Tracks that are added or removed are picked up while the page is open.
+| The app follows the same rules (Unity: Player/MallMusic.cs).
 */
-const GREETING_MAX_SECONDS = 30;
-const SYNC_MS = 15000;
-const RETRY_MS = 60000;
+const REFRESH_MS = 60000; // how old a playlist may get before it is asked for again
+const RETRY_MS = 15000;
 const SOUND_ON_KEY = "xcity_mall_sound"; // localStorage: "off" when the customer muted it
+const MALL = 0;
 
-const isGreeting = (track) => Number(track?.duration) > 0 && Number(track.duration) < GREETING_MAX_SECONDS;
-
-async function getData(path) {
+async function getPlaylist(place) {
+    const path = place === MALL ? "/api/audio/mall" : `/api/audio/store?store_id=${place}`;
     const response = await fetch(`${API_BASE_URL}${path}`, { headers: { Accept: "application/json" }, cache: "no-store" });
     const result = await response.json();
     if (!response.ok || !result.success) throw new Error(result.message || `Audio API error: ${response.status}`);
-    return result.data;
+    return (result.data ?? []).filter((track) => track.file_path && Number(track.is_active) === 1);
+}
+
+function createPlaylistPlayer(audio, isOn) {
+    const lists = new Map(); // place -> { tracks, at }
+    let wanted = MALL; // where the customer is
+    let place = MALL; // whose playlist is playing (the mall's in a store without tracks)
+    let track = null;
+    let startAt = 0;
+    let mallSpot = null; // where the mall's playlist was left on entering a store
+    let failures = 0;
+    let retry = null;
+    let stopped = false;
+
+    const fetchList = async (id) => {
+        const tracks = await getPlaylist(id);
+        lists.set(id, { tracks, at: performance.now() });
+        return tracks;
+    };
+
+    // refused by the browser until the first click or key press; that calls resume()
+    const play = () => {
+        if (isOn()) audio.play().catch(() => {});
+    };
+
+    const load = (next, at = 0) => {
+        track = next;
+        startAt = at;
+        audio.src = `${SERVER_BASE_URL}/${String(next.file_path).replace(/^\/+/, "")}`;
+        audio.load();
+        play();
+    };
+
+    const later = (action) => {
+        window.clearTimeout(retry);
+        retry = window.setTimeout(action, RETRY_MS);
+    };
+
+    const playNext = () => {
+        const tracks = lists.get(place)?.tracks ?? [];
+        if (tracks.length === 0) {
+            track = null;
+            later(() => goTo(wanted));
+            return;
+        }
+        const index = tracks.findIndex((item) => item.track_id === track?.track_id);
+        const next = tracks[(index + 1) % tracks.length];
+        if (track && next.file_path === track.file_path && !audio.error) {
+            track = next;
+            audio.currentTime = 0;
+            play();
+        } else {
+            load(next);
+        }
+    };
+
+    async function goTo(id) {
+        wanted = id;
+        window.clearTimeout(retry);
+        let from = id;
+        let tracks = [];
+
+        if (id !== MALL) {
+            try {
+                tracks = await fetchList(id);
+            } catch (error) {
+                console.error("Store playlist error:", error);
+            }
+            if (stopped || wanted !== id) return;
+        }
+        if (tracks.length === 0) {
+            from = MALL;
+            try {
+                tracks = lists.get(MALL)?.tracks ?? [];
+                if (tracks.length === 0) tracks = await fetchList(MALL);
+            } catch (error) {
+                console.error("Mall playlist error:", error);
+            }
+            if (stopped || wanted !== id) return;
+        }
+
+        if (from === place && track) return; // already playing: leave it alone
+
+        if (place === MALL && track) {
+            mallSpot = { id: track.track_id, at: audio.readyState >= 1 ? audio.currentTime : startAt };
+        }
+        place = from;
+        track = null;
+        failures = 0;
+        audio.pause();
+
+        const left = place === MALL && mallSpot && tracks.find((item) => item.track_id === mallSpot.id);
+        if (left) load(left, mallSpot.at);
+        else playNext();
+    }
+
+    const onLoaded = () => {
+        if (startAt > 0) audio.currentTime = startAt;
+        startAt = 0;
+    };
+    const onPlaying = () => {
+        failures = 0;
+    };
+    const onEnded = () => {
+        playNext();
+        const list = lists.get(place);
+        if (list && performance.now() - list.at > REFRESH_MS) {
+            fetchList(place).catch((error) => console.error("Playlist refresh error:", error));
+        }
+    };
+    // a missing or broken file is skipped; when none works, wait before trying again
+    const onError = () => {
+        failures += 1;
+        if (failures < (lists.get(place)?.tracks.length ?? 0)) playNext();
+        else later(() => {
+            failures = 0;
+            playNext();
+        });
+    };
+
+    audio.addEventListener("loadedmetadata", onLoaded);
+    audio.addEventListener("playing", onPlaying);
+    audio.addEventListener("ended", onEnded);
+    audio.addEventListener("error", onError);
+
+    return {
+        goTo,
+        // goes on from the same moment; does nothing while the sound is playing
+        resume: () => {
+            if (track && audio.paused && !audio.ended && !audio.error) play();
+        },
+        pause: () => audio.pause(),
+        stop: () => {
+            stopped = true;
+            window.clearTimeout(retry);
+            audio.removeEventListener("loadedmetadata", onLoaded);
+            audio.removeEventListener("playing", onPlaying);
+            audio.removeEventListener("ended", onEnded);
+            audio.removeEventListener("error", onError);
+            audio.pause();
+            audio.removeAttribute("src");
+            audio.load();
+        },
+    };
 }
 
 export default function useMallSound(storeId) {
     const audioRef = useRef(null);
+    const playerRef = useRef(null);
     const [isMusicEnabled, setIsMusicEnabled] = useState(() => localStorage.getItem(SOUND_ON_KEY) !== "off");
     const enabledRef = useRef(isMusicEnabled);
-    // starts what should be playing now if the browser (or mute) held it back
-    const resumeRef = useRef(() => {});
-    // the mall's greeting was heard since this page was opened
-    const greetedRef = useRef(false);
 
     useEffect(() => {
-        const audio = audioRef.current;
-        if (!audio) return undefined;
-
-        let cancelled = false;
-        let busy = false;
-        let nextSync = null;
-        let current = null; // { track, greeting, position, at }
-
-        const positionNow = () => Math.min(
-            current.position + (performance.now() - current.at) / 1000,
-            Math.max(0, Number(current.track.duration) - 0.1)
-        );
-
-        // a server without range support cannot seek; the song then just plays on
-        const canSeek = () => audio.seekable.length > 0 && audio.seekable.end(audio.seekable.length - 1) >= positionNow();
-
-        const resume = () => {
-            // ended: it is over (onFinished comes next); play() would start it again
-            if (cancelled || !current || !audio.paused || audio.ended) return;
-            if (current.greeting && !enabledRef.current) return;
-            if (!current.greeting && audio.readyState >= 1) audio.currentTime = positionNow();
-            // refused until the first click or key press; that calls resume() again
-            audio.play().catch(() => {});
-        };
-
-        // a key pressed while the file was loading has already started it from 0
-        const onLoaded = () => {
-            if (current && !current.greeting) audio.currentTime = positionNow();
-            resume();
-        };
-
-        const load = (track, greeting, position) => {
-            current = { track, greeting, position, at: performance.now() };
-            audio.src = `${SERVER_BASE_URL}/${String(track.file_path).replace(/^\/+/, "")}`;
-            audio.load();
-        };
-
-        const sync = async () => {
-            if (cancelled || busy || current?.greeting) return;
-            window.clearTimeout(nextSync);
-            if (document.hidden && current) {
-                // the song keeps playing; no need to ask the server for a hidden tab
-                nextSync = window.setTimeout(sync, SYNC_MS);
-                return;
-            }
-            busy = true;
-            let wait = SYNC_MS;
-
-            try {
-                const started = performance.now();
-                const { track, position, total_duration: total } = await getData(
-                    storeId ? `/api/audio/playback?scope=store&store_id=${storeId}` : "/api/audio/playback?scope=mall"
-                );
-                if (cancelled) return;
-
-                if (!track?.file_path || isGreeting(track)) {
-                    // nothing to play, or the greeting's turn on the shared timeline: stay quiet
-                    current = null;
-                    audio.pause();
-                    // with no music on the list, only look now and then whether some was added
-                    wait = track && Number(total) > Number(track.duration)
-                        ? Math.max(1, Number(track.duration) - Number(position)) * 1000
-                        : RETRY_MS;
-                } else {
-                    const at = (Number(position) || 0) + (performance.now() - started) / 2000;
-                    if (current?.track.track_id !== track.track_id) {
-                        load(track, false, at);
-                    } else {
-                        current = { track, greeting: false, position: at, at: performance.now() };
-                        // only after a stall or a sleep of the device
-                        if (!audio.paused && Math.abs(audio.currentTime - at) > 1.5 && canSeek()) audio.currentTime = positionNow();
-                        resume();
-                    }
-                }
-            } catch (error) {
-                if (!cancelled) console.error("Audio synchronization error:", error);
-            } finally {
-                busy = false;
-                if (!cancelled) nextSync = window.setTimeout(sync, wait);
-            }
-        };
-
-        const onPlaying = () => {
-            if (current?.greeting && !storeId) greetedRef.current = true;
-        };
-        const onFinished = () => {
-            current = null;
-            sync();
-        };
-        // a missing or broken file: try again later, not in a loop
-        const onError = () => {
-            current = null;
-            window.clearTimeout(nextSync);
-            nextSync = window.setTimeout(sync, RETRY_MS);
-        };
-
-        const start = async () => {
-            if (storeId || !greetedRef.current) {
-                try {
-                    const tracks = await getData(storeId ? `/api/audio/store?store_id=${storeId}` : "/api/audio/mall");
-                    if (cancelled) return;
-                    const greeting = tracks.find((track) => isGreeting(track) && Number(track.is_active) === 1);
-                    if (greeting) {
-                        load(greeting, true, 0);
-                        return; // the music follows when it ends
-                    }
-                } catch (error) {
-                    if (!cancelled) console.error("Audio greeting error:", error);
-                }
-            }
-            sync();
-        };
-
-        resumeRef.current = resume;
-        audio.addEventListener("loadedmetadata", onLoaded);
-        audio.addEventListener("playing", onPlaying);
-        audio.addEventListener("ended", onFinished);
-        audio.addEventListener("error", onError);
-        start();
-
+        if (!audioRef.current) return undefined;
+        const player = createPlaylistPlayer(audioRef.current, () => enabledRef.current);
+        playerRef.current = player;
         return () => {
-            cancelled = true;
-            resumeRef.current = () => {};
-            window.clearTimeout(nextSync);
-            audio.removeEventListener("playing", onPlaying);
-            audio.removeEventListener("ended", onFinished);
-            audio.removeEventListener("error", onError);
-            audio.removeEventListener("loadedmetadata", onLoaded);
-            audio.pause();
-            audio.removeAttribute("src");
-            audio.load();
+            playerRef.current = null;
+            player.stop();
         };
+    }, []);
+
+    useEffect(() => {
+        playerRef.current?.goTo(storeId || MALL);
     }, [storeId]);
 
     useEffect(() => {
         enabledRef.current = isMusicEnabled;
         localStorage.setItem(SOUND_ON_KEY, isMusicEnabled ? "on" : "off");
-        if (audioRef.current) audioRef.current.muted = !isMusicEnabled;
-        if (isMusicEnabled) resumeRef.current();
+        if (isMusicEnabled) playerRef.current?.resume();
+        else playerRef.current?.pause();
     }, [isMusicEnabled]);
 
     // browsers block sound until the first click, tap or key press
     useEffect(() => {
-        const resume = () => resumeRef.current();
+        const resume = () => playerRef.current?.resume();
         const events = ["pointerdown", "pointerup", "keydown", "touchend"];
         events.forEach((name) => window.addEventListener(name, resume));
         return () => events.forEach((name) => window.removeEventListener(name, resume));
