@@ -20,7 +20,7 @@ export default function MainEntrance() {
         <group position={[0, 0, -58]}>
 
             {/* Entrance Platform */}
-            <mesh position={[0, 0.12, 0]}>
+            <mesh position={[0, -0.11, 0]}>
                 <boxGeometry args={[18, 0.24, 7]} />
                 <meshStandardMaterial
                     color="#555b68"
@@ -29,7 +29,7 @@ export default function MainEntrance() {
                 />
             </mesh>
 
-            <mesh position={[0, 0.275, -2.65]}>
+            <mesh position={[0, 0.01, -2.65]}>
                 <boxGeometry args={[13.5, 0.035, 0.045]} />
                 <meshStandardMaterial
                     color="#38bdf8"
@@ -38,7 +38,7 @@ export default function MainEntrance() {
                 />
             </mesh>
 
-            <mesh position={[0, 0.27, -3.15]}>
+            <mesh position={[0, 0.01, -3.15]}>
                 <boxGeometry args={[16, 0.08, 0.12]} />
                 <meshStandardMaterial
                     color="#7c3cff"
@@ -47,7 +47,7 @@ export default function MainEntrance() {
                 />
             </mesh>
 
-            <mesh position={[-8, 0.27, 0]}>
+            <mesh position={[-8, 0.01, 0]}>
                 <boxGeometry args={[0.12, 0.08, 5.8]} />
                 <meshStandardMaterial
                     color="#7c3cff"
@@ -56,7 +56,7 @@ export default function MainEntrance() {
                 />
             </mesh>
 
-            <mesh position={[8, 0.27, 0]}>
+            <mesh position={[8, 0.01, 0]}>
                 <boxGeometry args={[0.12, 0.08, 5.8]} />
                 <meshStandardMaterial
                     color="#7c3cff"
@@ -112,7 +112,6 @@ export default function MainEntrance() {
                     opacity={0.28}
                     roughness={0.05}
                     metalness={0.15}
-                    transmission={0.2}
                 />
             </mesh>
 
@@ -135,7 +134,6 @@ export default function MainEntrance() {
                     transparent
                     opacity={0.42}
                     roughness={0.05}
-                    transmission={0.3}
                 />
             </mesh>
 
@@ -147,7 +145,6 @@ export default function MainEntrance() {
                     transparent
                     opacity={0.42}
                     roughness={0.05}
-                    transmission={0.3}
                 />
             </mesh>
 

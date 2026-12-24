@@ -2,6 +2,7 @@ import { useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Instances, Instance } from "@react-three/drei";
 import * as THREE from "three";
+import { FLOOR_ORDER } from "./MallMaterials";
 
 /*
 |--------------------------------------------------------------------------
@@ -38,21 +39,20 @@ function FountainWater() {
 
     return (
         <>
-            <mesh ref={waterRef} position={[0, 0.55, 0]}>
-                <cylinderGeometry args={[3.8, 3.8, 0.08, 48]} />
-                <meshPhysicalMaterial
-                    color="#8fd3ff"
-                    transparent
-                    opacity={0.72}
-                    roughness={0.05}
-                    metalness={0.2}
-                    transmission={0.35}
+            <mesh ref={waterRef} position={[0, 0.66, 0]}>
+                <cylinderGeometry args={[4.95, 4.95, 0.08, 64]} />
+                <meshStandardMaterial
+                    color="#1597d6"
+                    emissive="#0a6ea8"
+                    emissiveIntensity={0.55}
+                    roughness={0.08}
+                    metalness={0.25}
                 />
             </mesh>
 
             <mesh
                 ref={ringRef}
-                position={[0, 0.61, 0]}
+                position={[0, 0.73, 0]}
                 rotation={[-Math.PI / 2, 0, 0]}
             >
                 <ringGeometry args={[2.7, 3.45, 48]} />
@@ -73,53 +73,69 @@ function FountainWater() {
    FOUNTAIN JETS (Instanced - نفس الشكل، هندسة واحدة مشتركة)
 ===================================================== */
 
-function FountainJets() {
-    const positions = [
-        [0, 0, 0],
-        [1.5, 0, 0],
-        [-1.5, 0, 0],
-        [0, 0, 1.5],
-        [0, 0, -1.5],
-    ];
+const RING_JETS = 10;
+const RING_JET_R = 3.9;
 
-    const refs = useRef([]);
+// water thrown from the edge of the basin towards the bowl
+const RING_JET_CURVE = new THREE.QuadraticBezierCurve3(
+    new THREE.Vector3(RING_JET_R, 0.65, 0),
+    new THREE.Vector3(2.7, 4.2, 0),
+    new THREE.Vector3(1.35, 1.75, 0)
+);
+
+const WATER = { color: "#d8f3ff", emissive: "#7dd3fc", emissiveIntensity: 0.9, transparent: true, opacity: 0.75, depthWrite: false };
+
+function FountainJets() {
+    const main = useRef();
+    const ring = useRef();
 
     useFrame((state) => {
         const t = state.clock.getElapsedTime();
-        refs.current.forEach((ref, index) => {
-            if (!ref) return;
-            const wave = Math.sin(t * 3.5 + index * 0.8) * 0.25;
-            ref.scale.y = 1 + wave;
-        });
+        if (main.current) main.current.scale.y = 1 + Math.sin(t * 3.5) * 0.08;
+        if (ring.current) ring.current.scale.y = 1 + Math.sin(t * 2.6) * 0.05;
     });
 
     return (
         <group>
-            {positions.map((position, index) => {
-                const height = index === 0 ? 2.8 : 1.5;
-                return (
-                    <mesh
-                        key={index}
-                        ref={(el) => (refs.current[index] = el)}
-                        position={[
-                            position[0],
-                            0.65 + height / 2,
-                            position[2],
-                        ]}
-                    >
-                        <cylinderGeometry
-                            args={[0.06, 0.12, height, 12]}
-                        />
-                        <meshStandardMaterial
-                            color="#b9ecff"
-                            emissive="#38bdf8"
-                            emissiveIntensity={1.8}
-                            transparent
-                            opacity={0.65}
-                        />
+            {/* the bowl in the middle, with water running over its edge */}
+            <mesh position={[0, 1.15, 0]}>
+                <cylinderGeometry args={[0.32, 0.6, 1.1, 24]} />
+                <meshStandardMaterial color="#8a94a6" roughness={0.35} metalness={0.2} />
+            </mesh>
+            <mesh position={[0, 1.75, 0]}>
+                <cylinderGeometry args={[1.5, 0.45, 0.4, 40]} />
+                <meshStandardMaterial color="#aab3c2" roughness={0.3} metalness={0.2} />
+            </mesh>
+            <mesh position={[0, 1.96, 0]}>
+                <cylinderGeometry args={[1.42, 1.42, 0.04, 40]} />
+                <meshStandardMaterial color="#38bdf8" emissive="#0ea5e9" emissiveIntensity={0.8} roughness={0.1} />
+            </mesh>
+            <mesh position={[0, 1.3, 0]}>
+                <cylinderGeometry args={[1.52, 1.75, 1.25, 40, 1, true]} />
+                <meshStandardMaterial {...WATER} opacity={0.35} side={THREE.DoubleSide} />
+            </mesh>
+
+            {/* main jet */}
+            <group ref={main} position={[0, 1.95, 0]}>
+                <mesh position={[0, 1.2, 0]}>
+                    <cylinderGeometry args={[0.05, 0.16, 2.4, 14]} />
+                    <meshStandardMaterial {...WATER} />
+                </mesh>
+                <mesh position={[0, 1.95, 0]}>
+                    <coneGeometry args={[0.75, 1.1, 20, 1, true]} />
+                    <meshStandardMaterial {...WATER} opacity={0.35} side={THREE.DoubleSide} />
+                </mesh>
+            </group>
+
+            {/* ring of jets */}
+            <group ref={ring}>
+                {Array.from({ length: RING_JETS }, (_, i) => (
+                    <mesh key={i} rotation={[0, (i / RING_JETS) * Math.PI * 2, 0]}>
+                        <tubeGeometry args={[RING_JET_CURVE, 16, 0.055, 6]} />
+                        <meshStandardMaterial {...WATER} />
                     </mesh>
-                );
-            })}
+                ))}
+            </group>
         </group>
     );
 }
@@ -184,8 +200,8 @@ function PlazaLightRing({ radius, tube, y, color = "#38bdf8" }) {
 
 function PlazaLights() {
     const count = 8;
-    const radiusX = 7;
-    const radiusZ = 5.5;
+    const radiusX = 5.95;
+    const radiusZ = 5.95;
 
     const positions = [];
     for (let i = 0; i < count; i++) {
@@ -246,7 +262,7 @@ function PlazaLights() {
 function PlazaLines() {
     return (
         <group>
-            <mesh position={[0, 0.09, -8]} rotation={[-Math.PI / 2, 0, 0]}>
+            <mesh position={[0, 0.022, -8]} rotation={[-Math.PI / 2, 0, 0]}>
                 <planeGeometry args={[14, 0.06]} />
                 <meshStandardMaterial
                     color="#8ddcff"
@@ -255,7 +271,7 @@ function PlazaLines() {
                 />
             </mesh>
 
-            <mesh position={[0, 0.09, 8]} rotation={[-Math.PI / 2, 0, 0]}>
+            <mesh position={[0, 0.022, 8]} rotation={[-Math.PI / 2, 0, 0]}>
                 <planeGeometry args={[14, 0.06]} />
                 <meshStandardMaterial
                     color="#8ddcff"
@@ -265,7 +281,7 @@ function PlazaLines() {
             </mesh>
 
             <mesh
-                position={[-9, 0.09, 0]}
+                position={[-9, 0.022, 0]}
                 rotation={[-Math.PI / 2, 0, Math.PI / 2]}
             >
                 <planeGeometry args={[11, 0.06]} />
@@ -277,7 +293,7 @@ function PlazaLines() {
             </mesh>
 
             <mesh
-                position={[9, 0.09, 0]}
+                position={[9, 0.022, 0]}
                 rotation={[-Math.PI / 2, 0, Math.PI / 2]}
             >
                 <planeGeometry args={[11, 0.06]} />
@@ -299,26 +315,27 @@ function PlazaLines() {
 export default function Atrium() {
     const radiusX = 21;
     const radiusZ = 15;
-    const floorY = 0.05;
+    const floorY = 0.004; // the avatar walks at height 0
 
     return (
         <group>
 
             <mesh
+                renderOrder={FLOOR_ORDER.path}
                 position={[0, floorY, 0]}
                 rotation={[-Math.PI / 2, 0, 0]}
                 scale={[radiusX, radiusZ, 1]}
             >
                 <circleGeometry args={[1, 48]} />
                 <meshStandardMaterial
-                    color="#eeeeee"
+                    color="#b9c6d8"
                     roughness={0.65}
                     metalness={0.08}
                 />
             </mesh>
 
             <mesh
-                position={[0, 0.08, 0]}
+                position={[0, 0.01, 0]}
                 rotation={[-Math.PI / 2, 0, 0]}
                 scale={[radiusX, radiusZ, 1]}
             >
@@ -331,7 +348,7 @@ export default function Atrium() {
             </mesh>
 
             <mesh
-                position={[0, 0.12, 0]}
+                position={[0, 0.016, 0]}
                 rotation={[-Math.PI / 2, 0, 0]}
                 scale={[radiusX, radiusZ, 1]}
             >
@@ -343,15 +360,15 @@ export default function Atrium() {
                 />
             </mesh>
 
-            <PlazaLightRing radius={5.25} tube={0.12} y={0.57} color="#38bdf8" />
-            <PlazaLightRing radius={6.3} tube={0.07} y={0.1} color="#a855f7" />
+            <PlazaLightRing radius={5.52} tube={0.12} y={0.02} color="#38bdf8" />
+            <PlazaLightRing radius={6.3} tube={0.07} y={0.02} color="#a855f7" />
 
             
 {/* قاعدة النافورة الرخامية */}
-<mesh position={[0, 0.28, 0]}>
-    <cylinderGeometry args={[5.35, 5.5, 0.35, 96]} />
+<mesh position={[0, 0.22, 0]}>
+    <cylinderGeometry args={[5.35, 5.5, 0.44, 96]} />
     <meshStandardMaterial
-        color="#d9dce2"
+        color="#5d6880"
         metalness={0.25}
         roughness={0.24}
     />
@@ -361,7 +378,7 @@ export default function Atrium() {
 <mesh position={[0, 0.47, 0]}>
     <cylinderGeometry args={[5.35, 5.35, 0.08, 96]} />
     <meshStandardMaterial
-        color="#aeb6c2"
+        color="#465066"
         metalness={0.65}
         roughness={0.25}
     />
@@ -371,7 +388,7 @@ export default function Atrium() {
 <mesh position={[0, 0.65, 0]}>
     <cylinderGeometry args={[5.05, 5.35, 0.22, 96, 1, true]} />
     <meshStandardMaterial
-        color="#e8edf3"
+        color="#7f8ba0"
         metalness={0.45}
         roughness={0.2}
         side={THREE.DoubleSide}
@@ -392,15 +409,6 @@ export default function Atrium() {
 </mesh>
 
             <FountainWater />
-
-            <mesh position={[0, 0.9, 0]}>
-                <cylinderGeometry args={[0.5, 0.5, 0.7, 24]} />
-                <meshStandardMaterial
-                    color="#d8dce2"
-                    metalness={0.5}
-                    roughness={0.25}
-                />
-            </mesh>
 
             <FountainJets />
             <FountainLights />

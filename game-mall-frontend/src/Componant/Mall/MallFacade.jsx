@@ -54,7 +54,6 @@ function CurvedFacade({
                             opacity={0.24}
                             roughness={0.08}
                             metalness={0.45}
-                            transmission={0.25}
                             side={THREE.DoubleSide}
                         />
                     </mesh>
@@ -238,7 +237,7 @@ export default function MallFacade() {
             <CurvedFacade
                 radiusX={outerRadiusX - 1.5}
                 radiusZ={outerRadiusZ - 1.5}
-                y={5.7}
+                y={5.5}
                 height={secondHeight}
                 segments={48}
                 openingWidth={32}

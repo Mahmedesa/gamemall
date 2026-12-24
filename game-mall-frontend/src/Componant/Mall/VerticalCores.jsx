@@ -1,4 +1,5 @@
 import { Text } from "@react-three/drei";
+import { CORES } from "./mallPlan";
 
 function Elevator({ position }) {
     return (
@@ -15,7 +16,7 @@ function Elevator({ position }) {
             </mesh>
 
             {/* Glass door */}
-            <mesh position={[0, 1.45, -1.13]}>
+            <mesh position={[0, 1.45, 1.13]}>
                 <boxGeometry args={[1.4, 2.3, 0.08]} />
 
                 <meshPhysicalMaterial
@@ -24,12 +25,11 @@ function Elevator({ position }) {
                     opacity={0.35}
                     metalness={0.5}
                     roughness={0.1}
-                    transmission={0.2}
                 />
             </mesh>
 
             {/* Door frame */}
-            <mesh position={[-0.75, 1.45, -1.18]}>
+            <mesh position={[-0.75, 1.45, 1.18]}>
                 <boxGeometry args={[0.08, 2.4, 0.12]} />
 
                 <meshStandardMaterial
@@ -39,7 +39,7 @@ function Elevator({ position }) {
                 />
             </mesh>
 
-            <mesh position={[0.75, 1.45, -1.18]}>
+            <mesh position={[0.75, 1.45, 1.18]}>
                 <boxGeometry args={[0.08, 2.4, 0.12]} />
 
                 <meshStandardMaterial
@@ -52,50 +52,9 @@ function Elevator({ position }) {
     );
 }
 
-function Stairs({ position }) {
-    const steps = [];
-
-    const stepCount = 10;
-    const stepWidth = 3;
-    const stepDepth = 0.65;
-    const stepHeight = 0.28;
-
-    for (let i = 0; i < stepCount; i++) {
-        steps.push(
-            <mesh
-                key={i}
-                position={[
-                    0,
-                    i * stepHeight + stepHeight / 2,
-                    i * stepDepth,
-                ]}
-            >
-                <boxGeometry
-                    args={[
-                        stepWidth,
-                        stepHeight,
-                        stepDepth,
-                    ]}
-                />
-
-                <meshStandardMaterial
-                    color="#8d949e"
-                    roughness={0.55}
-                />
-            </mesh>
-        );
-    }
-
+function Core({ position, rotation, id }) {
     return (
-        <group position={position}>
-            {steps}
-        </group>
-    );
-}
-
-function Core({ position, id }) {
-    return (
-        <group position={position}>
+        <group position={position} rotation={[0, rotation, 0]}>
 
             {/* Core body */}
             <mesh position={[0, 2.7, 0]}>
@@ -109,7 +68,7 @@ function Core({ position, id }) {
             </mesh>
 
             {/* Glass facade */}
-            <mesh position={[0, 2.7, -3.05]}>
+            <mesh position={[0, 2.7, 3.05]}>
                 <boxGeometry args={[5.2, 4.8, 0.12]} />
 
                 <meshPhysicalMaterial
@@ -118,19 +77,15 @@ function Core({ position, id }) {
                     opacity={0.22}
                     roughness={0.08}
                     metalness={0.35}
-                    transmission={0.2}
                 />
             </mesh>
 
             {/* Elevator */}
-            <Elevator position={[0, 0, -0.9]} />
-
-            {/* Stairs */}
-            <Stairs position={[-1.3, 0.05, 1.0]} />
+            <Elevator position={[0, 0, 2.05]} />
 
             {/* Core label */}
             <Text
-                position={[0, 5.8, 0]}
+                position={[0, 4.9, 3.14]}
                 fontSize={0.48}
                 color="white"
                 anchorX="center"
@@ -142,32 +97,11 @@ function Core({ position, id }) {
     );
 }
 
+// Upstairs only: on the ground floor the shop ring leaves no room for them.
 export default function VerticalCores() {
     return (
         <group>
-
-            {/* Ground floor */}
-            <Core
-                id="CORE-L"
-                position={[-32, 0, 43]}
-            />
-
-            <Core
-                id="CORE-R"
-                position={[32, 0, 43]}
-            />
-
-            {/* Second floor */}
-            <Core
-                id="CORE-L"
-                position={[-32, 5.5, 43]}
-            />
-
-            <Core
-                id="CORE-R"
-                position={[32, 5.5, 43]}
-            />
-
+            {CORES.map((core) => <Core key={core.id} {...core} />)}
         </group>
     );
 }

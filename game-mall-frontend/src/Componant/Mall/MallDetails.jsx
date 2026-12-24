@@ -1,5 +1,7 @@
 import { Text } from "@react-three/drei";
 import { Instances, Instance } from "@react-three/drei";
+import MallTrees from "./MallTrees";
+import { BENCHES, COLUMNS } from "./mallPlan";
 
 /*
 |--------------------------------------------------------------------------
@@ -16,24 +18,9 @@ import { Instances, Instance } from "@react-three/drei";
 |--------------------------------------------------------------------------
 */
 
-const columnPositions = [
-    [-20, 0, -38], [20, 0, -38],
-    [-35, 0, -20], [35, 0, -20],
-    [-35, 0, 18], [35, 0, 18],
-    [-20, 0, 38], [20, 0, 38],
-];
+const columnPositions = COLUMNS.map(([x, z]) => [x, 0, z]);
 
-const plantPositions = [
-    [-18, 0, -18], [18, 0, -18],
-    [-18, 0, 18], [18, 0, 18],
-];
-
-const benches = [
-    { position: [-12, 0, -18], rotation: Math.PI / 2 },
-    { position: [12, 0, -18], rotation: -Math.PI / 2 },
-    { position: [-12, 0, 18], rotation: Math.PI / 2 },
-    { position: [12, 0, 18], rotation: -Math.PI / 2 },
-];
+const benches = BENCHES.map((b) => ({ position: [b.x, 0, b.z], rotation: b.rotation }));
 
 const ceilingLightPositions = [
     [-18, 5, -15], [18, 5, -15],
@@ -47,7 +34,7 @@ const activeLightPositions = [
     [0, 5, -25],
 ];
 
-const COLUMN_HEIGHT = 5.5;
+const COLUMN_HEIGHT = 5; // with its top it ends just under the second floor
 
 export default function MallDetails() {
     return (
@@ -83,44 +70,7 @@ export default function MallDetails() {
                 ))}
             </Instances>
 
-            <Instances limit={plantPositions.length}>
-                <cylinderGeometry args={[0.8, 0.65, 0.9, 24]} />
-                <meshStandardMaterial color="#555b62" roughness={0.7} />
-                {plantPositions.map((pos, i) => (
-                    <Instance key={i} position={[pos[0], 0.45, pos[2]]} />
-                ))}
-            </Instances>
-
-            <Instances limit={plantPositions.length}>
-                <cylinderGeometry args={[0.12, 0.16, 2.2, 12]} />
-                <meshStandardMaterial color="#5c4935" roughness={0.8} />
-                {plantPositions.map((pos, i) => (
-                    <Instance key={i} position={[pos[0], 1.8, pos[2]]} />
-                ))}
-            </Instances>
-
-            <Instances limit={plantPositions.length}>
-                <sphereGeometry args={[1.25, 16, 12]} />
-                <meshStandardMaterial color="#477052" roughness={0.8} />
-                {plantPositions.map((pos, i) => (
-                    <Instance key={i} position={[pos[0], 2.8, pos[2]]} />
-                ))}
-            </Instances>
-
-            <Instances limit={plantPositions.length * 2}>
-                <sphereGeometry args={[0.7, 14, 10]} />
-                <meshStandardMaterial color="#527d5b" roughness={0.8} />
-                {plantPositions.map((pos, i) => (
-                    <group key={i}>
-                        <Instance
-                            position={[pos[0] + 0.8, 2.5, pos[2] + 0.2]}
-                        />
-                        <Instance
-                            position={[pos[0] - 0.7, 2.5, pos[2] - 0.2]}
-                        />
-                    </group>
-                ))}
-            </Instances>
+            <MallTrees />
 
             <Instances limit={benches.length}>
                 <boxGeometry args={[3.2, 0.25, 0.8]} />
@@ -211,7 +161,8 @@ export default function MallDetails() {
             ))}
 
             <Text
-                position={[0, 4.5, 0]}
+                position={[0, 5.6, 0]}
+                rotation={[0, Math.PI, 0]} // readable from the entrance
                 fontSize={0.8}
                 color="white"
                 anchorX="center"

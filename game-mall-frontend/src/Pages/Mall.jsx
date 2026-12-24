@@ -1,5 +1,7 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
+import WalkEdges from "../Componant/Mall/WalkEdges";
+import { ESCALATORS, RIDE_SPEED, isWalkable, shopPlacement, worldToStoreLocal } from "../Componant/Mall/mallPlan";
 import { Suspense, useEffect, useState, useRef, useMemo } from "react";
 import * as THREE from "three";
 
@@ -37,10 +39,10 @@ import OtherPlayers, { useMallPresence } from "../Componant/Mall/OtherPlayers";
 
 
 // The customer starts outside the door and walks into the mall on their own.
-const MALL_ENTRANCE_SPAWN = [0, 0, -72];
-const MALL_ENTRANCE_INSIDE = [0, 0, -50]; // must stay > -53 for the collision check
+const MALL_ENTRANCE_SPAWN = [0, 0, -65];
+const MALL_ENTRANCE_INSIDE = [0, 0, -51]; // must stay > -56.8 for the walking area (mallPlan.js)
 const INTRO_JOYSTICK = { x: 0, z: -1 };    // same input as the touch joystick: straight ahead
-const INTRO_TIMEOUT = 12;                  // seconds, then the avatar is placed inside
+const INTRO_TIMEOUT = 14;                  // seconds, then the avatar is placed inside
 
 // Customers who stand close to each other can talk. Off unless VITE_VOICE_CHAT=1 (see .env.example).
 const VOICE_CHAT_ON = import.meta.env.VITE_VOICE_CHAT === "1";
@@ -61,31 +63,19 @@ function getStoreLogoUrl(path) {
     return `${SERVER_BASE_URL}/${cleanPath}`;
 }
 
-const ESCALATOR_LEFT_GROUND = [-33.5, 0, 0];
-const ESCALATOR_LEFT_SECOND = [-20.5, 5.5, 0];
-
-const ESCALATOR_RIGHT_GROUND = [33.5, 0, 0];
-const ESCALATOR_RIGHT_SECOND = [20.5, 5.5, 0];
-
-/* قائمة موحّدة بكل السلالم؛ أي سلم جديد يتضاف هنا بس */
-const ESCALATORS = [
-    { id: "left", groundPos: ESCALATOR_LEFT_GROUND, secondPos: ESCALATOR_LEFT_SECOND },
-    { id: "right", groundPos: ESCALATOR_RIGHT_GROUND, secondPos: ESCALATOR_RIGHT_SECOND },
-];
-
 function mapApiStore(store) {
     const code = store.store_code || store.shop_name;
+    const { position, rotation } = shopPlacement([
+        Number(store.position_x) || 0,
+        Number(store.position_y) || 0,
+        Number(store.position_z) || 0,
+    ]);
 
     return {
         id: code,
 
-        position: [
-            Number(store.position_x) || 0,
-            Number(store.position_y) || 0,
-            Number(store.position_z) || 0,
-        ],
-
-        rotation: Number(store.rotation) || 0,
+        position,
+        rotation,
 
         width: Number(store.width) || 6,
         depth: Number(store.depth) || 10,
@@ -231,9 +221,15 @@ function useIsNarrow(maxWidth = 640) {
 const START_BEHIND = 4.8;
 const START_HEIGHT = 2.9;
 
-function CameraFollower({ avatarMeshRef, controlsRef, isInsideStore = false, activeStore = null }) {
+// looking around with the mouse, no button held
+const LOOK_PER_HEIGHT = Math.PI * 1.1;  // radians for a move as long as the picture is high
+const EDGE_ZONE = 0.12;                 // while walking, the camera keeps turning near the left / right edge
+const EDGE_TURN = 1.5;                  // radians per second at the very edge
+
+function CameraFollower({ avatarMeshRef, controlsRef, isInsideStore = false, activeStore = null, isRiding = false }) {
     const prevAvatarPos = useRef(null);
-    const { scene, camera } = useThree();
+    const { scene, camera, gl } = useThree();
+    const look = useRef({ yaw: 0, pitch: 0, x: null, y: null, edge: 0, last: 0 });
     const raycaster = useMemo(() => new THREE.Raycaster(), []);
     const frameCount = useRef(0);
 
@@ -261,6 +257,82 @@ function CameraFollower({ avatarMeshRef, controlsRef, isInsideStore = false, act
             controls.removeEventListener("end", onEnd);
         };
     }, [controlsRef]);
+
+    // The mouse turns the camera without holding a button. Standing in a shop it is left
+    // alone, so products can be pointed at and clicked. Dragging still works everywhere.
+    useEffect(() => {
+        const canvas = gl.domElement;
+        const l = look.current;
+
+        const onLeave = () => {
+            l.x = l.y = null;
+            l.edge = 0;
+        };
+
+        const onMove = (e) => {
+            if (e.pointerType !== "mouse") return;
+            const walking = (avatarMeshRef.current?.userData.speed || 0) > 0.1;
+            // buttons: OrbitControls is dragging
+            if (e.buttons || (isInsideStore && !walking)) {
+                onLeave();
+                return;
+            }
+
+            const rect = canvas.getBoundingClientRect();
+            if (l.x !== null) {
+                const k = LOOK_PER_HEIGHT / rect.height;
+                l.yaw -= (e.clientX - l.x) * k;
+                l.pitch -= (e.clientY - l.y) * k * 0.5;
+                l.last = performance.now();
+            }
+            l.x = e.clientX;
+            l.y = e.clientY;
+
+            const side = (e.clientX - rect.left) / rect.width;
+            if (side < EDGE_ZONE) l.edge = 1 - side / EDGE_ZONE;
+            else if (side > 1 - EDGE_ZONE) l.edge = -(1 - (1 - side) / EDGE_ZONE);
+            else l.edge = 0;
+        };
+
+        canvas.addEventListener("pointermove", onMove);
+        canvas.addEventListener("pointerleave", onLeave);
+        return () => {
+            canvas.removeEventListener("pointermove", onMove);
+            canvas.removeEventListener("pointerleave", onLeave);
+            onLeave();
+        };
+    }, [gl, avatarMeshRef, isInsideStore]);
+
+    // turns the camera around the avatar by what the mouse asked for since the last frame
+    const applyLook = (controls, delta) => {
+        const l = look.current;
+        const avatar = avatarMeshRef.current;
+
+        if (l.edge && !userActive.current && !isRiding && avatar.userData.speed > 0.1) {
+            l.yaw += l.edge * EDGE_TURN * delta;
+        }
+
+        // on the escalator the camera swings behind the avatar, unless the customer looks around
+        if (isRiding && !userActive.current && performance.now() - l.last > 600) {
+            const offset = camera.position.clone().sub(controls.target);
+            const turn = avatar.rotation.y + Math.PI - Math.atan2(offset.x, offset.z);
+            l.yaw = Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, delta * 1.2);
+        }
+
+        if (Math.abs(l.yaw) < 1e-5 && Math.abs(l.pitch) < 1e-5) return;
+
+        const share = 1 - Math.exp(-20 * delta);
+        const spherical = new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
+        spherical.theta += l.yaw * share;
+        spherical.phi = THREE.MathUtils.clamp(
+            spherical.phi + l.pitch * share,
+            controls.minPolarAngle,
+            controls.maxPolarAngle
+        );
+        l.yaw *= 1 - share;
+        l.pitch *= 1 - share;
+        camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(spherical));
+    };
 
     // inside a store: look down a bit more and stay closer, so counters and shelves
     // don't stand between the camera and the avatar, AND stand the camera on the shop's
@@ -334,7 +406,7 @@ function CameraFollower({ avatarMeshRef, controlsRef, isInsideStore = false, act
         );
     };
 
-    useFrame(() => {
+    useFrame((_, delta) => {
         if (!avatarMeshRef.current || !controlsRef.current) return;
 
         const controls = controlsRef.current;
@@ -352,6 +424,8 @@ function CameraFollower({ avatarMeshRef, controlsRef, isInsideStore = false, act
             controls.object.position.x += deltaX;
             controls.object.position.y += deltaY;
             controls.object.position.z += deltaZ;
+
+            applyLook(controls, Math.min(delta, 0.1));
 
             if (desiredDist.current === null) {
                 desiredDist.current = camera.position.distanceTo(controls.target);
@@ -446,41 +520,47 @@ function CameraFollower({ avatarMeshRef, controlsRef, isInsideStore = false, act
    ESCALATOR CONTROLLER
 ========================================================= */
 
-function EscalatorController({
-    isTransitioning,
-    targetPos,
-    avatarMeshRef,
-    onComplete,
-}) {
-    useFrame((_, delta) => {
-        if (
-            !isTransitioning ||
-            !avatarMeshRef.current ||
-            !targetPos
-        ) {
-            return;
+function EscalatorController({ isTransitioning, path, avatarMeshRef, onComplete }) {
+    const next = useRef(0); // the point of the path the avatar is heading for
+
+    useEffect(() => {
+        next.current = 0;
+    }, [path, isTransitioning]);
+
+    useFrame((_, frameDelta) => {
+        const mesh = avatarMeshRef.current;
+        // past the end: arrived, only waiting for the page to hear of it
+        if (!isTransitioning || !mesh || !path || next.current >= path.length) return;
+
+        const delta = Math.min(frameDelta, 0.25);
+        const pos = mesh.position;
+        let left = RIDE_SPEED * delta;
+
+        while (left > 0 && next.current < path.length) {
+            const [tx, ty, tz] = path[next.current];
+            const dx = tx - pos.x, dy = ty - pos.y, dz = tz - pos.z;
+            const dist = Math.hypot(dx, dy, dz);
+
+            if (dist <= left) {
+                pos.set(tx, ty, tz);
+                left -= dist;
+                next.current += 1;
+                continue;
+            }
+
+            pos.x += (dx / dist) * left;
+            pos.y += (dy / dist) * left;
+            pos.z += (dz / dist) * left;
+            left = 0;
+
+            // face the way it goes: the shops on the way up; stand still on the steps
+            const turn = Math.atan2(dx, dz) - mesh.rotation.y;
+            mesh.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-8 * delta));
+            mesh.userData.speed = Math.abs(dy) > 0.01 ? 0 : RIDE_SPEED;
         }
 
-        const currentPos = avatarMeshRef.current.position;
-        const speed = 5 * delta;
-
-        currentPos.x += (targetPos[0] - currentPos.x) * speed;
-        currentPos.y += (targetPos[1] - currentPos.y) * speed;
-        currentPos.z += (targetPos[2] - currentPos.z) * speed;
-
-        const dist = Math.hypot(
-            targetPos[0] - currentPos.x,
-            targetPos[1] - currentPos.y,
-            targetPos[2] - currentPos.z
-        );
-
-        if (dist < 0.3) {
-            currentPos.set(
-                targetPos[0],
-                targetPos[1],
-                targetPos[2]
-            );
-
+        if (next.current >= path.length) {
+            mesh.userData.speed = 0;
             onComplete();
         }
     });
@@ -520,18 +600,6 @@ function IntroWalkController({ active, avatarMeshRef, target, onComplete }) {
    STORE COLLISION
 ========================================================= */
 
-function worldToStoreLocal(point, store) {
-    const dx = point[0] - store.position[0];
-    const dz = point[2] - store.position[2];
-
-    const cos = Math.cos(-store.rotation);
-    const sin = Math.sin(-store.rotation);
-
-    return {
-        x: dx * cos - dz * sin,
-        z: dx * sin + dz * cos,
-    };
-}
 // the store interior only draws the vendor's saved layout (shelves, displays, counter),
 // so the avatar collides with exactly those boxes, nothing invisible
 const AVATAR_RADIUS_INDOOR = 0.3;
@@ -546,7 +614,7 @@ function isInsideInteriorObstacle(point, store, layout) {
         const d = Math.max(Number(item.depth) || 1, 0.1);
         const dx = local.x - (Number(item.position_x) || 0);
         const dz = local.z - (Number(item.position_z) || 0);
-        const r = -(Number(item.rotation_y) || 0);
+        const r = Number(item.rotation_y) || 0;
         const ox = dx * Math.cos(r) - dz * Math.sin(r);
         const oz = dx * Math.sin(r) + dz * Math.cos(r);
 
@@ -559,133 +627,6 @@ function isInsideInteriorObstacle(point, store, layout) {
     }
 
     return false;
-}
-
-function storeLocalToWorld(localPoint, store) {
-    const cos = Math.cos(store.rotation || 0);
-    const sin = Math.sin(store.rotation || 0);
-
-    return [
-        store.position[0] + localPoint.x * cos - localPoint.z * sin,
-        store.position[1] + localPoint.y,
-        store.position[2] + localPoint.x * sin + localPoint.z * cos,
-    ];
-}
-
-/* =========================================================
-   STORE INTERIOR COLLISION
-========================================================= */
-
-function createStoreInteriorCollisionChecker(store, onExit) {
-    return (nextPosition) => {
-        if (!store) return true;
-
-        const local = worldToStoreLocal(nextPosition, store);
-
-        const avatarRadius = 0.65;
-
-        const halfWidth = store.width / 2;
-        const halfDepth = store.depth / 2;
-
-        const innerMinX = -halfWidth + avatarRadius;
-        const innerMaxX = halfWidth - avatarRadius;
-
-        const innerMinZ = -halfDepth + avatarRadius;
-        const innerMaxZ = halfDepth - avatarRadius;
-
-        const entranceWidth = Math.min(
-            store.width * 0.32,
-            2.4
-        );
-
-        const doorHalfWidth = entranceWidth / 2 + 0.45;
-
-        const insideWidth =
-            local.x >= innerMinX &&
-            local.x <= innerMaxX;
-
-        const insideDepth =
-            local.z >= innerMinZ &&
-            local.z <= innerMaxZ;
-
-        /*
-         * الحركة الطبيعية داخل المحل
-         */
-        if (insideWidth && insideDepth) {
-            return true;
-        }
-
-        /*
-         * السماح بالخروج فقط من منطقة الباب
-         */
-        const inDoorWidth =
-            Math.abs(local.x) <= doorHalfWidth;
-
-        const atFrontDoor =
-            local.z > innerMaxZ &&
-            local.z <= halfDepth + 1.4;
-
-        if (inDoorWidth && atFrontDoor) {
-            return true;
-        }
-
-        /*
-         * لو خرج من الباب لمسافة كافية
-         * نرجعه للمول
-         */
-        if (
-            inDoorWidth &&
-            local.z > halfDepth + 0.8
-        ) {
-            if (onExit) {
-                onExit();
-            }
-
-            return true;
-        }
-
-        /*
-         * ممنوع الخروج من الحوائط
-         */
-        return false;
-    };
-}
-
-function isInsideStoreCollision(point, store) {
-    const isAvatarOnGround = point[1] < 3.0;
-    const isStoreOnGround = store.position[1] < 3.0;
-
-    if (isAvatarOnGround !== isStoreOnGround) {
-        return false;
-    }
-
-    const local = worldToStoreLocal(point, store);
-    const avatarRadius = 0.65;
-
-    const halfWidth = store.width / 2 + avatarRadius;
-    const halfDepth = store.depth / 2 + avatarRadius;
-
-    if (
-        Math.abs(local.x) > halfWidth ||
-        Math.abs(local.z) > halfDepth
-    ) {
-        return false;
-    }
-
-    const entranceWidth = Math.min(
-        store.width * 0.32,
-        2.4
-    );
-
-    const doorHalfWidth = entranceWidth / 2 + 0.45;
-    const nearFront = local.z > store.depth / 2 - 1.1;
-    const insideDoor = Math.abs(local.x) <= doorHalfWidth;
-
-    if (nearFront && insideDoor) {
-        return false;
-    }
-
-    return true;
 }
 
 function isValidInsideStorePosition(point, store) {
@@ -729,106 +670,6 @@ function isValidInsideStorePosition(point, store) {
 
     return false;
 }
-
-function isInsideActiveStore(point, store) {
-    if (!store) return true;
-
-    const local = worldToStoreLocal(point, store);
-
-    const avatarRadius = 0.55;
-
-    const halfWidth = store.width / 2 - avatarRadius;
-    const halfDepth = store.depth / 2 - avatarRadius;
-
-    // حدود المحل من الداخل
-    if (
-        Math.abs(local.x) > halfWidth ||
-        Math.abs(local.z) > halfDepth
-    ) {
-        return false;
-    }
-
-    return true;
-}
-
-/* =========================================================
-   FOUNTAIN COLLISION (تغطية حوض النافورة بالكامل بالأرضي)
-========================================================= */
-
-function isInsideFountain(point) {
-    const [x, y, z] = point;
-    if (y < 3.0) {
-        const distFromCenter = Math.hypot(x, z);
-        if (distFromCenter < 10.5) {
-            return true;
-        }
-    }
-    return false;
-}
-
-/* =========================================================
-   SECOND FLOOR GLASS / BOUNDARIES (منع التجاوز خارج الدور الثاني)
-========================================================= */
-
-function isOutsideSecondFloorBounds(point) {
-    const [x, y, z] = point;
-
-    if (y >= 3.0) {
-        const avatarRadius = 0.8;
-
-        const MIN_X = -55 + avatarRadius;
-        const MAX_X = 55 - avatarRadius;
-        const MIN_Z = -50 + avatarRadius;
-        const MAX_Z = 50 - avatarRadius;
-
-        if (x < MIN_X || x > MAX_X || z < MIN_Z || z > MAX_Z) {
-            return true;
-        }
-    }
-    return false;
-}
-
-/* =========================================================
-   SECOND FLOOR ATRIUM RAILING (منع السقوط من فتحة المطل)
-========================================================= */
-
-function isInsideAtriumRailing(point) {
-    const [x, y, z] = point;
-
-    if (y >= 3.0) {
-        const distance = Math.hypot(x, z);
-        const ATRIUM_RAILING_RADIUS = 21.0;
-
-        const nearAnyEscalator = ESCALATORS.some(
-            (esc) =>
-                Math.hypot(x - esc.secondPos[0], z - esc.secondPos[2]) < 4.0
-        );
-
-        if (nearAnyEscalator) {
-            return false;
-        }
-
-        if (distance < ATRIUM_RAILING_RADIUS) {
-            return true;
-        }
-    }
-    return false;
-}
-
-/* =========================================================
-   MALL OUTSIDE BOUNDS
-========================================================= */
-
-function isOutsideMall(point) {
-    const [x, , z] = point;
-
-    // السماح بمنطقة المدخل (منصة الدخول)
-    const inEntranceZone = Math.abs(x) <= 8 && z >= -61 && z < -53;
-    if (inEntranceZone) return false;
-
-    return x < -58 || x > 58 || z < -53 || z > 53;
-}
-
 
 function getStoreEntrancePosition(store, inside = true) {
     const entranceOffset = store.depth / 2 + (inside ? -1.5 : 1.5);
@@ -883,29 +724,7 @@ function createCollisionChecker(stores, activeStore, isInsideStore, storeLayout)
         // المول
         // ==========================================
 
-        if (isOutsideMall(nextPosition)) {
-            return false;
-        }
-
-        if (isInsideFountain(nextPosition)) {
-            return false;
-        }
-
-        if (isOutsideSecondFloorBounds(nextPosition)) {
-            return false;
-        }
-
-        if (isInsideAtriumRailing(nextPosition)) {
-            return false;
-        }
-
-        for (const store of stores) {
-            if (isInsideStoreCollision(nextPosition, store)) {
-                return false;
-            }
-        }
-
-        return true;
+        return isWalkable(nextPosition, stores);
     };
 }
 
@@ -918,7 +737,7 @@ function MallScene({
     secondStores,
     onAvatarMove,
     isTransitioning,
-    targetPos,
+    ridePath,
     avatarMeshRef,
     onEscalatorComplete,
     controlsRef,
@@ -941,12 +760,12 @@ function MallScene({
             <color attach="background" args={["#111722"]} />
 
             <MallLighting />
-            <MallLighting />
             <MallFloor />
             <SecondFloorShell />
             <MallFacade />
             <Atrium />
             <AtriumRailing />
+            <WalkEdges groundStores={groundStores} secondStores={secondStores} />
 
             <GroundFloor stores={groundStores} />
             <SecondFloor stores={secondStores} />
@@ -989,11 +808,12 @@ function MallScene({
                 controlsRef={controlsRef}
                 isInsideStore={isInsideStore}
                 activeStore={activeStore}
+                isRiding={isTransitioning}
             />
 
             <EscalatorController
                 isTransitioning={isTransitioning}
-                targetPos={targetPos}
+                path={ridePath}
                 avatarMeshRef={avatarMeshRef}
                 onComplete={onEscalatorComplete}
             />
@@ -1005,21 +825,6 @@ function MallScene({
                 onComplete={onIntroComplete}
             />
 
-            {/* Fountain */}
-            <mesh position={[0, 0.25, 0]}>
-                <cylinderGeometry args={[21, 21, 0.5, 64]} />
-                <meshStandardMaterial color="#eeeeee" />
-            </mesh>
-
-            <mesh position={[0, 0.7, 0]}>
-                <cylinderGeometry args={[5, 5, 0.8, 64]} />
-                <meshStandardMaterial color="#bfc7d1" />
-            </mesh>
-
-            <mesh position={[0, 1.2, 0]}>
-                <cylinderGeometry args={[3.5, 3.5, 0.5, 64]} />
-                <meshStandardMaterial color="#8fd3ff" />
-            </mesh>
         </>
     );
 }
@@ -1036,12 +841,13 @@ function VirtualJoystick({ onMove }) {
 
     const handleTouchStart = (e) => {
         setActive(true);
-        updateJoystick(e.touches[0]);
+        updateJoystick(e.targetTouches[0]);
     };
 
     const handleTouchMove = (e) => {
         if (!active) return;
-        updateJoystick(e.touches[0]);
+        // targetTouches: only the finger on the joystick, not the one that turns the camera
+        updateJoystick(e.targetTouches[0]);
     };
 
     const handleTouchEnd = () => {
@@ -1078,6 +884,7 @@ function VirtualJoystick({ onMove }) {
             onTouchStart={handleTouchStart}
             onTouchMove={handleTouchMove}
             onTouchEnd={handleTouchEnd}
+            onTouchCancel={handleTouchEnd}
             style={{
                 position: "absolute",
                 bottom: "40px",
@@ -1091,6 +898,8 @@ function VirtualJoystick({ onMove }) {
                 touchAction: "none",
             }}
         >
+            {/* a wider area for the thumb: a touch beside the joystick would count as a zoom finger */}
+            <div style={{ position: "absolute", inset: "-30px", borderRadius: "50%" }} />
             <div
                 style={{
                     position: "absolute",
@@ -1336,7 +1145,7 @@ const vendorStoreId = user?.store_id; // أو المعرف الخاص بمحله
     const [activeStore, setActiveStore] = useState(null);
 
     const [isTransitioning, setIsTransitioning] = useState(false);
-    const [targetPos, setTargetPos] = useState(null);
+    const [ridePath, setRidePath] = useState(null);
 
     const [joystickInput, setJoystickInput] = useState({
         x: 0,
@@ -1731,12 +1540,12 @@ const { audioRef, isMusicEnabled, setIsMusicEnabled } = useMallSound(
             );
 
             if (distGroundEsc <= PROXIMITY_THRESHOLD && ay < 2.0) {
-                matchedEscalator = { direction: "UP", target: esc.secondPos };
+                matchedEscalator = { direction: "UP", path: esc.path };
                 break;
             }
 
             if (distSecondEsc <= PROXIMITY_THRESHOLD && ay >= 4.0) {
-                matchedEscalator = { direction: "DOWN", target: esc.groundPos };
+                matchedEscalator = { direction: "DOWN", path: [...esc.path].reverse() };
                 break;
             }
         }
@@ -1986,7 +1795,7 @@ const exitStore = () => {
 
         if (nearEscalator) {
             setIsTransitioning(true);
-            setTargetPos(nearEscalator.target);
+            setRidePath(nearEscalator.path);
         } else if (nearbyStore) {
     checkStoreAccess(nearbyStore);
 }
@@ -3598,7 +3407,7 @@ const exitStore = () => {
                     secondStores={secondStores}
                     onAvatarMove={handleAvatarMove}
                     isTransitioning={isTransitioning}
-                    targetPos={targetPos}
+                    ridePath={ridePath}
                     avatarMeshRef={avatarMeshRef}
                     onEscalatorComplete={() => {
                         setIsTransitioning(false);
@@ -3638,6 +3447,7 @@ const exitStore = () => {
                     dampingFactor={0.08}
                     rotateSpeed={0.7}
                     zoomSpeed={1.0}
+                    enablePan={false}
                     minPolarAngle={0.1}
                     maxPolarAngle={Math.PI / 2.05}
                     minDistance={2}

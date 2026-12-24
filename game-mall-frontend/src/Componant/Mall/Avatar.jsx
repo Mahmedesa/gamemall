@@ -6,6 +6,7 @@ import * as THREE from "three";
 import avatarModelPath from "../../assets/maleVirsion.glb?url";
 import XCityAvatarModel from "../../avatar/XCityAvatarModel";
 import useAvatarAssets from "../../avatar/useAvatarAssets";
+import { WALK_SPEED } from "./mallPlan";
 
 /*
 |--------------------------------------------------------------------------
@@ -175,15 +176,24 @@ export default function Avatar({
 
         window.addEventListener("keydown", handleKeyDown);
         window.addEventListener("keyup", handleKeyUp);
+        // a key released in another window is never reported: stop walking
+        const releaseAll = () => {
+            keys.current = {};
+        };
+        window.addEventListener("blur", releaseAll);
 
         return () => {
+            window.removeEventListener("blur", releaseAll);
             window.removeEventListener("keydown", handleKeyDown);
             window.removeEventListener("keyup", handleKeyUp);
         };
     }, []);
 
-    useFrame((state, delta) => {
+    useFrame((state, frameDelta) => {
         if (!avatarRef.current) return;
+
+        // after a stall, no step long enough to jump over a wall
+        const delta = Math.min(frameDelta, 0.25);
 
         const pos = avatarRef.current.position;
 
@@ -191,16 +201,20 @@ export default function Avatar({
             onPositionUpdate([pos.x, pos.y, pos.z], avatarRef.current);
         }
 
-        if (isTransitioning) return;
+        if (isTransitioning) {
+            // the escalator moves the avatar (EscalatorController) and says when it walks
+            velocityRef.current.set(0, 0, 0);
+            isMovingRef.current = avatarRef.current.userData.speed > 0.1;
+            return;
+        }
 
         // movement is relative to the camera: W / up always walks away from the camera,
-        // A / D strafe left and right on screen. Shift runs. Speed eases in and out.
+        // A / D strafe left and right on screen. Speed eases in and out.
         const k = keys.current;
         const isUp = k["w"] || k["arrowup"] || k["KeyW"];
         const isDown = k["s"] || k["arrowdown"] || k["KeyS"];
         const isLeft = k["a"] || k["arrowleft"] || k["KeyA"];
         const isRight = k["d"] || k["arrowright"] || k["KeyD"];
-        const isRun = k["shift"] || k["ShiftLeft"] || k["ShiftRight"];
 
         let inF = (isUp ? 1 : 0) - (isDown ? 1 : 0);   // forward / back on screen
         let inR = (isRight ? 1 : 0) - (isLeft ? 1 : 0); // right / left on screen
@@ -223,8 +237,7 @@ export default function Avatar({
             .addScaledVector(right, inR);
         if (wish.lengthSq() > 1) wish.normalize();
 
-        const maxSpeed = isRun ? 11 : 6.5;
-        const target = wish.multiplyScalar(maxSpeed);
+        const target = wish.multiplyScalar(WALK_SPEED);
         const vel = velocityRef.current;
         const blend = 1 - Math.exp(-(target.lengthSq() > 0 ? 12 : 16) * delta);
         vel.lerp(target, blend);
@@ -232,6 +245,8 @@ export default function Avatar({
 
         const isMoving = vel.lengthSq() > 0.05;
         isMovingRef.current = isMoving;
+        // read by the camera and by the walk animation
+        avatarRef.current.userData.speed = isMoving ? vel.length() : 0;
 
         if (!isMoving) return;
 

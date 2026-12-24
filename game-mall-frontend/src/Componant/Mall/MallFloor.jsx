@@ -1,160 +1,66 @@
 import { useMemo } from "react";
-import { mallMaterials } from "./MallMaterials";
+import { FLOOR_ORDER, mallMaterials } from "./MallMaterials";
+import { ENTRANCE_HALF_WIDTH, GROUND_WALK_R } from "./mallPlan";
 
-function TileLine({ position, size, rotation = 0 }) {
-    return (
-        <mesh
-            position={position}
-            rotation={[-Math.PI / 2, 0, rotation]}
-            material={mallMaterials.floorTile}
-        >
-            <planeGeometry args={size} />
-        </mesh>
-    );
-}
+/*
+ * The avatar walks at height 0, so every layer lies within a few centimetres of it.
+ * They are drawn after everything else, top layer first: the lights are worked out per pixel,
+ * and a hidden pixel then costs nothing (renderOrder, see FLOOR_ORDER).
+ * Dark = not a walking area, light = walking area, sand = the path past the shops.
+ */
+const FLAT = [-Math.PI / 2, 0, 0];
 
 function MallFloor() {
     const tiles = useMemo(() => {
         const result = [];
-
-        const width = 135;
-        const depth = 120;
-        const tileSize = 5;
-
-        // Vertical tile lines
-        for (let x = -width / 2; x <= width / 2; x += tileSize) {
+        const r = GROUND_WALK_R;
+        for (let t = -45; t <= 45; t += 5) {
+            const length = 2 * Math.sqrt(r * r - t * t);
             result.push(
-                <mesh
-                    key={`v-${x}`}
-                    position={[x, 0.015, 0]}
-                    rotation={[-Math.PI / 2, 0, 0]}
-                    material={mallMaterials.floorTile}
-                >
-                    <planeGeometry args={[0.025, depth]} />
+                <mesh key={`v${t}`} position={[t, -0.013, 0]} rotation={FLAT} renderOrder={FLOOR_ORDER.tiles} material={mallMaterials.floorTile}>
+                    <planeGeometry args={[0.04, length]} />
+                </mesh>,
+                <mesh key={`h${t}`} position={[0, -0.013, t]} rotation={FLAT} renderOrder={FLOOR_ORDER.tiles} material={mallMaterials.floorTile}>
+                    <planeGeometry args={[length, 0.04]} />
                 </mesh>
             );
         }
-
-        // Horizontal tile lines
-        for (let z = -depth / 2; z <= depth / 2; z += tileSize) {
-            result.push(
-                <mesh
-                    key={`h-${z}`}
-                    position={[0, 0.016, z]}
-                    rotation={[-Math.PI / 2, 0, 0]}
-                    material={mallMaterials.floorTile}
-                >
-                    <planeGeometry args={[width, 0.025]} />
-                </mesh>
-            );
-        }
-
         return result;
     }, []);
 
+    const entranceLength = 14;
+
     return (
         <group>
-
-            {/* =================================
-                MAIN MALL FLOOR
-            ================================= */}
-
-            <mesh
-                position={[0, -0.12, 0]}
-                rotation={[-Math.PI / 2, 0, 0]}
-                material={mallMaterials.floor}
-            >
+            {/* outside the walking area */}
+            <mesh position={[0, -0.04, 0]} rotation={FLAT} renderOrder={FLOOR_ORDER.closed} material={mallMaterials.floorClosed}>
                 <planeGeometry args={[135, 120]} />
             </mesh>
 
+            {/* walking area */}
+            <mesh position={[0, -0.02, 0]} rotation={FLAT} renderOrder={FLOOR_ORDER.walk} material={mallMaterials.floor}>
+                <circleGeometry args={[GROUND_WALK_R + 0.4, 96]} />
+            </mesh>
+            <mesh position={[0, -0.018, -44 - entranceLength / 2]} rotation={FLAT} renderOrder={FLOOR_ORDER.walk} material={mallMaterials.floor}>
+                <planeGeometry args={[(ENTRANCE_HALF_WIDTH + 0.4) * 2, entranceLength]} />
+            </mesh>
+            {tiles}
 
-            {/* =================================
-                FLOOR TILES
-            ================================= */}
-
-            <group>
-                {tiles}
-            </group>
-
-
-            {/* =================================
-                MAIN CIRCULATION CORRIDOR
-            ================================= */}
-
-            <mesh
-                position={[0, 0.025, 0]}
-                rotation={[-Math.PI / 2, 0, 0]}
-                material={mallMaterials.corridor}
-            >
-                <ringGeometry args={[22, 31, 96]} />
+            {/* the path past the shops, and from the doors to the centre */}
+            <mesh position={[0, -0.006, 0]} rotation={FLAT} renderOrder={FLOOR_ORDER.path} material={mallMaterials.path}>
+                <ringGeometry args={[35.5, 43.5, 96]} />
+            </mesh>
+            <mesh position={[0, -0.005, -35.5]} rotation={FLAT} renderOrder={FLOOR_ORDER.path} material={mallMaterials.path}>
+                <planeGeometry args={[5, 41]} />
             </mesh>
 
-
-            {/* =================================
-                ATRIUM INNER RING
-            ================================= */}
-
-            <mesh
-                position={[0, 0.04, 0]}
-                rotation={[-Math.PI / 2, 0, 0]}
-                material={mallMaterials.atriumFloor}
-            >
-                <ringGeometry args={[15, 21, 96]} />
+            {/* its lit edge */}
+            <mesh position={[0, 0.002, 0]} rotation={FLAT} renderOrder={FLOOR_ORDER.edge} material={mallMaterials.pathEdge}>
+                <ringGeometry args={[43.5, 43.62, 96]} />
             </mesh>
-
-
-            {/* =================================
-                ATRIUM OUTER BORDER
-            ================================= */}
-
-            <mesh
-                position={[0, 0.06, 0]}
-                rotation={[-Math.PI / 2, 0, 0]}
-                material={mallMaterials.atriumBorder}
-            >
-                <ringGeometry args={[31, 32, 96]} />
+            <mesh position={[0, 0.002, 0]} rotation={FLAT} renderOrder={FLOOR_ORDER.edge} material={mallMaterials.pathEdge}>
+                <ringGeometry args={[35.38, 35.5, 96]} />
             </mesh>
-
-
-            {/* =================================
-                FRONT MAIN WALKWAY
-            ================================= */}
-
-            <TileLine
-                position={[0, 0.08, -42]}
-                size={[42, 8]}
-            />
-
-
-            {/* =================================
-                LEFT MAIN WALKWAY
-            ================================= */}
-
-            <TileLine
-                position={[-39, 0.08, 5]}
-                size={[8, 70]}
-            />
-
-
-            {/* =================================
-                RIGHT MAIN WALKWAY
-            ================================= */}
-
-            <TileLine
-                position={[39, 0.08, 5]}
-                size={[8, 70]}
-            />
-
-
-            {/* =================================
-                BACK WALKWAY
-            ================================= */}
-
-            <TileLine
-                position={[0, 0.08, 43]}
-                size={[80, 8]}
-            />
-
         </group>
     );
 }

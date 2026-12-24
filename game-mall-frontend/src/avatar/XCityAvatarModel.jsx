@@ -8,6 +8,11 @@ import { applyWeights, isFemale, solveBody } from "./bodyShape";
 import { coveredRegions, kindOf, productIdOf, wornItems } from "./wardrobe";
 import { assetPathFor, getProduct } from "./avatarApi";
 import { assetUrl } from "./config";
+import { WALK_SPEED } from "../Componant/Mall/mallPlan";
+
+// how fast the feet of the Walk animation push the ground back (m/s at normal playback):
+// played at WALK_SPEED / this, the feet do not slide
+const WALK_CLIP_SPEED = 1.44;
 
 /*
  * The shared XCity avatar (same body files, shape keys, outfit rules as the
@@ -214,7 +219,7 @@ export default function XCityAvatarModel({ profile, assets, measure, isMovingRef
         if (!isMovingRef) return;
         const want = isMovingRef.current ? actions.Walk : actions.Idle;
         if (want && want !== current.current) {
-            want.reset().fadeIn(0.2).play();
+            want.reset().setEffectiveTimeScale(want === actions.Walk ? WALK_SPEED / WALK_CLIP_SPEED : 1).fadeIn(0.2).play();
             current.current?.fadeOut(0.2);
             current.current = want;
         }

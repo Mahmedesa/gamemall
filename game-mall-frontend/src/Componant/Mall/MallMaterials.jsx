@@ -1,5 +1,8 @@
 import * as THREE from "three";
 
+export const FLOOR_ORDER = { edge: 1, path: 2, tiles: 3, walk: 4, closed: 5 };
+
+// No "transmission" on glass anywhere in the mall: it makes three.js draw the whole scene twice.
 export const mallMaterials = {   
 floor: new THREE.MeshStandardMaterial({
     color: "#d8d8dc",
@@ -11,6 +14,27 @@ floor: new THREE.MeshStandardMaterial({
     color: "#eeeeee",
     roughness: 0.20,
     metalness: 0.10,
+}),
+
+// floor outside the walking area
+floorClosed: new THREE.MeshStandardMaterial({
+    color: "#6d7482",
+    roughness: 0.6,
+    metalness: 0.05,
+    side: THREE.DoubleSide,
+}),
+
+// the path past the shops
+path: new THREE.MeshStandardMaterial({
+    color: "#cdb48a",
+    roughness: 0.5,
+    metalness: 0.05,
+}),
+
+pathEdge: new THREE.MeshStandardMaterial({
+    color: "#38bdf8",
+    emissive: "#38bdf8",
+    emissiveIntensity: 1.6,
 }),
 
 corridor: new THREE.MeshStandardMaterial({
@@ -31,7 +55,6 @@ corridor: new THREE.MeshStandardMaterial({
         opacity: 0.35,
         roughness: 0.12,
         metalness: 0.45,
-        transmission: 0.2,
     }),
 
     storeFrame: new THREE.MeshStandardMaterial({
@@ -70,7 +93,6 @@ atriumBorder: new THREE.MeshStandardMaterial({
         opacity: 0.28,
         roughness: 0.05,
         metalness: 0.15,
-        transmission: 0.15,
     }),
 
     facadeGlass: new THREE.MeshPhysicalMaterial({
@@ -79,7 +101,6 @@ atriumBorder: new THREE.MeshStandardMaterial({
         opacity: 0.28,
         roughness: 0.08,
         metalness: 0.45,
-        transmission: 0.2,
     }),
 
     facadeFrame: new THREE.MeshStandardMaterial({
