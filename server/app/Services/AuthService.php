@@ -93,7 +93,7 @@ class AuthService
     }
 
     /**
-     * Register Vendor: can sign in, but waits for an admin before renting or selling.
+     * Register Vendor: active at once. An admin approves each rental and each advert instead.
      */
     public function registerVendor(
         array $data
@@ -113,7 +113,7 @@ class AuthService
             $this->vendor,
             $clean,
             ['is_active' => 1, 'Enable_two_factor' => 0],
-            AccountStatus::PENDING
+            AccountStatus::ACTIVE
         );
     }
 
@@ -367,7 +367,7 @@ class AuthService
             'account_type' =>
                 $account['account_type'],
 
-            // vendors: active, pending or rejected
+            // vendors: active or rejected; pending only for accounts from before 27 December 2026
             'status' =>
                 $account['status'],
 

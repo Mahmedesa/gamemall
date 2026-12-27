@@ -74,7 +74,7 @@ const handleMediaChange = (e) => {
                 data
             );
 
-            setSuccess("تم إرسال الإعلان للمراجعة بنجاح.");
+            setSuccess("تم إرسال الإعلان للمراجعة. سيظهر في المول بعد موافقة الإدارة.");
 
             setTimeout(() => {
                 navigate("/vendor");
@@ -94,7 +94,7 @@ const handleMediaChange = (e) => {
             <div className="add-ad-card">
                 <h2>إضافة إعلان جديد</h2>
                 <p className="add-ad-subtitle">
-                    أضف محتوى إعلانك وسيتم إرساله للإدارة للمراجعة.
+                    أضف محتوى إعلانك وأرسله للمراجعة. لا يظهر الإعلان في المول إلا بعد موافقة الإدارة عليه.
                 </p>
 
                 {error && <div className="add-ad-message error">{error}</div>}

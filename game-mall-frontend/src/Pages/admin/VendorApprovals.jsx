@@ -2,24 +2,66 @@ import { useCallback, useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { readApiError } from "../../Api/apiError";
-import { approveVendor, listVendors, rejectVendor } from "../../Api/vendorApprovalApi";
+import { blockVendor, listVendors, restoreVendor } from "../../Api/vendorApprovalApi";
 import "./VendorApprovals.css";
 
 const PER_PAGE = 20;
 
+// All words of this page are here, in STATUS, TABS and DETAILS, ready for translation.
+const TEXT = {
+    title: "البائعون",
+    hello: "مرحبًا",
+    refresh: "تحديث",
+    signOut: "تسجيل الخروج",
+    tabsLabel: "حالة البائع",
+    loading: "جاري التحميل...",
+    empty: "لا يوجد بائعون هنا.",
+    previous: "السابق",
+    next: "التالي",
+    pageOf: (page, pages) => `صفحة ${page} من ${pages}`,
+    adminOnly: "هذه الصفحة لمديري المول فقط",
+    adminOnlyMore: "هذا الحساب ليس له دور مدير، لذلك لا يمكنه عرض البائعين أو إيقافهم:",
+    otherAccount: "تسجيل الخروج والدخول بحساب آخر",
+    block: "إيقاف",
+    restore: "إعادة التفعيل",
+    confirmBlock: "تأكيد الإيقاف",
+    confirmRestore: "تأكيد إعادة التفعيل",
+    blockNote: "لن يستطيع البائع تسجيل الدخول. محلاته وإيجاراته تبقى كما هي.",
+    restoreNote: (name) => `سيتمكن «${name}» من الدخول وطلب الإيجار والبيع. تأكيد؟`,
+    reason: "سبب الإيقاف (للإدارة فقط، لا يظهر للبائع) *",
+    reasonLength: "اكتب سبب الإيقاف (من 3 إلى 500 حرف)",
+    blocked: (name) => `تم إيقاف «${name}».`,
+    restored: (name) => `تمت إعادة تفعيل «${name}».`,
+    saving: "جاري الحفظ...",
+    cancel: "إلغاء",
+    details: "التفاصيل",
+    hideDetails: "إخفاء التفاصيل",
+    lastReason: { suspended: "سبب الإيقاف:", rejected: "سبب الرفض:" },
+    lastDecision: "آخر قرار",
+    decidedBy: "بواسطة",
+    bySystem: "النظام",
+    decisions: {
+        approve: "موافقة",
+        reject: "رفض",
+        block: "إيقاف",
+        restore: "إعادة تفعيل",
+        auto_active: "تفعيل تلقائي بعد إلغاء موافقة التسجيل",
+    },
+};
+
 const STATUS = {
-    pending: "في الانتظار",
-    active: "تمت الموافقة",
+    pending: "غير مفعل",
+    active: "نشط",
     rejected: "مرفوض",
     suspended: "موقوف",
     deleted: "محذوف",
 };
 
 const TABS = [
-    ["pending", "في الانتظار"],
-    ["active", "تمت الموافقة"],
-    ["rejected", "مرفوض"],
     ["all", "الكل"],
+    ["active", "نشط"],
+    ["suspended", "موقوف"],
+    ["rejected", "مرفوض"],
 ];
 
 const DETAILS = [
@@ -38,7 +80,7 @@ const DETAILS = [
 
 /*
 |--------------------------------------------------------------------------
-| Vendor approvals  (route: /admin/vendors)
+| Vendor list, block and restore  (route: /admin/vendors)
 |--------------------------------------------------------------------------
 | Shown to every "user" account; the server decides who is an admin and
 | answers ADMIN_ONLY to the others (server/config/AdminRoles.php).
@@ -50,12 +92,12 @@ export default function VendorApprovals() {
     if (!token || !user) return <Navigate to="/login" replace />;
     if (user.account_type === "vendor") return <Navigate to="/vendor" replace />;
     if (user.account_type !== "user") return <Navigate to="/mall" replace />;
-    return <Approvals />;
+    return <VendorList />;
 }
 
-function Approvals() {
+function VendorList() {
     const { user, logout } = useAuth();
-    const [status, setStatus] = useState("pending");
+    const [status, setStatus] = useState("all");
     const [page, setPage] = useState(1);
     const [data, setData] = useState(null);
     const [error, setError] = useState(null);
@@ -94,13 +136,12 @@ function Approvals() {
         return (
             <div className="approvals-page" dir="rtl">
                 <div className="approvals-refused" role="alert">
-                    <h1>هذه الصفحة لمديري المول فقط</h1>
+                    <h1>{TEXT.adminOnly}</h1>
                     <p>
-                        حسابك <bdi>{user.username}</bdi> ليس له دور مدير، لذلك لا يمكنه عرض طلبات البائعين أو الموافقة
-                        عليها.
+                        {TEXT.adminOnlyMore} <bdi>{user.username}</bdi>
                     </p>
                     <button type="button" onClick={signOut}>
-                        تسجيل الخروج والدخول بحساب آخر
+                        {TEXT.otherAccount}
                     </button>
                 </div>
             </div>
@@ -121,22 +162,22 @@ function Approvals() {
             <div className="approvals-container">
                 <header>
                     <div>
-                        <h1>طلبات البائعين</h1>
+                        <h1>{TEXT.title}</h1>
                         <p>
-                            مرحبًا <bdi>{user.username}</bdi>
+                            {TEXT.hello} <bdi>{user.username}</bdi>
                         </p>
                     </div>
                     <div className="approvals-actions">
                         <button type="button" onClick={load}>
-                            تحديث
+                            {TEXT.refresh}
                         </button>
                         <button type="button" onClick={signOut}>
-                            تسجيل الخروج
+                            {TEXT.signOut}
                         </button>
                     </div>
                 </header>
 
-                <nav aria-label="حالة الطلب">
+                <nav aria-label={TEXT.tabsLabel}>
                     {TABS.map(([value, label]) => (
                         <button key={value} type="button" aria-pressed={status === value} onClick={() => chooseTab(value)}>
                             {label}
@@ -156,9 +197,9 @@ function Approvals() {
                 )}
 
                 {!data ? (
-                    !error && <p className="approvals-empty">جاري التحميل...</p>
+                    !error && <p className="approvals-empty">{TEXT.loading}</p>
                 ) : data.vendors.length === 0 ? (
-                    <p className="approvals-empty">لا يوجد بائعون هنا.</p>
+                    <p className="approvals-empty">{TEXT.empty}</p>
                 ) : (
                     <ul>
                         {data.vendors.map((vendor) => (
@@ -170,13 +211,11 @@ function Approvals() {
                 {data && pages > 1 && (
                     <div className="approvals-pages">
                         <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>
-                            السابق
+                            {TEXT.previous}
                         </button>
-                        <span>
-                            صفحة {page} من {pages}
-                        </span>
+                        <span>{TEXT.pageOf(page, pages)}</span>
                         <button type="button" disabled={page >= pages} onClick={() => setPage(page + 1)}>
-                            التالي
+                            {TEXT.next}
                         </button>
                     </div>
                 )}
@@ -187,7 +226,7 @@ function Approvals() {
 
 function VendorRow({ vendor, onDecided, onStale }) {
     const [open, setOpen] = useState(false);
-    // null, "approve" or "reject": the decision being confirmed
+    // null, "block" or "restore": the decision being confirmed
     const [step, setStep] = useState(null);
     const [reason, setReason] = useState("");
     const [busy, setBusy] = useState(false);
@@ -204,16 +243,16 @@ function VendorRow({ vendor, onDecided, onStale }) {
 
     const send = async (e) => {
         e.preventDefault();
-        if (step === "reject" && (reasonLength < 3 || reasonLength > 500)) {
-            setError("اكتب سبب الرفض (من 3 إلى 500 حرف)");
+        if (step === "block" && (reasonLength < 3 || reasonLength > 500)) {
+            setError(TEXT.reasonLength);
             return;
         }
 
         setBusy(true);
         setError("");
         try {
-            if (step === "approve") await approveVendor(vendor.vendor_id);
-            else await rejectVendor(vendor.vendor_id, reason.trim());
+            if (step === "restore") await restoreVendor(vendor.vendor_id);
+            else await blockVendor(vendor.vendor_id, reason.trim());
         } catch (err) {
             const problem = readApiError(err, "ar");
             setError(problem.fields.reason || problem.message);
@@ -222,7 +261,7 @@ function VendorRow({ vendor, onDecided, onStale }) {
             if (problem.code === "STATUS_CONFLICT") onStale();
             return;
         }
-        await onDecided(step === "approve" ? `تمت الموافقة على «${name}».` : `تم رفض «${name}».`);
+        await onDecided(step === "restore" ? TEXT.restored(name) : TEXT.blocked(name));
     };
 
     return (
@@ -237,9 +276,9 @@ function VendorRow({ vendor, onDecided, onStale }) {
                 <span className={`approval-status ${vendor.status}`}>{STATUS[vendor.status] || vendor.status}</span>
             </div>
 
-            {vendor.status === "rejected" && last?.reason && (
+            {TEXT.lastReason[vendor.status] && last?.reason && (
                 <p className="approval-reason">
-                    <strong>سبب الرفض:</strong> {last.reason}
+                    <strong>{TEXT.lastReason[vendor.status]}</strong> {last.reason}
                 </p>
             )}
 
@@ -255,10 +294,10 @@ function VendorRow({ vendor, onDecided, onStale }) {
                     ))}
                     {last && (
                         <div className="wide">
-                            <dt>آخر قرار</dt>
+                            <dt>{TEXT.lastDecision}</dt>
                             <dd>
-                                {last.decision === "approve" ? "موافقة" : "رفض"} بواسطة <bdi>{last.decided_by || "-"}</bdi> في{" "}
-                                <bdi>{last.decided_at}</bdi>
+                                {TEXT.decisions[last.decision] || last.decision} · {TEXT.decidedBy}{" "}
+                                <bdi>{last.decided_by || TEXT.bySystem}</bdi> · <bdi>{last.decided_at}</bdi>
                             </dd>
                         </div>
                     )}
@@ -267,11 +306,10 @@ function VendorRow({ vendor, onDecided, onStale }) {
 
             {step ? (
                 <form onSubmit={send} noValidate>
-                    {step === "approve" ? (
-                        <p>الموافقة تتيح لـ «{name}» استئجار محل والبيع. تأكيد؟</p>
-                    ) : (
+                    <p>{step === "restore" ? TEXT.restoreNote(name) : TEXT.blockNote}</p>
+                    {step === "block" && (
                         <label>
-                            سبب الرفض (يظهر للبائع) *
+                            {TEXT.reason}
                             <textarea autoFocus rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
                         </label>
                     )}
@@ -281,27 +319,27 @@ function VendorRow({ vendor, onDecided, onStale }) {
                         </p>
                     )}
                     <div className="approvals-actions">
-                        <button type="submit" className={step} disabled={busy}>
-                            {busy ? "جاري الحفظ..." : step === "approve" ? "تأكيد الموافقة" : "تأكيد الرفض"}
+                        <button type="submit" className={step === "restore" ? "approve" : "reject"} disabled={busy}>
+                            {busy ? TEXT.saving : step === "restore" ? TEXT.confirmRestore : TEXT.confirmBlock}
                         </button>
                         <button type="button" disabled={busy} onClick={() => choose(null)}>
-                            إلغاء
+                            {TEXT.cancel}
                         </button>
                     </div>
                 </form>
             ) : (
                 <div className="approvals-actions">
                     <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}>
-                        {open ? "إخفاء التفاصيل" : "التفاصيل"}
+                        {open ? TEXT.hideDetails : TEXT.details}
                     </button>
-                    {["pending", "rejected"].includes(vendor.status) && (
-                        <button type="button" className="approve" onClick={() => choose("approve")}>
-                            موافقة
+                    {["suspended", "rejected", "pending"].includes(vendor.status) && (
+                        <button type="button" className="approve" onClick={() => choose("restore")}>
+                            {TEXT.restore}
                         </button>
                     )}
-                    {vendor.status === "pending" && (
-                        <button type="button" className="reject" onClick={() => choose("reject")}>
-                            رفض
+                    {vendor.status === "active" && (
+                        <button type="button" className="reject" onClick={() => choose("block")}>
+                            {TEXT.block}
                         </button>
                     )}
                 </div>

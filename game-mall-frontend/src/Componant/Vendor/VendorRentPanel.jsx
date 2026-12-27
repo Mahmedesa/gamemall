@@ -16,7 +16,7 @@ const RENTAL_STATUS = {
 
 const errorText = (err) => (err.response ? readApiError(err, "ar").message : err.message);
 
-/** Where an approved vendor gets a store: rent a vacant one, or create one. */
+/** Where a vendor gets a store: rent a vacant one, or create one. */
 export default function VendorRentPanel({ rentals, onRentalsChanged, onStoresChanged }) {
     const [vacant, setVacant] = useState(null);
     const [currencies, setCurrencies] = useState({});
@@ -114,7 +114,7 @@ export default function VendorRentPanel({ rentals, onRentalsChanged, onStoresCha
             )}
 
             <h2>استأجر محلًا في المول</h2>
-            <p className="vendor-panel-hint">اختر محلًا وأرسل الطلب. لا يوجد دفع الآن: تدفع بعد موافقة الإدارة.</p>
+            <p className="vendor-panel-hint">اختر محلًا وأرسل الطلب. تراجع إدارة المول كل طلب إيجار: تدفع ويفتح المحل بعد الموافقة فقط، ولا يوجد دفع الآن.</p>
 
             {vacant === null ? (
                 <p className="vendor-panel-hint">جاري تحميل المحلات المتاحة...</p>

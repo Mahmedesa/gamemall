@@ -244,6 +244,10 @@ const handleSubscribe = async () => {
                                         <span>✓</span>
                                         العملة: {packageData.currency_code}
                                     </li>
+                                    <li>
+                                        <span>✓</span>
+                                        تراجع إدارة المول كل إعلان قبل عرضه
+                                    </li>
                                 </ul>                             
 <button
     className="ad-subscribe-btn"

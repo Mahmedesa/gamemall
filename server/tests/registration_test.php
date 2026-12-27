@@ -1,7 +1,8 @@
 <?php
 
 /**
- * Sign-up, vendor approval, lockout and rate limit, tested over HTTP.
+ * Sign-up, vendor accounts, approval of rentals and adverts, lockout and rate limit,
+ * tested over HTTP. Payments are simulated: nothing is sent to Paymob.
  *
  *   php tests/registration_test.php --dump=path/to/gamemall_final.sql [--port=8091] [--mysql=path/to/mysql] [--db-host=127.0.0.1 --db-port=3399]
  *
@@ -69,6 +70,17 @@ function call(string $method, string $path, ?array $body = null, ?string $token 
     $c = request($method, $path, $body, $token, $headers);
     return answer($c, (string) curl_exec($c));
 }
+/** An advert with a real picture, the way the website sends it. */
+function sendAdvert(array $fields, string $token): array
+{
+    $picture = tempnam(sys_get_temp_dir(), 'ad');
+    file_put_contents($picture, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='));
+    $c = request('POST', '/api/vendor/advertisements');
+    curl_setopt_array($c, [CURLOPT_HTTPHEADER => ["Authorization: Bearer $token"], CURLOPT_POSTFIELDS => $fields + ['media' => new CURLFile($picture, 'image/png', 'ad.png')]]);
+    $answer = answer($c, (string) curl_exec($c));
+    unlink($picture);
+    return $answer;
+}
 function login(string $user, string $pass = PASS): array
 {
     return call('POST', '/api/auth/login', ['username' => $user, 'password' => $pass]);
@@ -98,6 +110,7 @@ $servers = [];
 $admin = null;
 $ownsDb = false;
 $ownsEnv = false;
+$advertFile = null;
 
 try {
     $admin = new PDO("mysql:host=$dbHost;port=$dbPort;charset=utf8mb4", 'root', '', [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
@@ -240,11 +253,11 @@ try {
     $vendor = ['username' => 'new.vendor', 'password' => PASS, 'email' => 'new.customer@example.com', 'phone' => '٠١٠٠٠٠٠٠٠٠٠',
         'Vendors_com_name' => 'شركة التجربة', 'Trade_name' => 'Test Shop', 'com_owner_name' => 'Owner', 'activity_type_id' => 1,
         'security_question_id' => 1, 'answer_question' => 'Blue'];
-    $r = call('POST', '/api/auth/register/vendor', $vendor + ['status' => 'active', 'approved' => 1, 'is_active' => 0, 'account_type' => 'user', 'roles_id' => 5]);
-    check('valid sign-up is pending, even when the client sends status active', $r['http'] === 200 && $r['data']['status'] === 'pending', $r);
+    $r = call('POST', '/api/auth/register/vendor', $vendor + ['status' => 'suspended', 'approved' => 0, 'is_active' => 0, 'account_type' => 'user', 'roles_id' => 5]);
+    check('valid sign-up is active at once, whatever status the client sends', $r['http'] === 200 && $r['data']['status'] === 'active', $r);
     $vendorId = (int) ($r['data']['id'] ?? 0);
     $a = row("SELECT * FROM auth_accounts WHERE username = 'new.vendor'");
-    check('saved as a pending vendor', $a['account_type'] === 'vendor' && $a['status'] === 'pending' && $a['user_id'] === null);
+    check('saved as an active vendor, not as staff', $a['account_type'] === 'vendor' && $a['status'] === 'active' && $a['user_id'] === null);
     $v = row('SELECT * FROM shop_vendors_com WHERE Vendors_com_id = ?', [$vendorId]);
     check('phone saved, Arabic digits changed', $v['phone'] === '01000000000', $v['phone']);
     check('security answer stored as a hash', password_verify('blue', $v['answer_question']));
@@ -266,15 +279,105 @@ try {
     $r = call('POST', '/api/auth/register/vendor', ['username' => 'other.vendor'] + $vendor);
     check('duplicate email', ($r['errors']['email']['code'] ?? '') === 'EMAIL_TAKEN', $r);
 
-    section('Pending vendor');
+    section('A new vendor works at once');
     $r = login('new.vendor');
-    $pending = $r['data']['token'] ?? '';
-    check('signs in, status pending', $r['http'] === 200 && $r['data']['status'] === 'pending', $r);
-    check('/me gives pending', (call('GET', '/api/auth/me', null, $pending)['data']['status'] ?? '') === 'pending');
-    check('can read own stores', call('GET', '/api/vendor/stores', null, $pending)['http'] === 200);
+    $newVendor = $r['data']['token'] ?? '';
+    check('signs in, status active', $r['http'] === 200 && $r['data']['status'] === 'active', $r);
+    check('/me gives active', (call('GET', '/api/auth/me', null, $newVendor)['data']['status'] ?? '') === 'active');
+    foreach (['/api/vendor/stores', '/api/vendor/rentals', '/api/vendor/rentals/available', '/api/notifications'] as $u) {
+        check("dashboard reads $u", call('GET', $u, null, $newVendor)['http'] === 200);
+    }
+
+    section('A rental waits for an admin');
+    $staff = login('test_user_02')['data']['token'] ?? '';
+    $noRole = login('mall_manager')['data']['token'] ?? '';
+    $super = login('admin001')['data']['token'] ?? '';
+    $boss = login('TEST_ADMIN_001')['data']['token'] ?? '';
+    // the date rules are in rental_lease_test.php; here: nothing opens without the admin
+    foreach (['DB_HOST' => $dbHost, 'DB_PORT' => $dbPort, 'DB_NAME' => DB, 'DB_USER' => 'root', 'DB_PASSWORD' => ''] as $k => $v) {
+        putenv("$k=$v");
+        $_ENV[$k] = $v;
+    }
+    require "$root/vendor/autoload.php";
+    $unit = (int) row("SELECT s.store_id FROM shop_vendors_stores s JOIN shop_store_locations l ON l.store_id = s.store_id
+        WHERE s.is_active = 1 AND s.store_status = 'AVAILABLE' AND s.monthly_rent > 0
+          AND NOT EXISTS (SELECT 1 FROM vendor_store_rentals r WHERE r.store_id = s.store_id) ORDER BY 1 LIMIT 1")['store_id'];
+    $method = (int) row("SELECT payment_method_id id FROM payment_method WHERE payment_code = 'paymob_card'")['id'];
+    $r = call('POST', '/api/vendor/rentals', ['store_id' => $unit, 'payment_method_id' => $method, 'rental_status' => 'ACTIVE', 'status' => 'APPROVED',
+        'approved' => 1, 'assignment_id' => 1, 'end_date' => '2099-01-01', 'monthly_rent' => 0, 'Vendors_com_id' => 1], $newVendor);
+    $rental = (int) ($r['data']['rental']['rental_id'] ?? 0);
+    $rentalNow = fn() => row('SELECT rental_status, end_date, assignment_id, Vendors_com_id v FROM vendor_store_rentals WHERE rental_id = ?', [$rental]);
+    $unitNow = fn() => row("SELECT s.store_status, (SELECT COUNT(*) FROM shop_store_vendor_assignments a WHERE a.store_id = s.store_id AND a.assignment_status = 'ACTIVE') n FROM shop_vendors_stores s WHERE s.store_id = ?", [$unit]);
+    check('a request is saved as waiting, whatever the client sends', $r['http'] === 201 && $rentalNow() == ['rental_status' => 'PENDING', 'end_date' => null, 'assignment_id' => null, 'v' => $vendorId], [$r, $rentalNow()]);
+    $payable = fn() => call('POST', '/api/vendor/rentals/paymob/start', ['rental_id' => $rental, 'rental_status' => 'APPROVED'], $newVendor);
+    $r = $payable();
+    check('paying before the approval is refused', $r['http'] === 409, $r);
+    $pay = function (string $ref) use ($pdo, $rental, $method): bool {
+        $payment = (int) row("SELECT rent_payment_id id FROM vendor_store_rent_payments WHERE rental_id = ? AND payment_status <> 'PAID' ORDER BY 1 LIMIT 1", [$rental])['id'];
+        $pdo->exec("INSERT INTO vendor_store_rent_payment_attempts (rent_payment_id, payment_method_id, payment_status, gateway_name, transaction_reference) VALUES ($payment, $method, 'PENDING', 'paymob', '$ref')");
+        $pdo->exec("UPDATE vendor_store_rent_payments SET payment_status = 'PENDING' WHERE rent_payment_id = $payment");
+        try {
+            return (new App\Services\RentalService())->markRentPaymentAsPaidByOrderId($ref, "TX-$ref");
+        } catch (Throwable) {
+            return false;
+        } finally {
+            $pdo->exec("DELETE FROM vendor_store_rent_payment_attempts WHERE transaction_reference = '$ref' AND payment_status <> 'PAID'");
+            $pdo->exec("UPDATE vendor_store_rent_payments SET payment_status = 'UNPAID' WHERE rent_payment_id = $payment AND payment_status = 'PENDING'");
+        }
+    };
+    check('even a confirmed payment does not open it before the approval', $pay('EARLY') === false && $rentalNow()['rental_status'] === 'PENDING' && $unitNow() == ['store_status' => 'AVAILABLE', 'n' => 0], $rentalNow());
+    $r = call('POST', '/api/paymob/callback/processed', ['obj' => ['id' => 1, 'order' => ['id' => 1], 'success' => true]]);
+    check('a made-up payment message is refused', $r['http'] >= 400, $r);
+    foreach (['the vendor' => $newVendor, 'another vendor' => $oldVendor, 'a customer' => $customer, 'staff with role employees' => $staff, 'staff without a role' => $noRole] as $who => $token) {
+        check("$who cannot approve it", $token !== '' && call('POST', '/api/user/rentals/approve', ['rental_id' => $rental], $token)['http'] === 403);
+    }
+    check('nobody can approve it without signing in', call('POST', '/api/user/rentals/approve', ['rental_id' => $rental])['http'] === 401);
+    foreach ([
+        ['/api/vendor/stores/update', ['store_id' => $unit, 'shop_name' => 'Taken', 'store_status' => 'OCCUPIED']],
+        ['/api/vendor/products', ['store_id' => $unit, 'product_name' => 'Early', 'selling_price' => 1]],
+        ['/api/vendor/store-layout', ['store_id' => $unit, 'item_type' => 'shelf']],
+    ] as [$u, $body]) {
+        $r = call('POST', $u, $body, $newVendor);
+        check("the unit is closed to the vendor: $u", $r['http'] === 403, $r);
+    }
+    $r = call('POST', '/api/vendor/rentals/advertisement/subscribe', ['rental_id' => $rental], $newVendor);
+    check('no advert subscription without a rental', $r['http'] === 409, $r);
+    check('still waiting after all of that', $rentalNow()['rental_status'] === 'PENDING' && $unitNow() == ['store_status' => 'AVAILABLE', 'n' => 0], [$rentalNow(), $unitNow()]);
+    $r = call('POST', '/api/user/rentals/approve', ['rental_id' => $rental], $boss);
+    check('an admin approves', $r['http'] === 200 && $rentalNow()['rental_status'] === 'APPROVED', $r);
+    check('the approval alone does not open the unit', $unitNow() == ['store_status' => 'AVAILABLE', 'n' => 0], $unitNow());
+    check('after approval and payment it is the vendor\'s', $pay('RENT-1') && $rentalNow()['rental_status'] === 'ACTIVE' && $unitNow() == ['store_status' => 'OCCUPIED', 'n' => 1], [$rentalNow(), $unitNow()]);
+
+    section('An advert waits for an admin');
+    $advert = ['store_id' => $unit, 'title' => 'Sale', 'media_type' => 'IMAGE', 'moderation_status' => 'APPROVED', 'is_active' => 1, 'status' => 'APPROVED'];
+    $r = sendAdvert($advert + ['subscription_id' => 1], $newVendor);
+    check('no advert without a paid subscription', $r['http'] === 403, $r);
+    $r = call('POST', '/api/vendor/rentals/advertisement/subscribe', ['rental_id' => $rental, 'subscription_status' => 'ACTIVE'], $newVendor);
+    $subscription = (int) ($r['data']['subscription_id'] ?? 0);
+    check('a subscription starts unpaid', $r['data']['subscription_status'] === 'PENDING_PAYMENT', $r);
+    check('no advert before it is paid', sendAdvert($advert + ['subscription_id' => $subscription], $newVendor)['http'] === 403);
+    $pdo->exec("UPDATE store_advertisement_subscriptions SET subscription_status = 'ACTIVE', starts_at = NOW() - INTERVAL 1 HOUR, ends_at = NOW() + INTERVAL 1 MONTH WHERE subscription_id = $subscription");
+    $r = sendAdvert($advert + ['subscription_id' => $subscription], $newVendor);
+    $ad = (int) ($r['data']['advertisement_id'] ?? 0);
+    $advertFile = isset($r['data']['media_path']) ? "$root/{$r['data']['media_path']}" : null;
+    $adNow = fn() => row('SELECT moderation_status m, is_active a FROM store_advertisements WHERE advertisement_id = ?', [$ad]);
+    check('a paid advert is saved as waiting, whatever the client sends', $r['http'] === 201 && $adNow() == ['m' => 'PENDING', 'a' => 0], $r);
+    $shown = fn() => in_array($ad, array_map('intval', array_column(call('GET', '/api/mall/advertisements')['data'] ?? [], 'advertisement_id')), true);
+    check('it is not in the mall', !$shown());
+    foreach (['the vendor' => $newVendor, 'a customer' => $customer, 'staff with role employees' => $staff, 'staff without a role' => $noRole] as $who => $token) {
+        check("$who cannot approve it", call('POST', '/api/user/advertisements/approve', ['advertisement_id' => $ad], $token)['http'] === 403);
+        check("$who cannot list waiting adverts", call('GET', '/api/user/advertisements/pending', null, $token)['http'] === 403);
+    }
+    check('still waiting and not in the mall', $adNow() == ['m' => 'PENDING', 'a' => 0] && !$shown());
+    $r = call('POST', '/api/user/advertisements/approve', ['advertisement_id' => $ad], $super);
+    check('after an admin approves it, it shows in the mall', $r['http'] === 200 && $shown(), $r);
+
+    section('Left waiting from the old rule');
+    // what the code before this change saved
+    $pdo->exec("UPDATE auth_accounts SET status = 'pending' WHERE username = 'new.vendor'");
+    $pending = $newVendor;
 
     // Every write route a vendor token can reach, read from routes/api.php itself.
-    require "$root/vendor/autoload.php";
     $router = new App\Core\Router();
     require "$root/routes/api.php";
     $routes = (new ReflectionProperty($router, 'routes'))->getValue($router);
@@ -306,62 +409,124 @@ try {
         $r = call($method, $uri, ['store_id' => 1, 'shop_name' => 'Blocked shop'], $pending);
         check("blocked: $method $uri", $r['http'] === 403 && ($r['code'] ?? '') === 'VENDOR_PENDING', $r);
     }
+    $pdo->exec("UPDATE auth_accounts SET status = 'rejected' WHERE username = 'new.vendor'");
+    foreach ($writes as [$method2, $uri]) {
+        $r = call($method2, $uri, ['store_id' => 1, 'shop_name' => 'Blocked shop'], $pending);
+        check("blocked for a rejected vendor: $method2 $uri", $r['http'] === 403 && ($r['code'] ?? '') === 'VENDOR_REJECTED', $r);
+    }
+    $pdo->exec("UPDATE auth_accounts SET status = 'pending' WHERE username = 'new.vendor'");
     check('no store was created', !row("SELECT 1 FROM shop_vendors_stores WHERE shop_name = 'Blocked shop'"));
     $r = call('POST', '/api/notifications/read', ['notification_id' => 999999], $pending);
     check('may still mark notifications as read', ($r['code'] ?? '') !== 'VENDOR_PENDING', $r);
 
-    section('Who may approve');
-    foreach (['customer' => $customer, 'pending vendor' => $pending, 'active vendor' => $oldVendor, 'user with role employees' => login('test_user_02')['data']['token'] ?? '', 'user without a role' => login('mall_manager')['data']['token'] ?? ''] as $who => $token) {
+    section('Migration for waiting vendors');
+    $make = function (string $user, string $status) use ($pdo, $hash): int {
+        $pdo->prepare('INSERT INTO shop_vendors_com (Vendors_com_name, is_active) VALUES (?, 1)')->execute([$user]);
+        $id = (int) $pdo->lastInsertId();
+        $pdo->prepare("INSERT INTO auth_accounts (username, password_hash, account_type, vendor_id, status, login_enabled) VALUES (?, ?, 'vendor', ?, ?, 1)")->execute([$user, $hash, $id, $status]);
+        return $id;
+    };
+    $ids = [];
+    foreach (['pending', 'rejected', 'suspended', 'deleted'] as $st) {
+        $ids[$st] = $make("old.$st", $st);
+    }
+    $pdo->exec("UPDATE auth_accounts SET status = 'pending' WHERE username = 'app.customer'");
+    $all = fn() => $pdo->query('SELECT username, status FROM auth_accounts ORDER BY auth_id')->fetchAll(PDO::FETCH_KEY_PAIR);
+    $logs = fn(string $action) => (int) row('SELECT COUNT(*) n FROM audit_logs WHERE action = ?', [$action])['n'];
+    $history = (int) row('SELECT COUNT(*) n FROM audit_logs')['n'];
+    $was = $all();
+    $upActive = "$root/database/migrations/2026_12_27_02_vendor_auto_active.up.sql";
+    $downActive = "$root/database/migrations/2026_12_27_02_vendor_auto_active.down.sql";
+    import($upActive);
+    $now = $all();
+    check('waiting vendors are active', $now['old.pending'] === 'active' && $now['new.vendor'] === 'active');
+    check('nobody else changed: rejected, suspended, deleted, customers, staff', array_keys(array_diff_assoc($now, $was)) === ['new.vendor', 'old.pending'], array_diff_assoc($now, $was));
+    check('one log row for each, history kept', $logs('auto_active') === 2 && (int) row('SELECT COUNT(*) n FROM audit_logs')['n'] === $history + 2);
+    import($upActive);
+    check('running it again changes nothing', $all() === $now && $logs('auto_active') === 2);
+    check('the vendor can work with the token from before', call('POST', '/api/vendor/stores', [], $newVendor)['http'] === 422);
+    // decisions made after the migration must survive the undo
+    $r = call('POST', '/api/user/vendors/block', ['vendor_id' => $vendorId, 'reason' => 'after the migration'], $super);
+    $r = call('POST', '/api/user/vendors/restore', ['vendor_id' => $vendorId], $super);
+    import($downActive);
+    $undone = $all();
+    check('undo: only the untouched vendor waits again', $undone['old.pending'] === 'pending' && $undone['new.vendor'] === 'active', $undone);
+    import($downActive);
+    check('undo twice changes nothing', $all() === $undone && $logs('auto_active_undo') === 1);
+    import($upActive);
+    check('and it can run again after the undo', $all()['old.pending'] === 'active' && $logs('auto_active') === 3);
+    $pdo->exec("UPDATE auth_accounts SET status = 'active' WHERE username = 'app.customer'");
+
+    section('Who may list, block and restore');
+    foreach (['customer' => $customer, 'vendor' => $newVendor, 'other vendor' => $oldVendor, 'user with role employees' => $staff, 'user without a role' => $noRole] as $who => $token) {
         check("$who can sign in", $token !== '');
-        foreach ([['GET', '/api/user/vendors'], ['POST', '/api/user/vendors/approve'], ['POST', '/api/user/vendors/reject']] as [$m, $u]) {
+        foreach ([['GET', '/api/user/vendors'], ['POST', '/api/user/vendors/block'], ['POST', '/api/user/vendors/restore']] as [$m, $u]) {
             $r = call($m, $u, $m === 'GET' ? null : ['vendor_id' => $vendorId, 'reason' => 'nope'], $token);
             check("refused: $who, $u", $r['http'] === 403, $r);
         }
     }
-    check('refused: no token', call('POST', '/api/user/vendors/approve', ['vendor_id' => $vendorId])['http'] === 401);
-    check('vendor is still pending', row('SELECT status FROM auth_accounts WHERE vendor_id = ?', [$vendorId])['status'] === 'pending');
+    check('refused: no token', call('POST', '/api/user/vendors/block', ['vendor_id' => $vendorId, 'reason' => 'nope'])['http'] === 401);
+    check('vendor is still active', row('SELECT status FROM auth_accounts WHERE vendor_id = ?', [$vendorId])['status'] === 'active');
 
-    section('Approve and reject');
-    $super = login('admin001')['data']['token'] ?? '';
-    $boss = login('TEST_ADMIN_001')['data']['token'] ?? '';
+    section('Block and restore');
+    $vendors = (int) row("SELECT COUNT(*) n FROM auth_accounts WHERE account_type = 'vendor'")['n'];
     $r = call('GET', '/api/user/vendors', null, $super);
-    check('list shows the pending vendor', $r['http'] === 200 && $r['data']['total'] === 1 && $r['data']['vendors'][0]['vendor_id'] == $vendorId, $r);
+    check('list shows every vendor, the newest first', $r['http'] === 200 && $r['data']['total'] === $vendors, $r);
     check('list has no password or security answer', !preg_match('/password|answer/i', json_encode($r['data'])));
     $r = call('GET', '/api/user/vendors?status=active&per_page=2', null, $boss);
-    check('admin role lists active vendors in pages', $r['http'] === 200 && count($r['data']['vendors']) === 2 && $r['data']['total'] === 4, $r);
+    check('admin role lists active vendors in pages', $r['http'] === 200 && count($r['data']['vendors']) === 2 && $r['data']['total'] === 6, $r);
+    $r = call('GET', '/api/user/vendors?status=rejected', null, $boss);
+    check('rejected vendors can be listed', $r['data']['total'] === 1 && $r['data']['vendors'][0]['username'] === 'old.rejected', $r);
     check('unknown status refused', call('GET', '/api/user/vendors?status=x', null, $super)['http'] === 422);
-    $r = call('POST', '/api/user/vendors/reject', ['vendor_id' => $vendorId], $super);
-    check('reject needs a reason', $r['http'] === 422 && isset($r['errors']['reason']), $r);
-    $r = call('POST', '/api/user/vendors/reject', ['vendor_id' => $vendorId, 'reason' => 'السجل التجاري غير واضح'], $super);
-    check('reject', $r['http'] === 200 && $r['data']['status'] === 'rejected', $r);
+    $r = call('POST', '/api/user/vendors/block', ['vendor_id' => $vendorId], $super);
+    check('blocking needs a reason', $r['http'] === 422 && isset($r['errors']['reason']), $r);
+    $r = call('POST', '/api/user/vendors/block', ['vendor_id' => $vendorId, 'reason' => 'منتجات مخالفة'], $super);
+    check('block', $r['http'] === 200 && $r['data']['status'] === 'suspended', $r);
     $r = login('new.vendor');
-    check('rejected vendor signs in and sees the reason', $r['http'] === 200 && $r['data']['status'] === 'rejected' && $r['data']['status_reason'] === 'السجل التجاري غير واضح', $r);
-    $r = call('POST', '/api/vendor/stores', ['shop_name' => 'Blocked shop'], $pending);
-    check('rejected vendor cannot create a store', $r['http'] === 403 && $r['code'] === 'VENDOR_REJECTED', $r);
-    check('rejecting twice is refused', call('POST', '/api/user/vendors/reject', ['vendor_id' => $vendorId, 'reason' => 'again'], $super)['http'] === 409);
-    $r = call('POST', '/api/user/vendors/approve', ['vendor_id' => $vendorId], $boss);
-    check('approve after a rejection', $r['http'] === 200 && $r['data']['status'] === 'active', $r);
-    check('approving twice is refused', call('POST', '/api/user/vendors/approve', ['vendor_id' => $vendorId], $boss)['http'] === 409);
-    check('unknown vendor', call('POST', '/api/user/vendors/approve', ['vendor_id' => 999999], $boss)['http'] === 404);
+    check('a blocked vendor cannot sign in', $r['http'] === 403 && $r['code'] === 'ACCOUNT_DISABLED', $r);
+    check('open sessions of a blocked vendor stop at once', call('GET', '/api/vendor/stores', null, $newVendor)['http'] === 401 && call('POST', '/api/vendor/stores', ['shop_name' => 'Blocked shop'], $newVendor)['http'] === 401);
+    check('the rental of a blocked vendor is not touched', $rentalNow()['rental_status'] === 'ACTIVE' && $unitNow() == ['store_status' => 'OCCUPIED', 'n' => 1]);
+    $r = call('GET', '/api/user/vendors?status=suspended', null, $boss);
+    $listed = array_column($r['data']['vendors'], null, 'vendor_id')[$vendorId] ?? [];
+    check('the list shows who blocked and why', ($listed['last_decision']['decision'] ?? '') === 'block' && $listed['last_decision']['reason'] === 'منتجات مخالفة' && $listed['last_decision']['decided_by'] !== null, $listed);
+    check('blocking twice is refused', call('POST', '/api/user/vendors/block', ['vendor_id' => $vendorId, 'reason' => 'again'], $super)['http'] === 409);
+    $r = call('POST', '/api/user/vendors/restore', ['vendor_id' => $vendorId], $boss);
+    check('restore', $r['http'] === 200 && $r['data']['status'] === 'active', $r);
+    check('restoring twice is refused', call('POST', '/api/user/vendors/restore', ['vendor_id' => $vendorId], $boss)['http'] === 409);
+    check('the vendor works again', login('new.vendor')['http'] === 200 && call('GET', '/api/vendor/stores', null, $newVendor)['http'] === 200);
+    $r = login('old.rejected');
+    check('a rejected vendor from before still signs in and stays rejected', $r['http'] === 200 && $r['data']['status'] === 'rejected', $r);
+    $r = call('POST', '/api/user/vendors/restore', ['vendor_id' => $ids['rejected']], $boss);
+    check('a rejected vendor can be restored', $r['http'] === 200 && $r['data']['status'] === 'active', $r);
+    check('a deleted vendor can be neither blocked nor restored', call('POST', '/api/user/vendors/restore', ['vendor_id' => $ids['deleted']], $boss)['http'] === 409 && call('POST', '/api/user/vendors/block', ['vendor_id' => $ids['deleted'], 'reason' => 'nope'], $boss)['http'] === 409);
+    check('unknown vendor', call('POST', '/api/user/vendors/restore', ['vendor_id' => 999999], $boss)['http'] === 404);
     $l = $pdo->query("SELECT user_id, action, created_at FROM audit_logs WHERE entity_type = 'vendor' AND entity_id = $vendorId ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
-    check('log keeps who and when', array_column($l, 'action') === ['reject', 'approve'] && array_column($l, 'user_id') == [1, 2] && $l[1]['created_at'], $l);
-    $r = call('GET', '/api/notifications', null, $pending);
-    check('vendor got both notifications', count(array_filter($r['data']['notifications'] ?? [], fn($n) => str_starts_with($n['notification_type'], 'VENDOR_'))) === 2, $r);
-    $r = call('POST', '/api/vendor/stores', ['shop_name' => 'Approved shop', 'floor_num' => 1], $pending);
-    check('approved vendor creates a store with the same token', $r['http'] === 201, $r);
-    $r = call('POST', '/api/vendor/rentals', ['store_id' => 999999, 'payment_method_id' => 1], $pending);
-    check('approved vendor reaches the rental code', $r['http'] === 404, $r);
+    check('log keeps every step, who and when', array_column($l, 'action') === ['auto_active', 'block', 'restore', 'block', 'restore'] && array_column($l, 'user_id') == [null, 1, 1, 1, 2] && $l[4]['created_at'], $l);
+    $r = call('GET', '/api/notifications', null, $newVendor);
+    check('vendor is told about each restore', count(array_filter($r['data']['notifications'] ?? [], fn($n) => $n['notification_type'] === 'VENDOR_RESTORED')) === 2, $r);
+
+    section('A store made without a rental (how it works today)');
+    $r = call('POST', '/api/vendor/stores', ['shop_name' => 'Direct shop', 'floor_num' => 1, 'store_status' => 'OCCUPIED', 'store_code' => 'U-01', 'monthly_rent' => 1, 'Vendors_com_id' => 1], $newVendor);
+    $direct = (int) ($r['data']['store_id'] ?? 0);
+    $d = row('SELECT * FROM shop_vendors_stores WHERE store_id = ?', [$direct]);
+    check('it is created, without a unit, a rent or an assignment', $r['http'] === 201 && $d['store_status'] === 'AVAILABLE' && $d['store_code'] === null && $d['monthly_rent'] === null && $d['Vendors_com_id'] == $vendorId
+        && !row('SELECT 1 FROM shop_store_vendor_assignments WHERE store_id = ?', [$direct]) && !row('SELECT 1 FROM shop_store_locations WHERE store_id = ?', [$direct]), $d);
+    $has = fn(string $path) => in_array($direct, array_map('intval', array_column(call('GET', $path)['data']['stores'] ?? call('GET', $path)['data'] ?? [], 'store_id')), true);
+    check('it is not in the 3D mall', !$has('/api/mall'));
+    check('it is in the public store list', $has('/api/stores'));
+    $r = call('POST', '/api/vendor/products', ['store_id' => $direct], $newVendor);
+    check('the vendor may add products to it', $r['http'] === 422, $r);
 
     section('Suspended and deleted accounts');
     foreach (['suspended', 'deleted'] as $s) {
         $pdo->exec("UPDATE auth_accounts SET status = '$s' WHERE username IN ('new.vendor', 'new.customer')");
-        foreach (['new.vendor' => $pending, 'new.customer' => $customer] as $u => $token) {
+        foreach (['new.vendor' => $newVendor, 'new.customer' => $customer] as $u => $token) {
             $r = login($u);
             check("$s $u cannot sign in", $r['http'] === 403 && $r['code'] === 'ACCOUNT_DISABLED', $r);
             check("$s $u: old token refused", call('GET', '/api/auth/me', null, $token)['http'] === 401);
         }
     }
-    check('approve does not revive a deleted vendor', call('POST', '/api/user/vendors/approve', ['vendor_id' => $vendorId], $super)['http'] === 409);
+    check('restore does not revive a deleted vendor', call('POST', '/api/user/vendors/restore', ['vendor_id' => $vendorId], $super)['http'] === 409);
     $pdo->exec("UPDATE auth_accounts SET status = 'pending' WHERE username = 'new.customer'");
     check('pending is for vendors only: a pending customer is refused', login('new.customer')['http'] === 403);
 
@@ -417,6 +582,10 @@ try {
     foreach ($servers as $s) {
         proc_terminate($s);
         proc_close($s);
+    }
+    if ($advertFile !== null && is_file($advertFile)) {
+        unlink($advertFile);
+        @rmdir(dirname($advertFile)); // only when empty
     }
     if ($ownsEnv) {
         unlink("$root/.env");

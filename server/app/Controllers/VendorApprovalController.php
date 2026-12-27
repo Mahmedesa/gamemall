@@ -10,16 +10,16 @@ use App\Services\VendorApprovalService;
 use Throwable;
 
 /**
- * Vendor approval for admins. Access is checked by VendorApproverMiddleware.
+ * Vendor list, block and restore for admins. Access is checked by VendorApproverMiddleware.
  */
 class VendorApprovalController
 {
-    /** GET /api/user/vendors?status=pending|active|rejected|suspended|deleted|all&page=1&per_page=20 */
+    /** GET /api/user/vendors?status=all|active|suspended|rejected|pending|deleted&page=1&per_page=20 */
     public function index(): void
     {
         $this->run(fn() => [
             (new VendorApprovalService())->list(
-                is_string($_GET['status'] ?? null) ? $_GET['status'] : 'pending',
+                is_string($_GET['status'] ?? null) ? $_GET['status'] : 'all',
                 (int) ($_GET['page'] ?? 1),
                 (int) ($_GET['per_page'] ?? 20)
             ),
@@ -27,32 +27,32 @@ class VendorApprovalController
         ]);
     }
 
-    /** POST /api/user/vendors/approve {vendor_id} */
-    public function approve(): void
+    /** POST /api/user/vendors/restore {vendor_id} */
+    public function restore(): void
     {
         $this->run(function () {
             $data = (new Request())->all();
 
             return [
-                (new VendorApprovalService())->approve(Auth::user(), $this->vendorId($data)),
-                'Vendor approved successfully',
+                (new VendorApprovalService())->restore(Auth::user(), $this->vendorId($data)),
+                'Vendor restored successfully',
             ];
         });
     }
 
-    /** POST /api/user/vendors/reject {vendor_id, reason} */
-    public function reject(): void
+    /** POST /api/user/vendors/block {vendor_id, reason} */
+    public function block(): void
     {
         $this->run(function () {
             $data = (new Request())->all();
 
             return [
-                (new VendorApprovalService())->reject(
+                (new VendorApprovalService())->block(
                     Auth::user(),
                     $this->vendorId($data),
                     is_string($data['reason'] ?? null) ? $data['reason'] : ''
                 ),
-                'Vendor rejected successfully',
+                'Vendor blocked successfully',
             ];
         });
     }

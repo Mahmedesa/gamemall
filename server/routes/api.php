@@ -973,10 +973,7 @@ $router->post(
     [RentalController::class, 'approve'],
     [
         AuthMiddleware::class,
-        [
-            RoleMiddleware::class,
-            'user'
-        ]
+        VendorApproverMiddleware::class
     ]
 );
 
@@ -1118,19 +1115,19 @@ $router->post(
 $router->get(
     '/api/user/advertisements/pending',
     [AdvertisementController::class, 'pending'],
-    [AuthMiddleware::class, [RoleMiddleware::class, 'user']]
+    [AuthMiddleware::class, VendorApproverMiddleware::class]
 );
 
 $router->post(
     '/api/user/advertisements/approve',
     [AdvertisementController::class, 'approve'],
-    [AuthMiddleware::class, [RoleMiddleware::class, 'user']]
+    [AuthMiddleware::class, VendorApproverMiddleware::class]
 );
 
 $router->post(
     '/api/user/advertisements/reject',
     [AdvertisementController::class, 'reject'],
-    [AuthMiddleware::class, [RoleMiddleware::class, 'user']]
+    [AuthMiddleware::class, VendorApproverMiddleware::class]
 );
 
 
@@ -1440,7 +1437,8 @@ $router->get(
 );
 
 // ============================================================
-// VENDOR APPROVAL (roles in config/AdminRoles.php)
+// VENDOR LIST, BLOCK AND RESTORE (roles in config/AdminRoles.php,
+// the same roles approve rentals and adverts above)
 // ============================================================
 $router->get(
     '/api/user/vendors',
@@ -1448,12 +1446,12 @@ $router->get(
     [AuthMiddleware::class, VendorApproverMiddleware::class]
 );
 $router->post(
-    '/api/user/vendors/approve',
-    [VendorApprovalController::class, 'approve'],
+    '/api/user/vendors/restore',
+    [VendorApprovalController::class, 'restore'],
     [AuthMiddleware::class, VendorApproverMiddleware::class]
 );
 $router->post(
-    '/api/user/vendors/reject',
-    [VendorApprovalController::class, 'reject'],
+    '/api/user/vendors/block',
+    [VendorApprovalController::class, 'block'],
     [AuthMiddleware::class, VendorApproverMiddleware::class]
 );
