@@ -8,6 +8,8 @@ import AuthError from "../../Componant/Auth/AuthError";
 import { checkSignUp, signUpBody } from "./signUpRules";
 import "./Login.css";
 import "./Register.css";
+import { t } from "../../i18n";
+import LangSwitch from "../../i18n/LangSwitch";
 
 const GENDERS = [
     [0, "Prefer not to say"],
@@ -15,17 +17,17 @@ const GENDERS = [
     [2, "Female"],
 ];
 
-const FIX_FIELDS = { message: "Please fix the marked fields.", retryAfter: 0 };
+const FIX_FIELDS = { get message() { return t("Please fix the marked fields."); }, retryAfter: 0 };
 
 function Field({ name, label, required, wide, hint, error, children }) {
     return (
         <div className={`register-field${wide ? " wide" : ""}${error ? " invalid" : ""}`}>
             <label htmlFor={`signup-${name}`}>
-                {label} {required ? <span className="required">*</span> : "(optional)"}
+                {label} {required ? <span className="required">*</span> : t("(optional)")}
             </label>
             {children}
             {error ? (
-                <p className="field-error" id={`signup-${name}-error`}>{error}</p>
+                <p className="field-error" id={`signup-${name}-error`}>{t(error)}</p>
             ) : (
                 hint && <p className="field-hint">{hint}</p>
             )}
@@ -105,7 +107,7 @@ export default function Register() {
     };
 
     const input = (name, label, { type = "text", ...options } = {}, attributes = {}) => (
-        <Field name={name} label={label} error={errors[name]} {...options}>
+        <Field name={name} label={t(label)} error={errors[name]} {...options}>
             <div className="input-group">
                 <input
                     id={`signup-${name}`}
@@ -122,9 +124,9 @@ export default function Register() {
                         type="button"
                         className="password-toggle"
                         onClick={() => setShowPassword(!showPassword)}
-                        aria-label={showPassword ? "Hide passwords" : "Show passwords"}
+                        aria-label={showPassword ? t("Hide passwords") : t("Show passwords")}
                     >
-                        {showPassword ? "Hide" : "Show"}
+                        {showPassword ? t("Hide") : t("Show")}
                     </button>
                 )}
             </div>
@@ -135,6 +137,7 @@ export default function Register() {
 
     return (
         <div className="login-page register-page">
+            <LangSwitch floating />
             <div className="login-background-overlay"></div>
             <div className="login-background-glow glow-one"></div>
             <div className="login-background-glow glow-two"></div>
@@ -142,30 +145,30 @@ export default function Register() {
             <header className="login-brand">
                 <div className="brand-icon">X</div>
                 <div className="brand-text">
-                    <h1>XCity Mall</h1>
-                    <span>VIRTUAL GAMING MALL</span>
+                    <h1>{t("XCity Mall")}</h1>
+                    <span>{t("VIRTUAL GAMING MALL")}</span>
                 </div>
             </header>
 
             <main className="login-container">
                 <div className="login-card">
                     <div className="login-card-header">
-                        <h2>CREATE ACCOUNT</h2>
-                        <p>{vendor ? "Open your store in the Virtual Mall" : "Join the Virtual Mall"}</p>
+                        <h2>{t("CREATE ACCOUNT")}</h2>
+                        <p>{vendor ? t("Open your store in the Virtual Mall") : t("Join the Virtual Mall")}</p>
                     </div>
 
-                    <div className="register-tabs" role="tablist" aria-label="Account type">
+                    <div className="register-tabs" role="tablist" aria-label={t("Account type")}>
                         <button type="button" role="tab" aria-selected={!vendor} onClick={() => chooseType(false)}>
-                            Customer
+                            {t("Customer")}
                         </button>
                         <button type="button" role="tab" aria-selected={vendor} onClick={() => chooseType(true)}>
-                            Vendor
+                            {t("Vendor")}
                         </button>
                     </div>
 
                     {vendor && (
                         <p className="register-note">
-                            Your vendor account works right away. An admin approves each store rental and each advert.
+                            {t("Your vendor account works right away. An admin approves each store rental and each advert.")}
                         </p>
                     )}
 
@@ -176,7 +179,7 @@ export default function Register() {
                             {input(
                                 "password",
                                 "Password",
-                                { required: true, type: passwordType, hint: "At least 8 characters" },
+                                { required: true, type: passwordType, hint: t("At least 8 characters") },
                                 { autoComplete: "new-password" }
                             )}
                             {input(
@@ -198,7 +201,7 @@ export default function Register() {
                                     {input("first_name", "First name", {}, { autoComplete: "given-name", maxLength: 100 })}
                                     {input("last_name", "Last name", {}, { autoComplete: "family-name", maxLength: 100 })}
                                     <fieldset className={`register-field wide${errors.Gender ? " invalid" : ""}`}>
-                                        <legend>Gender (optional)</legend>
+                                        <legend>{t("Gender (optional)")}</legend>
                                         <div className="gender-options">
                                             {GENDERS.map(([value, label]) => (
                                                 <button
@@ -207,11 +210,11 @@ export default function Register() {
                                                     aria-pressed={form.Gender === value}
                                                     onClick={() => set("Gender", value)}
                                                 >
-                                                    {label}
+                                                    {t(label)}
                                                 </button>
                                             ))}
                                         </div>
-                                        {errors.Gender && <p className="field-error">{errors.Gender}</p>}
+                                        {errors.Gender && <p className="field-error">{t(errors.Gender)}</p>}
                                     </fieldset>
                                     {input("birth_date", "Birth date", { type: "date", wide: true }, { autoComplete: "bday" })}
                                 </>
@@ -222,7 +225,7 @@ export default function Register() {
                                     {input("establishment_year", "Established (year)", {}, { inputMode: "numeric" })}
                                     {input("Number_employees", "Number of employees", {}, { inputMode: "numeric" })}
                                     {input("capital", "Capital", { wide: true }, { inputMode: "numeric" })}
-                                    <Field name="About_company" label="About the company" wide error={errors.About_company}>
+                                    <Field name="About_company" label={t("About the company")} wide error={errors.About_company}>
                                         <div className="input-group tall">
                                             <textarea
                                                 id="signup-About_company"
@@ -239,7 +242,7 @@ export default function Register() {
 
                         {vendor && (
                             <button type="button" className="register-more" onClick={() => setShowMore(!showMore)}>
-                                {showMore ? "− Fewer company details" : "+ More company details (optional)"}
+                                {showMore ? t("− Fewer company details") : t("+ More company details (optional)")}
                             </button>
                         )}
 
@@ -249,11 +252,11 @@ export default function Register() {
                             {loading ? (
                                 <>
                                     <span className="spinner"></span>
-                                    CREATING ACCOUNT...
+                                    {t("CREATING ACCOUNT...")}
                                 </>
                             ) : (
                                 <>
-                                    {vendor ? "CREATE VENDOR ACCOUNT" : "CREATE ACCOUNT"}
+                                    {vendor ? t("CREATE VENDOR ACCOUNT") : t("CREATE ACCOUNT")}
                                     <span className="button-arrow">→</span>
                                 </>
                             )}
@@ -261,9 +264,9 @@ export default function Register() {
                     </form>
 
                     <div className="register-section">
-                        <span>Already registered?</span>
+                        <span>{t("Already registered?")}</span>
                         <button type="button" onClick={() => navigate("/login")}>
-                            Login
+                            {t("Login")}
                         </button>
                     </div>
                 </div>

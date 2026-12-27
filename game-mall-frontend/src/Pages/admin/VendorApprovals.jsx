@@ -4,57 +4,59 @@ import { useAuth } from "../../context/AuthContext";
 import { readApiError } from "../../Api/apiError";
 import { blockVendor, listVendors, restoreVendor } from "../../Api/vendorApprovalApi";
 import "./VendorApprovals.css";
+import { dir, pick, t } from "../../i18n";
+import LangSwitch from "../../i18n/LangSwitch";
 
 const PER_PAGE = 20;
 
 // All words of this page are here, in STATUS, TABS and DETAILS, ready for translation.
 const TEXT = {
-    title: "البائعون",
-    hello: "مرحبًا",
-    refresh: "تحديث",
-    signOut: "تسجيل الخروج",
-    tabsLabel: "حالة البائع",
-    loading: "جاري التحميل...",
-    empty: "لا يوجد بائعون هنا.",
-    previous: "السابق",
-    next: "التالي",
-    pageOf: (page, pages) => `صفحة ${page} من ${pages}`,
-    adminOnly: "هذه الصفحة لمديري المول فقط",
-    adminOnlyMore: "هذا الحساب ليس له دور مدير، لذلك لا يمكنه عرض البائعين أو إيقافهم:",
-    otherAccount: "تسجيل الخروج والدخول بحساب آخر",
-    block: "إيقاف",
-    restore: "إعادة التفعيل",
-    confirmBlock: "تأكيد الإيقاف",
-    confirmRestore: "تأكيد إعادة التفعيل",
-    blockNote: "لن يستطيع البائع تسجيل الدخول. محلاته وإيجاراته تبقى كما هي.",
-    restoreNote: (name) => `سيتمكن «${name}» من الدخول وطلب الإيجار والبيع. تأكيد؟`,
-    reason: "سبب الإيقاف (للإدارة فقط، لا يظهر للبائع) *",
-    reasonLength: "اكتب سبب الإيقاف (من 3 إلى 500 حرف)",
-    blocked: (name) => `تم إيقاف «${name}».`,
-    restored: (name) => `تمت إعادة تفعيل «${name}».`,
-    saving: "جاري الحفظ...",
-    cancel: "إلغاء",
-    details: "التفاصيل",
-    hideDetails: "إخفاء التفاصيل",
-    lastReason: { suspended: "سبب الإيقاف:", rejected: "سبب الرفض:" },
-    lastDecision: "آخر قرار",
-    decidedBy: "بواسطة",
-    bySystem: "النظام",
+    get title() { return t("البائعون"); },
+    get hello() { return t("مرحبًا"); },
+    get refresh() { return t("تحديث"); },
+    get signOut() { return t("تسجيل الخروج"); },
+    get tabsLabel() { return t("حالة البائع"); },
+    get loading() { return t("جاري التحميل..."); },
+    get empty() { return t("لا يوجد بائعون هنا."); },
+    get previous() { return t("السابق"); },
+    get next() { return t("التالي"); },
+    pageOf: (page, pages) => t("صفحة {0} من {1}", page, pages),
+    get adminOnly() { return t("هذه الصفحة لمديري المول فقط"); },
+    get adminOnlyMore() { return t("هذا الحساب ليس له دور مدير، لذلك لا يمكنه عرض البائعين أو إيقافهم:"); },
+    get otherAccount() { return t("تسجيل الخروج والدخول بحساب آخر"); },
+    get block() { return t("إيقاف"); },
+    get restore() { return t("إعادة التفعيل"); },
+    get confirmBlock() { return t("تأكيد الإيقاف"); },
+    get confirmRestore() { return t("تأكيد إعادة التفعيل"); },
+    get blockNote() { return t("لن يستطيع البائع تسجيل الدخول. محلاته وإيجاراته تبقى كما هي."); },
+    restoreNote: (name) => t("سيتمكن «{0}» من الدخول وطلب الإيجار والبيع. تأكيد؟", name),
+    get reason() { return t("سبب الإيقاف (للإدارة فقط، لا يظهر للبائع) *"); },
+    get reasonLength() { return t("اكتب سبب الإيقاف (من 3 إلى 500 حرف)"); },
+    blocked: (name) => t("تم إيقاف «{0}».", name),
+    restored: (name) => t("تمت إعادة تفعيل «{0}».", name),
+    get saving() { return t("جاري الحفظ..."); },
+    get cancel() { return t("إلغاء"); },
+    get details() { return t("التفاصيل"); },
+    get hideDetails() { return t("إخفاء التفاصيل"); },
+    lastReason: { get suspended() { return t("سبب الإيقاف:"); }, get rejected() { return t("سبب الرفض:"); } },
+    get lastDecision() { return t("آخر قرار"); },
+    get decidedBy() { return t("بواسطة"); },
+    get bySystem() { return t("النظام"); },
     decisions: {
-        approve: "موافقة",
-        reject: "رفض",
-        block: "إيقاف",
-        restore: "إعادة تفعيل",
-        auto_active: "تفعيل تلقائي بعد إلغاء موافقة التسجيل",
+        get approve() { return t("موافقة"); },
+        get reject() { return t("رفض"); },
+        get block() { return t("إيقاف"); },
+        get restore() { return t("إعادة تفعيل"); },
+        get auto_active() { return t("تفعيل تلقائي بعد إلغاء موافقة التسجيل"); },
     },
 };
 
 const STATUS = {
-    pending: "غير مفعل",
-    active: "نشط",
-    rejected: "مرفوض",
-    suspended: "موقوف",
-    deleted: "محذوف",
+    get pending() { return t("غير مفعل"); },
+    get active() { return t("نشط"); },
+    get rejected() { return t("مرفوض"); },
+    get suspended() { return t("موقوف"); },
+    get deleted() { return t("محذوف"); },
 };
 
 const TABS = [
@@ -70,7 +72,7 @@ const DETAILS = [
     ["phone", "الهاتف"],
     ["owner_name", "المالك"],
     ["trade_name", "الاسم التجاري"],
-    ["activity_type_AR", "النشاط"],
+    ["activity_type", "النشاط"],
     ["establishment_year", "سنة التأسيس"],
     ["employees", "عدد الموظفين"],
     ["capital", "رأس المال"],
@@ -110,7 +112,7 @@ function VendorList() {
                     setData(r.data.data);
                     setError(null);
                 })
-                .catch((err) => setError(readApiError(err, "ar"))),
+                .catch((err) => setError(readApiError(err))),
         [status, page]
     );
 
@@ -134,7 +136,7 @@ function VendorList() {
 
     if (error?.code === "ADMIN_ONLY") {
         return (
-            <div className="approvals-page" dir="rtl">
+            <div className="approvals-page" dir={dir()}>
                 <div className="approvals-refused" role="alert">
                     <h1>{TEXT.adminOnly}</h1>
                     <p>
@@ -143,6 +145,7 @@ function VendorList() {
                     <button type="button" onClick={signOut}>
                         {TEXT.otherAccount}
                     </button>
+                    <LangSwitch />
                 </div>
             </div>
         );
@@ -158,7 +161,7 @@ function VendorList() {
     };
 
     return (
-        <div className="approvals-page" dir="rtl">
+        <div className="approvals-page" dir={dir()}>
             <div className="approvals-container">
                 <header>
                     <div>
@@ -168,6 +171,7 @@ function VendorList() {
                         </p>
                     </div>
                     <div className="approvals-actions">
+                        <LangSwitch />
                         <button type="button" onClick={load}>
                             {TEXT.refresh}
                         </button>
@@ -180,7 +184,7 @@ function VendorList() {
                 <nav aria-label={TEXT.tabsLabel}>
                     {TABS.map(([value, label]) => (
                         <button key={value} type="button" aria-pressed={status === value} onClick={() => chooseTab(value)}>
-                            {label}
+                            {t(label)}
                         </button>
                     ))}
                 </nav>
@@ -254,7 +258,7 @@ function VendorRow({ vendor, onDecided, onStale }) {
             if (step === "restore") await restoreVendor(vendor.vendor_id);
             else await blockVendor(vendor.vendor_id, reason.trim());
         } catch (err) {
-            const problem = readApiError(err, "ar");
+            const problem = readApiError(err);
             setError(problem.fields.reason || problem.message);
             setBusy(false);
             // another admin decided first: show the vendor's real status
@@ -284,14 +288,17 @@ function VendorRow({ vendor, onDecided, onStale }) {
 
             {open && (
                 <dl>
-                    {DETAILS.map(([key, label]) => (
+                    {DETAILS.map(([key, label]) => {
+                        const value = key === "activity_type" ? pick(vendor.activity_type_AR, vendor.activity_type_EN) : vendor[key];
+                        return (
                         <div key={key} className={key === "about" ? "wide" : undefined}>
-                            <dt>{label}</dt>
+                            <dt>{t(label)}</dt>
                             <dd>
-                                <bdi>{vendor[key] === null || vendor[key] === "" ? "-" : vendor[key]}</bdi>
+                                <bdi>{value === null || value === "" ? "-" : value}</bdi>
                             </dd>
                         </div>
-                    ))}
+                        );
+                    })}
                     {last && (
                         <div className="wide">
                             <dt>{TEXT.lastDecision}</dt>

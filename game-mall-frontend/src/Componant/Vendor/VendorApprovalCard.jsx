@@ -1,5 +1,6 @@
 import { useState } from "react";
 import "./VendorPanels.css";
+import { dir, t } from "../../i18n";
 
 /** Tells a rejected vendor why the account cannot rent or sell. */
 export default function VendorApprovalCard({ reason, onCheck }) {
@@ -19,20 +20,20 @@ export default function VendorApprovalCard({ reason, onCheck }) {
     };
 
     return (
-        <section className="vendor-approval rejected" dir="rtl" role="status">
-            <h2>✕ لم تتم الموافقة على حسابك</h2>
+        <section className="vendor-approval rejected" dir={dir()} role="status">
+            <h2>{t("✕ لم تتم الموافقة على حسابك")}</h2>
             {reason && (
                 <p className="vendor-approval-reason">
-                    <strong>السبب:</strong> {reason}
+                    <strong>{t("السبب:")}</strong> {reason}
                 </p>
             )}
             <p>
-                لا يمكنك استئجار محل أو إنشاؤه أو البيع بهذا الحساب. تواصل مع إدارة المول إذا كنت ترى أن هذا خطأ.
+                {t("لا يمكنك استئجار محل أو إنشاؤه أو البيع بهذا الحساب. تواصل مع إدارة المول إذا كنت ترى أن هذا خطأ.")}
             </p>
             <button type="button" onClick={check} disabled={checking}>
-                {checking ? "جاري التحقق..." : "تحقق مرة أخرى"}
+                {checking ? t("جاري التحقق...") : t("تحقق مرة أخرى")}
             </button>
-            {failed && <p className="vendor-panel-error">تعذر التحقق الآن. حاول مرة أخرى.</p>}
+            {failed && <p className="vendor-panel-error">{t("تعذر التحقق الآن. حاول مرة أخرى.")}</p>}
         </section>
     );
 }

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import api from "../../Api/axios";
 import "./AdvertisementPackages.css";
+import { locale, t } from "../../i18n";
 
 function AdvertisementPackages() {
     const navigate = useNavigate();
@@ -32,13 +33,13 @@ const [subscriptionResult, setSubscriptionResult] = useState(null);
                 if (response.data.success && isMounted) {
                     setPackageData(response.data.data);
                 } else if (isMounted) {
-                    setError("تعذر تحميل الباقة الإعلانية.");
+                    setError(t("تعذر تحميل الباقة الإعلانية."));
                 }
             } catch (err) {
                 if (isMounted) {
                     setError(
                         err.response?.data?.message ||
-                        "حدث خطأ أثناء تحميل الباقة الإعلانية."
+                        t("حدث خطأ أثناء تحميل الباقة الإعلانية.")
                     );
                 }
             } finally {
@@ -57,7 +58,7 @@ const [subscriptionResult, setSubscriptionResult] = useState(null);
 
 const handleSubscribe = async () => {
     if (!rentalId) {
-        alert("بيانات عقد الإيجار غير موجودة.");
+        alert(t("بيانات عقد الإيجار غير موجودة."));
         return;
     }
 
@@ -77,7 +78,7 @@ const handleSubscribe = async () => {
         if (!subscribeResponse.data.success) {
             throw new Error(
                 subscribeResponse.data.message ||
-                "تعذر إنشاء الاشتراك الإعلاني."
+                t("تعذر إنشاء الاشتراك الإعلاني.")
             );
         }
 
@@ -97,7 +98,7 @@ const handleSubscribe = async () => {
         if (!paymentResponse.data.success) {
             throw new Error(
                 paymentResponse.data.message ||
-                "تعذر بدء عملية الدفع."
+                t("تعذر بدء عملية الدفع.")
             );
         }
 
@@ -105,7 +106,7 @@ const handleSubscribe = async () => {
 
         if (!payment.checkout_url) {
             throw new Error(
-                "رابط الدفع غير متوفر من بوابة Paymob."
+                t("رابط الدفع غير متوفر من بوابة Paymob.")
             );
         }
 
@@ -116,14 +117,14 @@ const handleSubscribe = async () => {
         setError(
             err.response?.data?.message ||
             err.message ||
-            "حدث خطأ أثناء إنشاء الاشتراك أو بدء الدفع."
+            t("حدث خطأ أثناء إنشاء الاشتراك أو بدء الدفع.")
         );
 
         setSubscribing(false);
     }
 };
     const formatPrice = (price) => {
-        return Number(price).toLocaleString("en-US", {
+        return Number(price).toLocaleString(locale(), {
             minimumFractionDigits: 2,
             maximumFractionDigits: 2,
         });
@@ -140,43 +141,42 @@ const handleSubscribe = async () => {
                     onClick={() => navigate(`/vendor/store/${storeId}`)}
                 >
                     <span>←</span>
-                    الرجوع للمحل
+                    {t("الرجوع للمحل")}
                 </button>
 
                 <div className="ad-brand">
                     <span className="ad-brand-icon">✦</span>
-                    XCity Mall
+                    {t("XCity Mall")}
                 </div>
             </header>
 
             <main className="ad-main">
                 <section className="ad-hero">
                     <div className="ad-hero-badge">
-                        <span>✦</span> مركز الإعلانات
+                        <span>✦</span> {t("مركز الإعلانات")}
                     </div>
 
                     <h1>
-                        اجعل متجرك
-                        <span> في دائرة الضوء</span>
+                        {t("اجعل متجرك")}
+                        <span> {t("في دائرة الضوء")}</span>
                     </h1>
 
                     <p>
-                        زوّد ظهور متجرك داخل XCity Mall، واجذب المزيد من العملاء
-                        من خلال الاشتراك في الخدمة الإعلانية.
+                        {t("زوّد ظهور متجرك داخل XCity Mall، واجذب المزيد من العملاء من خلال الاشتراك في الخدمة الإعلانية.")}
                     </p>
 
                     <div className="ad-hero-stats">
                         <div>
                             <strong>01</strong>
-                            <span>اطّلع على الباقة</span>
+                            <span>{t("اطّلع على الباقة")}</span>
                         </div>
                         <div>
                             <strong>02</strong>
-                            <span>فعّل اشتراكك</span>
+                            <span>{t("فعّل اشتراكك")}</span>
                         </div>
                         <div>
                             <strong>03</strong>
-                            <span>ابدأ الإعلان</span>
+                            <span>{t("ابدأ الإعلان")}</span>
                         </div>
                     </div>
                 </section>
@@ -185,19 +185,18 @@ const handleSubscribe = async () => {
                     <div className="ad-section-heading">
                         <div>
                             <span className="ad-section-label">
-                                خطط الاشتراك
+                                {t("خطط الاشتراك")}
                             </span>
-                            <h2>الباقة الإعلانية المتاحة</h2>
+                            <h2>{t("الباقة الإعلانية المتاحة")}</h2>
                             <p>
-                                تفاصيل الباقة والأسعار يتم تحميلها مباشرة من
-                                النظام.
+                                {t("تفاصيل الباقة والأسعار يتم تحميلها مباشرة من النظام.")}
                             </p>
                         </div>
                     </div>
 
                     {loading && (
                         <div className="ad-loading">
-                            جاري تحميل الباقة الإعلانية...
+                            {t("جاري تحميل الباقة الإعلانية...")}
                         </div>
                     )}
 
@@ -205,7 +204,7 @@ const handleSubscribe = async () => {
                         <div className="ad-error">
                             <p>{error}</p>
                             <button onClick={() => window.location.reload()}>
-                                إعادة المحاولة
+                                {t("إعادة المحاولة")}
                             </button>
                         </div>
                     )}
@@ -218,7 +217,7 @@ const handleSubscribe = async () => {
                                 <h3>{packageData.package_name}</h3>
 
                                 <p className="ad-package-subtitle">
-                                    اشتراك إعلاني شهري لمتجرك داخل XCity Mall
+                                    {t("اشتراك إعلاني شهري لمتجرك داخل XCity Mall")}
                                 </p>
 
                                 <div className="ad-price">
@@ -227,26 +226,26 @@ const handleSubscribe = async () => {
                                     </strong>
                                     <span>
                                         {packageData.currency_type_name}
-                                        {" / شهريًا"}
+                                        {t(" / شهريًا")}
                                     </span>
                                 </div>
 
                                 <div className="ad-package-divider" />
 
-                                <h4>تفاصيل الاشتراك</h4>
+                                <h4>{t("تفاصيل الاشتراك")}</h4>
 
                                 <ul>
                                     <li>
                                         <span>✓</span>
-                                        باقة إعلانية شهرية
+                                        {t("باقة إعلانية شهرية")}
                                     </li>
                                     <li>
                                         <span>✓</span>
-                                        العملة: {packageData.currency_code}
+                                        {t("العملة:")} {packageData.currency_code}
                                     </li>
                                     <li>
                                         <span>✓</span>
-                                        تراجع إدارة المول كل إعلان قبل عرضه
+                                        {t("تراجع إدارة المول كل إعلان قبل عرضه")}
                                     </li>
                                 </ul>                             
 <button
@@ -255,8 +254,8 @@ const handleSubscribe = async () => {
     disabled={!rentalId || subscribing}
 >
     {subscribing
-        ? "جاري تجهيز الدفع..."
-        : "اشترك وادفع الآن"}
+        ? t("جاري تجهيز الدفع...")
+        : t("اشترك وادفع الآن")}
     <span>←</span>
 </button>
 
@@ -267,7 +266,7 @@ const handleSubscribe = async () => {
 
                 <footer className="ad-footer">
                     <span>✦</span>
-                    <p>متجرك يستحق ظهورًا أفضل مع XCity Mall</p>
+                    <p>{t("متجرك يستحق ظهورًا أفضل مع XCity Mall")}</p>
                 </footer>
             </main>
         </div>

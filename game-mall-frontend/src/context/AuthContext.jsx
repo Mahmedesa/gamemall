@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useState } from "react";
 import { getMe, login as loginApi, logout as logoutApi } from "../Api/authApi";
+import { t } from "../i18n";
 
 const AuthContext = createContext(null);
 
@@ -21,7 +22,7 @@ export function AuthProvider({ children }) {
 
         if (!response.data.success) {
             throw new Error(
-                response.data.message || "Login failed"
+                response.data.message || t("Login failed")
             );
         }
 

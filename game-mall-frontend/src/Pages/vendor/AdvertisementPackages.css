@@ -3,7 +3,6 @@
     min-height: 100vh;
     position: relative;
     overflow: hidden;
-    direction: rtl;
     background: #090b18;
     color: #fff;
     font-family: inherit;
@@ -58,7 +57,7 @@
 }
 
 .ad-back-btn span {
-    margin-left: 9px;
+    margin-inline-end: 9px;
 }
 
 .ad-brand {
@@ -69,7 +68,7 @@
 
 .ad-brand-icon {
     color: #a78bfa;
-    margin-left: 9px;
+    margin-inline-end: 9px;
 }
 
 .ad-main {
@@ -299,7 +298,7 @@
 }
 
 .ad-subscribe-btn span {
-    margin-right: 10px;
+    margin-inline-start: 10px;
 }
 
 .ad-footer {

@@ -16,6 +16,10 @@ class Lang
 {
     /** English → Arabic, for messages a person can meet. {x} stands for any value. */
     private const AR = [
+        'Vendor registered successfully' => 'تم إنشاء حساب البائع بنجاح.',
+        'Vendor restored successfully' => 'تمت إعادة تفعيل البائع.',
+        'Vendor blocked successfully' => 'تم إيقاف البائع.',
+        'Give a reason for blocking (3 to 500 characters)' => 'اكتب سبب الإيقاف (من 3 إلى 500 حرف).',
         // sign-in and rights
         'Authentication required' => 'يجب تسجيل الدخول أولاً.',
         'Authentication required.' => 'يجب تسجيل الدخول أولاً.',
@@ -233,6 +237,8 @@ class Lang
 
     /** Arabic → English: stored notifications, and messages without their own message_en. */
     private const EN = [
+        'تم تفعيل حسابك' => 'Your account is active',
+        'حساب البائع مفعل. يمكنك طلب استئجار محل، وتراجع الإدارة كل طلب إيجار وكل إعلان.' => 'Your vendor account is active. You can request a shop rental. The mall reviews every rental request and every advert.',
         'طلب جديد' => 'New order',
         'وصلك طلب جديد رقم {x}' => 'You have a new order, number {1}',
         'تحديث حالة الطلب' => 'Order update',
