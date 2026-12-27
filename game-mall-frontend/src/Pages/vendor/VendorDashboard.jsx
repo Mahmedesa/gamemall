@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../../Api/axios";
+import { readApiError } from "../../Api/apiError";
 import { SERVER_ROOT } from "../../Api/serverBase";
 import { useAuth } from "../../context/AuthContext";
 import { getVendorRentals } from "../../Api/rentalApi";
@@ -23,7 +24,7 @@ function VendorDashboard() {
 const [notifications, setNotifications] = useState([]);
 const [rentalsLoading, setRentalsLoading] = useState(false);
 const [payingRentalId, setPayingRentalId] = useState(null);
-const [rentalError, setRentalError] = useState("");
+const [paymentError, setPaymentError] = useState(null); // { rentalId, text }
 const [notificationError, setNotificationError] = useState("");
 const [unreadCount, setUnreadCount] = useState(0);
 const [showNotifications, setShowNotifications] = useState(false);
@@ -165,7 +166,6 @@ const updatedStore = response.data?.data;
 const loadRentals = async () => {
   try {
     setRentalsLoading(true);
-    setRentalError("");
 
     const response = await getVendorRentals();
 
@@ -180,11 +180,6 @@ const loadRentals = async () => {
     );
   } catch (err) {
     console.error("Failed to load rentals:", err);
-
-    setRentalError(
-      err.response?.data?.message ||
-      t("حدث خطأ أثناء تحميل طلبات الإيجار")
-    );
   } finally {
     setRentalsLoading(false);
   }
@@ -225,7 +220,7 @@ const loadNotifications = async () => {
 const startRentalPayment = async (rentalId) => {
   try {
     setPayingRentalId(rentalId);
-    setRentalError("");
+    setPaymentError(null);
 
     const response = await api.post(
       "/api/vendor/rentals/paymob/start",
@@ -246,11 +241,10 @@ const startRentalPayment = async (rentalId) => {
   } catch (err) {
     console.error("Rental payment failed:", err);
 
-    setRentalError(
-      err.response?.data?.message ||
-      err.message ||
-      t("تعذر بدء عملية الدفع")
-    );
+    setPaymentError({
+      rentalId,
+      text: err.response ? readApiError(err).message : err.message || t("تعذر بدء عملية الدفع"),
+    });
 
     setPayingRentalId(null);
   }
@@ -372,7 +366,7 @@ const toggleNotifications = async () => {
   <button type="button" style={{ ...styles.notificationBell, width: "auto", padding: "0 16px", fontSize: "14px", fontWeight: "bold" }} onClick={signOut} disabled={signingOut}>
     {signingOut ? t("جاري الخروج...") : t("تسجيل الخروج")}
   </button>
-  <div style={styles.notificationWrapper}>
+  <div style={styles.notificationWrapper} className="xcity-vendor-bell">
     <button
       style={styles.notificationBell}
       onClick={toggleNotifications}
@@ -388,7 +382,7 @@ const toggleNotifications = async () => {
     </button>
 
     {showNotifications && (
-      <div style={styles.notificationDropdown}>
+      <div style={styles.notificationDropdown} className="xcity-vendor-bell-list">
         <div style={styles.dropdownHeader}>
           <div>
             <h3 style={styles.dropdownTitle}>{t("الإشعارات")}</h3>
@@ -473,6 +467,11 @@ const toggleNotifications = async () => {
         ? t("جاري تحويلك إلى Paymob...")
         : t("💳 ادفع الإيجار الآن")}
     </button>
+  )}
+{paymentError !== null &&
+  notification.notification_type === "RENTAL_APPROVED" &&
+  paymentError.rentalId === Number(notification.related_id) && (
+    <p role="alert" style={styles.paymentError}>{paymentError.text}</p>
   )}
                     
                   </div>
@@ -922,6 +921,13 @@ payButton: {
   color: "#fff",
   fontWeight: 700,
   cursor: "pointer",
+},
+
+paymentError: {
+  margin: "8px 0 0",
+  color: "#fca5a5",
+  fontSize: "13px",
+  lineHeight: 1.6,
 },
 
 notificationsSection: {

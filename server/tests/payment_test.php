@@ -1,0 +1,445 @@
+<?php
+
+/**
+ * Payment results for orders, rentals and adverts, over HTTP, with a pretend Paymob on
+ * this computer: nothing is sent to the real one.
+ *
+ *   php tests/payment_test.php --dump=path/to/gamemall_final.sql [--port=8181] [--mysql=path/to/mysql] [--db-host=127.0.0.1 --db-port=3399]
+ *
+ * Creates the scratch database xcity_payment_test, starts its own PHP servers on --port,
+ * --port + 1 and --port + 2, and removes all of it at the end. It never uses another
+ * database: it stops if server/.env exists.
+ */
+
+namespace App\Services {
+    if (PHP_SAPI === 'cli-server') {
+        /** PaymobService calls curl_init() from this namespace, so it gets this one: the pretend Paymob. */
+        function curl_init(?string $url = null): \CurlHandle|false
+        {
+            return \curl_init(str_replace('https://accept.paymob.com', getenv('FAKE_PAYMOB') ?: 'http://127.0.0.1:1', (string) $url));
+        }
+    }
+}
+
+namespace {
+    if (PHP_SAPI === 'cli-server') {
+        if (getenv('FAKE_PAYMOB')) {
+            require dirname(__DIR__) . '/public/index.php';
+            return true;
+        }
+
+        // the pretend Paymob; what it knows is in one file
+        $file = getenv('FAKE_STATE');
+        $state = json_decode((string) @file_get_contents($file), true) ?: [];
+        $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
+        header('Content-Type: application/json');
+        if (!empty($state['broken'])) {
+            http_response_code(500);
+            echo json_encode(['detail' => 'secret detail of Paymob']);
+        } elseif ($path === '/v1/intention/') {
+            $in = json_decode((string) file_get_contents('php://input'), true);
+            $id = $state['next'] = ($state['next'] ?? 700000) + 1;
+            $state['orders'][$in['special_reference']] = ['id' => $id, 'amount' => $in['amount']];
+            file_put_contents($file, json_encode($state));
+            http_response_code(201);
+            echo json_encode(['id' => "pi_$id", 'client_secret' => "cs_$id", 'intention_order_id' => $id, 'special_reference' => $in['special_reference'], 'status' => 'intended']);
+        } elseif ($path === '/api/auth/tokens') {
+            http_response_code(201);
+            echo json_encode(['token' => 'test-token']);
+        } elseif (preg_match('~/transactions/(\d+)$~', $path, $m) && isset($state['transactions'][$m[1]])) {
+            echo json_encode($state['transactions'][$m[1]]);
+        } else {
+            http_response_code(404);
+            echo '{}';
+        }
+        return true;
+    }
+    if (PHP_SAPI !== 'cli') {
+        http_response_code(404);
+        exit;
+    }
+
+    const DB = 'xcity_payment_test';
+    const PASS = 'Test-Pass-2026';
+    const INTEGRATION = 4242;
+    const HMAC = 'test-hmac';
+    const ADDRESSES = ['/api/payment/paymob/webhook', '/api/paymob/callback/processed'];
+    const SIGNED = ['amount_cents', 'created_at', 'currency', 'error_occured', 'has_parent_transaction', 'id', 'integration_id', 'is_3d_secure',
+        'is_auth', 'is_capture', 'is_refunded', 'is_standalone_payment', 'is_voided', 'order.id', 'owner', 'pending', 'source_data.pan',
+        'source_data.sub_type', 'source_data.type', 'success'];
+
+    $opt = getopt('', ['dump:', 'port::', 'mysql::', 'db-host::', 'db-port::']);
+    $root = dirname(__DIR__);
+    $port = (int) ($opt['port'] ?? 8181);
+    $mysql = $opt['mysql'] ?? 'mysql';
+    $dump = $opt['dump'] ?? '';
+    $dbHost = $opt['db-host'] ?? 'localhost';
+    $dbPort = $opt['db-port'] ?? '3306';
+    if (!is_file($dump)) {
+        exit("usage: php tests/payment_test.php --dump=<schema dump.sql>\n");
+    }
+    if (is_file("$root/.env")) {
+        exit("server/.env exists. Run the test in a checkout without one, so it cannot touch a real database.\n");
+    }
+
+    $passed = 0;
+    $failed = [];
+    function check(string $name, bool $ok, mixed $got = null): void
+    {
+        global $passed, $failed;
+        echo ($ok ? '  ok    ' : '  FAIL  ') . $name . ($ok ? '' : '  got: ' . json_encode($got, JSON_UNESCAPED_UNICODE)) . "\n";
+        $ok ? $passed++ : $failed[] = $name;
+    }
+    function request(string $method, string $path, ?array $body = null, ?string $token = null, array $headers = [], int $server = 0): CurlHandle
+    {
+        global $port;
+        $c = curl_init('http://127.0.0.1:' . ($port + $server) . $path);
+        curl_setopt_array($c, [CURLOPT_RETURNTRANSFER => true, CURLOPT_CUSTOMREQUEST => $method, CURLOPT_TIMEOUT => 30,
+            CURLOPT_HTTPHEADER => array_merge(['Content-Type: application/json'], $token ? ["Authorization: Bearer $token"] : [], $headers)]);
+        if ($body !== null) {
+            curl_setopt($c, CURLOPT_POSTFIELDS, json_encode($body));
+        }
+        return $c;
+    }
+    function answer(CurlHandle $c, string $raw): array
+    {
+        return ['http' => curl_getinfo($c, CURLINFO_RESPONSE_CODE)] + (json_decode($raw, true) ?: ['raw' => substr($raw, 0, 300)]);
+    }
+    function call(string $method, string $path, ?array $body = null, ?string $token = null, array $headers = []): array
+    {
+        $c = request($method, $path, $body, $token, $headers);
+        return answer($c, (string) curl_exec($c));
+    }
+    function login(string $user): string
+    {
+        return call('POST', '/api/auth/login', ['username' => $user, 'password' => PASS])['data']['token'] ?? '';
+    }
+    function row(string $sql, array $bind = []): array|false
+    {
+        global $pdo;
+        $s = $pdo->prepare($sql);
+        $s->execute($bind);
+        return $s->fetch(PDO::FETCH_ASSOC);
+    }
+    function import(string $file): void
+    {
+        global $mysql, $dbHost, $dbPort;
+        $p = proc_open([$mysql, '-uroot', "-h$dbHost", "-P$dbPort", '--default-character-set=utf8mb4', DB], [0 => ['file', $file, 'r'], 1 => STDOUT, 2 => STDERR], $pipes);
+        if (!is_resource($p) || proc_close($p) !== 0) {
+            throw new RuntimeException("Could not import $file");
+        }
+    }
+    /** Every row of the whole database, so that "changes nothing" means nothing anywhere. */
+    function snapshot(): string
+    {
+        global $pdo;
+        $all = [];
+        foreach ($pdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN) as $t) {
+            if (!in_array($t, ['auth_sessions', 'auth_rate_limits'], true)) {
+                $rows = array_map('json_encode', $pdo->query("SELECT * FROM `$t`")->fetchAll(PDO::FETCH_NUM));
+                sort($rows);
+                $all[] = $t . md5(implode($rows));
+            }
+        }
+        return md5(implode($all));
+    }
+    function settings(array $change = []): void
+    {
+        global $root, $dbHost, $dbPort;
+        $all = array_merge(['DB_HOST' => $dbHost, 'DB_PORT' => $dbPort, 'DB_NAME' => DB, 'DB_USER' => 'root', 'DB_PASSWORD' => '',
+            'PAYMOB_API_KEY' => 'k', 'PAYMOB_PUBLIC_KEY' => 'p', 'PAYMOB_SECRET_KEY' => 's', 'PAYMOB_INTEGRATION_ID' => INTEGRATION,
+            'PAYMOB_HMAC_SECRET' => HMAC, 'PAYMOB_NOTIFICATION_URL' => 'http://x.test/n', 'PAYMOB_REDIRECTION_URL' => 'http://x.test/r'], $change);
+        file_put_contents("$root/.env", implode('', array_map(fn ($k, $v) => "$k=$v\n", array_keys($all), $all)));
+    }
+    function paymob(callable $change): void
+    {
+        global $stateFile;
+        $state = json_decode((string) @file_get_contents($stateFile), true) ?: [];
+        $change($state);
+        file_put_contents($stateFile, json_encode($state));
+    }
+    /** What Paymob knows about a payment; it is saved there, and returned to be sent as a message. */
+    function transaction(array $start, array $change = []): array
+    {
+        static $id = 900000;
+        $t = array_merge(['id' => ++$id, 'amount_cents' => $start['cents'], 'currency' => 'EGP', 'created_at' => '2026-12-28T01:00:00', 'error_occured' => false,
+            'has_parent_transaction' => false, 'integration_id' => INTEGRATION, 'is_3d_secure' => true, 'is_auth' => false, 'is_capture' => false,
+            'is_refunded' => false, 'is_standalone_payment' => true, 'is_voided' => false, 'owner' => 1, 'pending' => false, 'success' => true,
+            'source_data' => ['pan' => '2346', 'sub_type' => 'MasterCard', 'type' => 'card'],
+            'order' => ['id' => $start['paymob_order'], 'merchant_order_id' => $start['reference']]], $change);
+        paymob(function (&$s) use ($t) {
+            $s['transactions'][$t['id']] = $t;
+        });
+        return $t;
+    }
+    function message(string $address, array $t, ?string $hmac = null, bool $header = false, int $server = 0): CurlHandle
+    {
+        if ($hmac === null) {
+            $text = '';
+            foreach (SIGNED as $f) {
+                [$a, $b] = array_pad(explode('.', $f), 2, null);
+                $v = $b === null ? $t[$a] : $t[$a][$b];
+                $text .= is_bool($v) ? ($v ? 'true' : 'false') : $v;
+            }
+            $hmac = hash_hmac('sha512', $text, HMAC);
+        }
+        return request('POST', $address . ($hmac !== '' && !$header ? "?hmac=$hmac" : ''), ['type' => 'TRANSACTION', 'obj' => $t], null, $header ? ["HMAC: $hmac"] : [], $server);
+    }
+    function send(string $address, array $t, ?string $hmac = null, bool $header = false): array
+    {
+        $c = message($address, $t, $hmac, $header);
+        return answer($c, (string) curl_exec($c));
+    }
+
+    $servers = [];
+    $ownsDb = $ownsEnv = false;
+    $stateFile = tempnam(sys_get_temp_dir(), 'paymob');
+    $log = tempnam(sys_get_temp_dir(), 'paylog');
+
+    try {
+        $admin = new PDO("mysql:host=$dbHost;port=$dbPort;charset=utf8mb4", 'root', '', [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        if ($admin->query("SHOW DATABASES LIKE '" . DB . "'")->fetch()) {
+            throw new RuntimeException('Database ' . DB . ' already exists. Drop it first if it is left over from an old run.');
+        }
+        $admin->exec('CREATE DATABASE ' . DB . ' CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci');
+        $ownsDb = true;
+        import($dump);
+        foreach (glob("$root/database/migrations/*.up.sql") as $file) {
+            if (basename($file) >= '2026_12_20') { // the dump (16 December) already has the older ones
+                import($file);
+            }
+        }
+        $pdo = new PDO("mysql:host=$dbHost;port=$dbPort;charset=utf8mb4;dbname=" . DB, 'root', '', [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        settings();
+        $ownsEnv = true;
+        foreach ([0, 1, 2] as $n) {
+            $env = array_merge(getenv(), $n === 2 ? ['FAKE_STATE' => $stateFile] : ['FAKE_PAYMOB' => 'http://127.0.0.1:' . ($port + 2)]);
+            $servers[] = proc_open([PHP_BINARY, '-d', 'display_errors=0', '-S', '127.0.0.1:' . ($port + $n), '-t', "$root/public", __FILE__],
+                [0 => ['pipe', 'r'], 1 => ['file', $log . $n, 'a'], 2 => ['file', $log . $n, 'a']], $pipes, null, $env);
+        }
+        for ($i = 0; $i < 50 && (call('GET', '/api/status')['http'] ?? 0) !== 200; $i++) {
+            usleep(100000);
+        }
+
+        $set = $pdo->prepare('UPDATE auth_accounts SET password_hash = ? WHERE username = ?');
+        foreach (['customer01', 'TEST_ADMIN_001'] as $u) {
+            $set->execute([password_hash(PASS, PASSWORD_DEFAULT), $u]);
+        }
+        $boss = login('TEST_ADMIN_001');
+        $customer = login('customer01');
+        $pdo->exec("UPDATE shop_customer SET email = 'c@example.com', phone = '01000000000' WHERE cus_id = 1");
+        $method = (int) row("SELECT payment_method_id id FROM payment_method WHERE payment_code = 'paymob_card'")['id'];
+        $gov = row('SELECT gov_id g, city_id c FROM city ORDER BY city_id LIMIT 1');
+        call('POST', '/api/customer/addresses', ['gov_id' => $gov['g'], 'city_id' => $gov['c'], 'full_address' => 'Test street 1', 'phone' => '01000000000', 'address_title' => 'Home', 'is_default' => 1], $customer);
+        $address = (int) (call('GET', '/api/customer/addresses', null, $customer)['data'][0]['address_id'] ?? 0);
+
+        // One vendor per round, with an approved rental that is not paid yet.
+        $newVendor = function (string $name) use ($boss, $method): array {
+            call('POST', '/api/auth/register/vendor', ['username' => $name, 'password' => PASS, 'email' => "$name@example.com", 'phone' => '01000000000', 'Vendors_com_name' => $name,
+                'com_owner_name' => 'Owner Test', 'security_question_id' => 1, 'answer_question' => 'Blue']);
+            $token = login($name);
+            $unit = (int) row("SELECT s.store_id FROM shop_vendors_stores s JOIN shop_store_locations l ON l.store_id = s.store_id
+                WHERE s.is_active = 1 AND s.store_status = 'AVAILABLE' AND s.monthly_rent > 0
+                  AND NOT EXISTS (SELECT 1 FROM vendor_store_rentals r WHERE r.store_id = s.store_id) ORDER BY 1 LIMIT 1")['store_id'];
+            $r = call('POST', '/api/vendor/rentals', ['store_id' => $unit, 'payment_method_id' => $method], $token);
+            $rental = (int) ($r['data']['rental']['rental_id'] ?? 0);
+            $r = call('POST', '/api/user/rentals/approve', ['rental_id' => $rental], $boss);
+            check("$name: rental approved, waiting for its payment", $rental > 0 && $r['http'] === 200, $r);
+            return compact('token', 'unit', 'rental');
+        };
+
+        // The three kinds: prepare it, press pay, and is it paid?
+        $prepare = [
+            'rent' => fn (array $v): int => $v['rental'],
+            'advert' => function (array $v): int {
+                call('POST', '/api/vendor/rentals/advertisement/subscribe', ['rental_id' => $v['rental']], $v['token']);
+                return $v['rental'];
+            },
+            'order' => function (array $v) use ($customer, $address, $method): int {
+                $r = call('POST', '/api/vendor/products', ['store_id' => $v['unit'], 'product_name_ar' => 'Shirt', 'product_name_en' => 'Shirt', 'selling_price' => 100, 'purchase_price' => 50, 'stock_quantity' => 5, 'is_active' => 1], $v['token']);
+                call('POST', '/api/customer/cart/items', ['product_id' => (int) ($r['data']['product_id'] ?? 0), 'quantity' => 1], $customer);
+                $r = call('POST', '/api/customer/orders/checkout', ['address_id' => $address, 'payment_method_id' => $method, 'currency_type_id' => 2], $customer);
+                return (int) ($r['data'][0]['order_id'] ?? 0);
+            },
+        ];
+        $press = fn (string $kind, array $v, int $id, array $headers = []) => match ($kind) {
+            'rent' => call('POST', '/api/vendor/rentals/paymob/start', ['rental_id' => $id], $v['token'], $headers),
+            'advert' => call('POST', '/api/vendor/rentals/advertisement/paymob/start', ['rental_id' => $id], $v['token'], $headers),
+            'order' => call('POST', '/api/payment/paymob/start', ['order_id' => $id], $customer, $headers),
+        };
+        $state = fn (string $kind, int $id): array => array_values(match ($kind) {
+            'rent' => row("SELECT r.rental_status, s.store_status, (SELECT COUNT(*) FROM shop_store_vendor_assignments a WHERE a.store_id = r.store_id AND a.assignment_status = 'ACTIVE') n,
+                (SELECT COUNT(*) FROM vendor_store_rent_payment_attempts t JOIN vendor_store_rent_payments p ON p.rent_payment_id = t.rent_payment_id WHERE p.rental_id = r.rental_id AND t.payment_status = 'PAID') paid
+                FROM vendor_store_rentals r JOIN shop_vendors_stores s ON s.store_id = r.store_id WHERE r.rental_id = ?", [$id]),
+            'advert' => row("SELECT s.subscription_status, p.payment_status, (SELECT COUNT(*) FROM store_advertisement_payment_attempts t WHERE t.ad_payment_id = p.ad_payment_id AND t.payment_status = 'PAID') paid
+                FROM store_advertisement_subscriptions s JOIN store_advertisement_payments p ON p.subscription_id = s.subscription_id WHERE s.rental_id = ? ORDER BY p.ad_payment_id DESC LIMIT 1", [$id]),
+            'order' => row("SELECT o.payment_status, (SELECT COUNT(*) FROM shop_payment_transactions t JOIN st_payment_statuses s ON s.payment_statuses_id = t.payment_statuses_id
+                WHERE t.order_id = o.order_id AND s.payment_status_code = 'PAID') paid FROM shop_stores_orders o WHERE o.order_id = ?", [$id]),
+        } ?: []);
+        $paid = ['rent' => ['ACTIVE', 'OCCUPIED', 1, 1], 'advert' => ['ACTIVE', 'PAID', 1], 'order' => ['PAID', 1]];
+        // what Paymob got when "pay" was pressed
+        $started = function (array $r) use ($stateFile): array {
+            $orders = json_decode(file_get_contents($stateFile), true)['orders'] ?? [];
+            $reference = (string) array_key_last($orders);
+            return ['reference' => $reference, 'paymob_order' => $orders[$reference]['id'] ?? 0, 'cents' => $orders[$reference]['amount'] ?? 0];
+        };
+        $nothing = function (string $name, callable $do, ?array $codes = null): void {
+            $before = snapshot();
+            $r = $do();
+            check($name, ($codes === null ? $r['http'] >= 400 && $r['http'] < 500 : in_array($r['http'], $codes, true)) && snapshot() === $before, $r + ['changed' => snapshot() !== $before]);
+        };
+
+        $names = ['PAYMOB_API_KEY', 'PAYMOB_PUBLIC_KEY', 'PAYMOB_SECRET_KEY', 'PAYMOB_INTEGRATION_ID', 'PAYMOB_HMAC_SECRET', 'PAYMOB_NOTIFICATION_URL', 'PAYMOB_REDIRECTION_URL'];
+        $clear = fn (array $r, string $lang): bool => $r['http'] === 503 && ($r['success'] ?? null) === false && ($r['code'] ?? '') === 'PAYMENT_UNAVAILABLE'
+            && $r['message'] === ($lang === 'ar' ? 'الدفع غير متاح حاليًا. طلبك محفوظ، ويمكنك الدفع لاحقًا.' : $r['message_en'])
+            && $r['message_en'] === 'Payment is not available yet. Your request is saved, and you can pay later.'
+            && !preg_match('/paymob|key|secret|setting|config|http/i', json_encode($r['message'] . $r['message_en'] . json_encode($r['errors'] ?? '')));
+
+        foreach (['first' => 0, 'second' => 1] as $round => $n) {
+            $at = ADDRESSES[$n];
+            $other = ADDRESSES[1 - $n];
+            echo "\nMain address: $at\n";
+            $v = $newVendor("pay.$round");
+            foreach (['rent', 'order', 'advert'] as $kind) {
+                $id = $prepare[$kind]($v);
+                echo " $kind\n";
+                check("$kind: ready to be paid", $id > 0 && $state($kind, $id) !== [] && $state($kind, $id) != $paid[$kind], $state($kind, $id));
+
+                if ($n === 0) {
+                    foreach ($names as $i => $name) {
+                        settings([$name => '']);
+                        $lang = $i % 2 ? 'en' : 'ar';
+                        $nothing("$kind: no $name: clear message ($lang), nothing saved", function () use ($press, $kind, $v, $id, $lang, $clear) {
+                            $r = $press($kind, $v, $id, ["Cookie: xcity_lang=$lang"]);
+                            return ['http' => $clear($r, $lang) ? 200 : 999] + $r;
+                        }, [200]);
+                    }
+                    settings();
+                    paymob(function (&$s) {
+                        $s['broken'] = true;
+                    });
+                    $r = $press($kind, $v, $id);
+                    check("$kind: Paymob answers with an error: the same message, nothing of its answer", $clear($r, 'ar') || $clear($r, 'en'), $r);
+                    paymob(function (&$s) {
+                        unset($s['broken']);
+                    });
+                }
+
+                $r = $press($kind, $v, $id);
+                check("$kind: the request was kept: pay works now", $r['http'] === 200 && !empty($r['data']['checkout_url']), $r);
+                $start = $started($r);
+                check("$kind: Paymob got the reference and the amount", $start['paymob_order'] > 0 && $start['cents'] > 0, $start);
+                $ok = transaction($start);
+
+                foreach (ADDRESSES as $a) {
+                    $s = $a === ADDRESSES[0] ? 'webhook' : 'callback';
+                    $nothing("$kind, $s: wrong signature", fn () => send($a, $ok, str_repeat('0', 128)), [401]);
+                    $nothing("$kind, $s: no signature", fn () => send($a, $ok, ''), [401]);
+                    $nothing("$kind, $s: amount changed after signing", fn () => send($a, ['amount_cents' => 1] + $ok, hash_hmac('sha512', 'x', HMAC)), [401]);
+                    $nothing("$kind, $s: signed, but Paymob's record has another amount", function () use ($a, $start) {
+                        $t = transaction($start);
+                        return send($a, ['amount_cents' => $t['amount_cents'] - 1] + $t);
+                    });
+                    foreach (['wrong amount' => ['amount_cents' => $start['cents'] - 1], 'wrong currency' => ['currency' => 'USD'], 'another integration' => ['integration_id' => 1],
+                        'refunded' => ['is_refunded' => true], 'cancelled' => ['is_voided' => true], 'with an error' => ['error_occured' => true],
+                        'unknown payment' => ['order' => ['id' => 5, 'merchant_order_id' => 'RENT-000001-000001-FFFFFFFF']],
+                        'unknown advert' => ['order' => ['id' => 5, 'merchant_order_id' => 'AD-000001-000001-FFFFFFFF']],
+                        'no reference' => ['order' => ['id' => 5, 'merchant_order_id' => '']]] as $what => $change) {
+                        $nothing("$kind, $s: $what", fn () => send($a, transaction($start, $change)));
+                    }
+                    $nothing("$kind, $s: Paymob does not know it", fn () => send($a, ['id' => 5] + $ok), [503]);
+                    $nothing("$kind, $s: no clear result", function () use ($a, $start) {
+                        $t = transaction($start);
+                        $id = $t['id'];
+                        paymob(function (&$s) use ($id) {
+                            unset($s['transactions'][$id]['success']);
+                        });
+                        return send($a, $t);
+                    });
+                    $nothing("$kind, $s: still pending", fn () => send($a, transaction($start, ['pending' => true, 'success' => false])), [200]);
+                }
+                if ($kind === 'order') {
+                    $nothing('order: the right Paymob order with another reference', fn () => send($at, transaction($start, ['order' => ['id' => $start['paymob_order'], 'merchant_order_id' => 'OTHER-1']])));
+                }
+
+                // refused by the bank, twice at each address; then paid with a new try
+                $no = transaction($start, ['success' => false]);
+                check("$kind: a refused card is recorded", send($at, $no)['http'] === 200 && $state($kind, $id) != $paid[$kind], $state($kind, $id));
+                foreach ([$at, $other] as $a) {
+                    $nothing("$kind: the refusal repeated at $a", fn () => send($a, $no), [200]);
+                }
+                $r = $press($kind, $v, $id);
+                $start = $started($r);
+                $ok = transaction($start);
+                check("$kind: pay again after the refusal", $r['http'] === 200, $r);
+
+                if ($n === 0 && $kind === 'rent') {
+                    settings(['PAYMOB_HMAC_SECRET' => '']);
+                    $nothing('a result while payment is not set up', fn () => send($at, $ok), [503]);
+                    settings();
+                }
+                $r = send($at, $ok, null, $n === 1);
+                check("$kind: paid", $r['http'] === 200 && $state($kind, $id) == $paid[$kind], [$r, $state($kind, $id)]);
+                foreach ([$at, $other, $at, $other] as $i => $a) {
+                    $nothing("$kind: paid, repeated (" . ($i + 1) . ") at $a", fn () => send($a, $ok), [200]);
+                }
+                $nothing("$kind: a second payment for the same thing", fn () => send($other, transaction($start)));
+                $nothing("$kind: a late refusal does not undo it", fn () => send($other, transaction($start, ['success' => false])));
+                $nothing("$kind: the old refusal again", fn () => send($other, $no), [200, 409]);
+            }
+        }
+
+        echo "\nBoth addresses at the same moment\n";
+        $v = $newVendor('pay.both');
+        foreach (['rent', 'order', 'advert'] as $kind) {
+            $id = $prepare[$kind]($v);
+            $ok = transaction($started($press($kind, $v, $id)));
+            $notes = fn () => (int) row('SELECT COUNT(*) n FROM notifications')['n'];
+            $before = $notes();
+            $m = curl_multi_init();
+            $calls = [];
+            for ($i = 0; $i < 6; $i++) {
+                curl_multi_add_handle($m, $calls[] = message(ADDRESSES[$i % 2], $ok, null, false, $i % 2));
+            }
+            do {
+                curl_multi_exec($m, $running);
+                curl_multi_select($m, 0.1);
+            } while ($running);
+            $codes = array_map(fn ($c) => curl_getinfo($c, CURLINFO_RESPONSE_CODE), $calls);
+            check("$kind: applied once, all answered", $state($kind, $id) == $paid[$kind] && $codes === array_fill(0, 6, 200), [$codes, $state($kind, $id), $notes() - $before]);
+            $nothing("$kind: and nothing after it", fn () => send(ADDRESSES[0], $ok), [200]);
+        }
+
+        echo "\nPaymob cannot be reached\n";
+        proc_terminate($servers[2]);
+        proc_close($servers[2]);
+        unset($servers[2]);
+        $v = $newVendor('pay.down');
+        $r = $press('rent', $v, $v['rental']);
+        check('clear message', $clear($r, 'ar') || $clear($r, 'en'), $r);
+        check('the rental still waits for its payment', row("SELECT r.rental_status s, p.payment_status p FROM vendor_store_rentals r JOIN vendor_store_rent_payments p ON p.rental_id = r.rental_id WHERE r.rental_id = ?", [$v['rental']]) == ['s' => 'APPROVED', 'p' => 'UNPAID']);
+
+        $text = file_get_contents($log . '0') . file_get_contents($log . '1');
+        check('the reason is in the server\'s log', str_contains($text, 'Paymob: settings missing: api_key') && str_contains($text, 'Paymob: no connection') && str_contains($text, 'Paymob: HTTP 500'), array_values(array_unique(preg_match_all('~Paymob: .{0,60}~', $text, $y) ? $y[0] : [strlen($text), substr($text, -300)])));
+        check('no PHP errors in the log', !preg_match('/PHP (Warning|Notice|Deprecated|Fatal|Parse)/', $text), preg_match('/PHP (Warning|Notice|Deprecated|Fatal|Parse).{0,200}/', $text, $x) ? $x[0] : '');
+    } catch (Throwable $e) {
+        $failed[] = 'stopped early';
+        echo "\nSTOPPED: {$e->getMessage()} (line {$e->getLine()})\n";
+    } finally {
+        foreach ($servers as $s) {
+            proc_terminate($s);
+            proc_close($s);
+        }
+        if ($ownsEnv) {
+            unlink("$root/.env");
+        }
+        if ($ownsDb) {
+            $admin->exec('DROP DATABASE ' . DB);
+        }
+        @unlink($stateFile);
+        array_map(fn ($f) => @unlink($f), [$log, $log . '0', $log . '1', $log . '2']);
+    }
+
+    echo "\n$passed passed, " . count($failed) . " failed\n" . ($failed ? 'Failed: ' . implode('; ', $failed) . "\n" : '');
+    exit($failed ? 1 : 0);
+}

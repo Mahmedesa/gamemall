@@ -2212,6 +2212,11 @@ public function startAdvertisementPaymobPayment(
 
         $amountCents = (int) round($amount * 100);
 
+        // before anything is reserved: throws when payment is not set up
+        if ($this->paymob === null) {
+            $this->paymob = new PaymobService();
+        }
+
         $merchantReference = sprintf(
             'AD-%06d-%06d-%s',
             $rentalId,
@@ -2282,10 +2287,6 @@ public function startAdvertisementPaymobPayment(
 
     // 2. Create Paymob intention outside the transaction.
     try {
-
-        if ($this->paymob === null) {
-            $this->paymob = new PaymobService();
-        }
 
         $email = trim((string) ($authUser['email'] ?? ''));
 

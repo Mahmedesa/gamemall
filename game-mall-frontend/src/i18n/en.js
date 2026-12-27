@@ -510,7 +510,6 @@ export default {
     "اسم المحل مطلوب.": "The store name is required.",
     "لم يتم استلام بيانات المحل بعد التحديث.": "The store details were not received after the update.",
     "حدث خطأ أثناء تحديث بيانات المحل.": "Something went wrong while updating the store.",
-    "حدث خطأ أثناء تحميل طلبات الإيجار": "Something went wrong while loading the rent requests",
     "تعذر تحميل الإشعارات": "Could not load the notifications",
     "رابط الدفع غير موجود في استجابة الخادم": "The server's answer has no payment link",
     "تعذر بدء عملية الدفع": "Could not start the payment",

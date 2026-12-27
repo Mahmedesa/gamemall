@@ -31,7 +31,10 @@ body { overflow-x: hidden; font-family: system-ui, "Segoe UI", Arial, sans-serif
 
 @media (max-width: 600px) {
   .xcity-vendor-grid { grid-template-columns: 1fr !important; }
-  .xcity-vendor-header { flex-wrap: wrap; }
+  .xcity-vendor-header { flex-wrap: wrap; position: relative; }
+  /* the bell can be anywhere in the row: its list hangs on the whole header, inside the screen */
+  .xcity-vendor-bell { position: static !important; }
+  .xcity-vendor-bell-list { top: calc(100% + 8px) !important; inset-inline: 0 !important; width: auto !important; }
 }
 
 @media (max-width: 480px) {

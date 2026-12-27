@@ -868,7 +868,7 @@ $router->get(
 */
 $router->post(
     '/api/payment/paymob/webhook',
-    [PaymentController::class, 'paymobWebhook']
+    [PaymobCallbackController::class, 'handleProcessed'] // the same as /api/paymob/callback/processed
 );
 
 $router->get(
