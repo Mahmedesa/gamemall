@@ -426,7 +426,7 @@ class TryOnService
             ? null
             : $this->store->find((int) $product['store_id']);
 
-        if (!$store || (int) $store['Vendors_com_id'] !== (int) $authUser['vendor_id']) {
+        if (!StoreAccess::manages($store, (int) $authUser['vendor_id'])) {
             throw new RuntimeException('You are not authorized to manage this product', 403);
         }
 

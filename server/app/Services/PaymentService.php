@@ -1023,8 +1023,7 @@ $store = $this->store->find(
     (int) $order['store_id']
 );
         if (
-            !$store ||
-            (int) $store['Vendors_com_id'] !== $vendorId
+            !StoreAccess::managesOrder($store, $order, $vendorId)
         ) {
             throw new RuntimeException(
                 'You are not authorized to confirm this payment',

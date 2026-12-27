@@ -348,6 +348,58 @@ try {
     check('the approval alone does not open the unit', $unitNow() == ['store_status' => 'AVAILABLE', 'n' => 0], $unitNow());
     check('after approval and payment it is the vendor\'s', $pay('RENT-1') && $rentalNow()['rental_status'] === 'ACTIVE' && $unitNow() == ['store_status' => 'OCCUPIED', 'n' => 1], [$rentalNow(), $unitNow()]);
 
+    section('A rented store is a working store');
+    check('nobody owns the unit itself: only the lease says who runs it', row('SELECT Vendors_com_id v FROM shop_vendors_stores WHERE store_id = ?', [$unit])['v'] === null);
+    // $sell: a product in the store, bought by the customer; gives the product and the order
+    $sell = function (int $store, string $token, string $name) use ($customer): array {
+        $r = call('POST', '/api/vendor/products', ['store_id' => $store, 'product_name_ar' => $name, 'product_name_en' => $name, 'selling_price' => 100, 'purchase_price' => 50, 'stock_quantity' => 5, 'is_active' => 1], $token);
+        $product = (int) ($r['data']['product_id'] ?? 0);
+        check("$name: added and public", $r['http'] === 201 && in_array($product, array_map('intval', array_column(call('GET', "/api/products?store_id=$store")['data'] ?? [], 'product_id')), true), $r);
+        $address = call('GET', '/api/customer/addresses', null, $customer)['data'][0]['address_id'] ?? 0;
+        if (!$address) {
+            $gov = row('SELECT gov_id g, city_id c FROM city ORDER BY city_id LIMIT 1');
+            call('POST', '/api/customer/addresses', ['gov_id' => $gov['g'], 'city_id' => $gov['c'], 'full_address' => 'Test street 1', 'phone' => '01000000000', 'address_title' => 'Home', 'is_default' => 1], $customer);
+            $address = call('GET', '/api/customer/addresses', null, $customer)['data'][0]['address_id'] ?? 0;
+        }
+        call('POST', '/api/customer/cart/items', ['product_id' => $product, 'quantity' => 1], $customer);
+        $r = call('POST', '/api/customer/orders/checkout', ['address_id' => $address, 'payment_method_id' => 1, 'currency_type_id' => 2], $customer);
+        $order = (int) ($r['data'][0]['order_id'] ?? 0);
+        check("$name: a customer orders it", $order > 0 && (int) ($r['data'][0]['store_id'] ?? 0) === $store, $r);
+        return [$product, $order];
+    };
+    $serve = function (int $store, int $order, string $token, string $who): void {
+        check("$who sees the order", in_array($order, array_map('intval', array_column(call('GET', "/api/vendor/orders?store_id=$store", null, $token)['data'] ?? [], 'order_id')), true));
+        check("$who opens the order", ($r = call('GET', "/api/orders/show?order_id=$order", null, $token))['http'] === 200, $r);
+        check("$who sets the delivery price", ($r = call('POST', '/api/vendor/orders/update-shipping', ['order_id' => $order, 'shipping_amount' => 20], $token))['http'] === 200, $r);
+        foreach (['CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED'] as $s) {
+            $r = call('POST', '/api/vendor/orders/update-status', ['order_id' => $order, 'status' => $s], $token);
+        }
+        check("$who moves it on to delivered", row('SELECT order_status s FROM shop_stores_orders WHERE order_id = ?', [$order])['s'] === 'DELIVERED', $r);
+        $r = call('POST', '/api/vendor/orders/confirm-cash-payment', ['order_id' => $order], $token);
+        check("$who confirms the cash", row('SELECT payment_status s FROM shop_stores_orders WHERE order_id = ?', [$order])['s'] === 'PAID', $r);
+    };
+    [$product, $order] = $sell($unit, $newVendor, 'Rented item');
+    // the same customer bought from whoever rented the unit before
+    $pdo->exec("INSERT INTO shop_stores_orders (order_code, store_id, customer_id, order_date, created_at) SELECT 'OLD-TENANT', store_id, customer_id, NOW() - INTERVAL 90 DAY, NOW() - INTERVAL 90 DAY FROM shop_stores_orders WHERE order_id = $order");
+    $older = (int) $pdo->lastInsertId();
+    check('the tenant is told about the new order', (bool) row("SELECT 1 FROM notifications WHERE recipient_type = 'VENDOR' AND recipient_id = ? AND notification_type = 'NEW_ORDER' AND related_id = ?", [$vendorId, $order]));
+    $serve($unit, $order, $newVendor, 'the tenant');
+    check('the orders of the tenant before stay hidden', !in_array($older, array_map('intval', array_column(call('GET', "/api/vendor/orders?store_id=$unit", null, $newVendor)['data'] ?? [], 'order_id')), true)
+        && call('GET', "/api/orders/show?order_id=$older", null, $newVendor)['http'] === 403 && call('POST', '/api/vendor/orders/update-status', ['order_id' => $older, 'status' => 'CONFIRMED'], $newVendor)['http'] === 403);
+    check('the tenant reads the reviews of the product', ($r = call('GET', "/api/reviews/product?product_id=$product", null, $newVendor))['http'] === 200, $r);
+    check('the tenant reaches the try-on of the product', ($r = call('GET', "/api/vendor/products/tryon/status?product_id=$product", null, $newVendor))['http'] !== 403, $r);
+    $unitRow = fn() => row('SELECT shop_name, default_shop_name, floor_num, is_active, monthly_rent, Vendors_com_id FROM shop_vendors_stores WHERE store_id = ?', [$unit]);
+    $was = $unitRow();
+    $r = call('POST', '/api/vendor/stores/update', ['store_id' => $unit, 'shop_name' => 'Tenant shop', 'floor_num' => 9, 'is_active' => 0, 'monthly_rent' => 1, 'Vendors_com_id' => $vendorId], $newVendor);
+    check('the tenant changes the name, and nothing that belongs to the mall', $r['http'] === 200 && $unitRow() == ['shop_name' => 'Tenant shop'] + $was, [$r, $unitRow()]);
+    check('the tenant cannot delete the unit', call('POST', '/api/vendor/stores/delete', ['store_id' => $unit], $newVendor)['http'] === 403 && $unitRow());
+    foreach (["/api/vendor/orders?store_id=$unit", "/api/orders/show?order_id=$order", "/api/reviews/product?product_id=$product", "/api/vendor/stores/show?store_id=$unit"] as $u) {
+        check("another vendor is refused: $u", in_array(call('GET', $u, null, $oldVendor)['http'], [403, 404], true));
+    }
+    $pdo->exec("UPDATE shop_store_vendor_assignments SET assignment_status = 'ENDED' WHERE store_id = $unit");
+    check('after the lease ends the vendor is out', call('GET', "/api/vendor/orders?store_id=$unit", null, $newVendor)['http'] === 403 && call('POST', '/api/vendor/stores/update', ['store_id' => $unit, 'shop_name' => 'Still mine'], $newVendor)['http'] === 403);
+    $pdo->exec("UPDATE shop_store_vendor_assignments SET assignment_status = 'ACTIVE' WHERE store_id = $unit AND Vendors_com_id = $vendorId");
+
     section('An advert waits for an admin');
     $advert = ['store_id' => $unit, 'title' => 'Sale', 'media_type' => 'IMAGE', 'moderation_status' => 'APPROVED', 'is_active' => 1, 'status' => 'APPROVED'];
     $r = sendAdvert($advert + ['subscription_id' => 1], $newVendor);
