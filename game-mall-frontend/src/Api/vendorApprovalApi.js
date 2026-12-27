@@ -6,10 +6,10 @@ export const listVendors = (status, page, perPage = 20) => {
     });
 };
 
-export const approveVendor = (vendorId) => {
-    return api.post("/api/user/vendors/approve", { vendor_id: vendorId });
+export const restoreVendor = (vendorId) => {
+    return api.post("/api/user/vendors/restore", { vendor_id: vendorId });
 };
 
-export const rejectVendor = (vendorId, reason) => {
-    return api.post("/api/user/vendors/reject", { vendor_id: vendorId, reason });
+export const blockVendor = (vendorId, reason) => {
+    return api.post("/api/user/vendors/block", { vendor_id: vendorId, reason });
 };

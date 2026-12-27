@@ -9,7 +9,7 @@ use Throwable;
 class AuthMiddleware
 {
     /**
-     * A vendor who is not approved yet may only read. This covers every route
+     * A vendor whose account is not active may only read. This covers every route
      * with this middleware, also ones added later; pass ALLOW_UNAPPROVED on a
      * route that such a vendor may still write to.
      */

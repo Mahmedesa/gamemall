@@ -10,8 +10,7 @@ import VendorRentPanel from "../../Componant/Vendor/VendorRentPanel";
 function VendorDashboard() {
   const navigate = useNavigate();
   const { user, refreshUser } = useAuth();
-  const status = vendorStatus(user);
-  const approved = status === "active";
+  const approved = vendorStatus(user) === "active";
   const [showRent, setShowRent] = useState(false);
   const [stores, setStores] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -505,7 +504,6 @@ const toggleNotifications = async () => {
         {error && <div style={styles.error}> {error} </div>}{" "}
         {!approved && (
           <VendorApprovalCard
-            status={status}
             reason={user?.status_reason}
             onCheck={refreshUser}
           />

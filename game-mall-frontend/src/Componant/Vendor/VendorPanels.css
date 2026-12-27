@@ -1,4 +1,4 @@
-/* Approval card and rent panel of the vendor dashboard (same colours as its inline styles). */
+/* Rejected-account card and rent panel of the vendor dashboard (same colours as its inline styles). */
 
 .vendor-approval,
 .vendor-rent {
@@ -28,15 +28,6 @@
 .vendor-approval-reason {
     overflow-wrap: anywhere;
     white-space: pre-line;
-}
-
-.vendor-approval.pending {
-    border-color: rgba(251, 191, 36, 0.5);
-    background: rgba(251, 191, 36, 0.09);
-}
-
-.vendor-approval.pending h2 {
-    color: #fcd34d;
 }
 
 .vendor-approval.rejected {

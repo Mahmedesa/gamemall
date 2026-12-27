@@ -165,8 +165,7 @@ export default function Register() {
 
                     {vendor && (
                         <p className="register-note">
-                            An admin reviews new vendor accounts. You can sign in right away, and rent or sell after
-                            approval.
+                            Your vendor account works right away. An admin approves each store rental and each advert.
                         </p>
                     )}
 

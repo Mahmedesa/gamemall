@@ -44,7 +44,7 @@ export function AuthProvider({ children }) {
     };
 
     /*
-     * Vendor approval can change while the vendor is signed in. The stored user
+     * A vendor's status can change while the vendor is signed in. The stored user
      * is replaced only when it really changed, because pages reload on a new one.
      */
     const refreshUser = useCallback(async () => {

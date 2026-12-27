@@ -9,13 +9,12 @@ use PDO;
 use Throwable;
 
 /**
- * Admin side of vendor sign-up: list, approve, reject.
- * Who decided, when and why is kept in audit_logs (entity_type "vendor").
+ * Admin side of vendor accounts: list, block, restore.
+ * Who decided, when and why is kept in audit_logs (entity_type "vendor"), next to the
+ * "approve" and "reject" decisions from the time when sign-up needed approval.
  */
 class VendorApprovalService
 {
-    public const MIGRATION = '2026_12_22_01_registration.up.sql';
-
     private const STATUSES = ['pending', 'active', 'rejected', 'suspended', 'deleted'];
 
     public function list(string $status, int $page, int $perPage): array
@@ -63,12 +62,14 @@ class VendorApprovalService
         ];
     }
 
-    public function approve(array $admin, int $vendorId): array
+    /** Also for vendors rejected or left waiting under the old sign-up rule. */
+    public function restore(array $admin, int $vendorId): array
     {
         return $this->decide($admin, $vendorId, AccountStatus::ACTIVE, null);
     }
 
-    public function reject(array $admin, int $vendorId, string $reason): array
+    /** A blocked vendor cannot sign in; open sessions stop working too. Stores and rentals stay as they are. */
+    public function block(array $admin, int $vendorId, string $reason): array
     {
         $reason = trim($reason);
 
@@ -76,12 +77,12 @@ class VendorApprovalService
             throw RegistrationValidator::fieldError(
                 'reason',
                 'REASON_INVALID',
-                'اكتب سبب الرفض (من 3 إلى 500 حرف)',
-                'Give a reason for the rejection (3 to 500 characters)'
+                'اكتب سبب الإيقاف (من 3 إلى 500 حرف)',
+                'Give a reason for blocking (3 to 500 characters)'
             );
         }
 
-        return $this->decide($admin, $vendorId, AccountStatus::REJECTED, $reason);
+        return $this->decide($admin, $vendorId, AccountStatus::SUSPENDED, $reason);
     }
 
     public function lastDecision(int $vendorId): ?array
@@ -90,7 +91,7 @@ class VendorApprovalService
             "SELECT l.action, l.new_values, l.created_at, l.user_id, u.username
                FROM audit_logs l
                LEFT JOIN users u ON u.users_id = l.user_id
-              WHERE l.entity_type = 'vendor' AND l.entity_id = ? AND l.action IN ('approve', 'reject')
+              WHERE l.entity_type = 'vendor' AND l.entity_id = ? AND l.action IN ('approve', 'reject', 'block', 'restore', 'auto_active')
               ORDER BY l.id DESC LIMIT 1"
         );
         $stmt->execute([$vendorId]);
@@ -107,19 +108,8 @@ class VendorApprovalService
 
     private function decide(array $admin, int $vendorId, string $newStatus, ?string $reason): array
     {
-        $approve = $newStatus === AccountStatus::ACTIVE;
+        $restore = $newStatus === AccountStatus::ACTIVE;
         $db = Database::connection();
-
-        if (!$approve) {
-            $type = $db->query(
-                "SELECT COLUMN_TYPE FROM information_schema.COLUMNS
-                  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'auth_accounts' AND COLUMN_NAME = 'status'"
-            )->fetchColumn();
-
-            if (!str_contains((string) $type, "'rejected'")) {
-                throw ApiException::migrationMissing(self::MIGRATION);
-            }
-        }
 
         try {
             $db->beginTransaction();
@@ -135,9 +125,10 @@ class VendorApprovalService
                 throw new ApiException('VENDOR_NOT_FOUND', 'البائع غير موجود', 'Vendor not found', 404);
             }
 
-            // A rejected vendor can still be approved later. Active, suspended
-            // and deleted accounts are not part of this decision.
-            $from = $approve ? [AccountStatus::PENDING, AccountStatus::REJECTED] : [AccountStatus::PENDING];
+            // Deleted accounts are not part of this decision.
+            $from = $restore
+                ? [AccountStatus::SUSPENDED, AccountStatus::REJECTED, AccountStatus::PENDING]
+                : [AccountStatus::ACTIVE];
 
             if (!in_array($account['status'], $from, true)) {
                 throw new ApiException(
@@ -156,7 +147,7 @@ class VendorApprovalService
                  VALUES (?, ?, 'vendor', ?, ?, ?, ?, ?)"
             )->execute([
                 (int) $admin['user_id'],
-                $approve ? 'approve' : 'reject',
+                $restore ? 'restore' : 'block',
                 $vendorId,
                 json_encode(['status' => $account['status']]),
                 json_encode(['status' => $newStatus, 'reason' => $reason], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE),
@@ -165,18 +156,19 @@ class VendorApprovalService
             ]);
             $decisionId = (int) $db->lastInsertId();
 
-            (new NotificationService())->create([
-                'recipient_type' => 'VENDOR',
-                'recipient_id' => $vendorId,
-                'notification_type' => $approve ? 'VENDOR_APPROVED' : 'VENDOR_REJECTED',
-                'title' => $approve ? 'تمت الموافقة على حسابك' : 'لم تتم الموافقة على حسابك',
-                'message' => $approve
-                    ? 'تمت الموافقة على حساب البائع. يمكنك الآن استئجار محل وبدء البيع.'
-                    : 'لم تتم الموافقة على حساب البائع. السبب: ' . $reason,
-                'related_type' => 'VENDOR',
-                'related_id' => $vendorId,
-                'event_key' => 'VENDOR_DECISION_' . $decisionId,
-            ]);
+            // A blocked vendor cannot sign in to read one.
+            if ($restore) {
+                (new NotificationService())->create([
+                    'recipient_type' => 'VENDOR',
+                    'recipient_id' => $vendorId,
+                    'notification_type' => 'VENDOR_RESTORED',
+                    'title' => 'تم تفعيل حسابك',
+                    'message' => 'حساب البائع مفعل. يمكنك طلب استئجار محل، وتراجع الإدارة كل طلب إيجار وكل إعلان.',
+                    'related_type' => 'VENDOR',
+                    'related_id' => $vendorId,
+                    'event_key' => 'VENDOR_DECISION_' . $decisionId,
+                ]);
+            }
 
             $db->commit();
         } catch (Throwable $e) {

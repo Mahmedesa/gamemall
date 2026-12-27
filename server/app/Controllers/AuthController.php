@@ -82,7 +82,7 @@ class AuthController
 
             Response::success(
                 $result,
-                'Vendor registered successfully. The account is waiting for admin approval.'
+                'Vendor registered successfully'
             );
 
         } catch (Throwable $e) {
