@@ -294,4 +294,10 @@ export default {
     "MONTHLY": "شهري",
     "YEARLY": "سنوي",
     "QUARTERLY": "كل 3 أشهر",
+    "PENDING": "في الانتظار",
+    "EXPIRED": "منتهي",
+    "SUSPENDED": "موقوف",
+    "TERMINATED": "تم إنهاؤه",
+    "REJECTED": "مرفوض",
+    "CANCELLED": "ملغي",
 };

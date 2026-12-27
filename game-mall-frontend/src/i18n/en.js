@@ -640,4 +640,12 @@ export default {
     "تم إرسال الإعلان للمراجعة. سيظهر في المول بعد موافقة الإدارة.": "Your advert was sent for review. It appears in the mall after an admin approves it.",
     "أضف محتوى إعلانك وأرسله للمراجعة. لا يظهر الإعلان في المول إلا بعد موافقة الإدارة عليه.": "Add your advert's content and send it for review. It appears in the mall only after an admin approves it.",
     "تراجع إدارة المول كل إعلان قبل عرضه": "The mall reviews every advert before showing it",
+    "الخروج من المول": "Leave the mall",
+    "الخروج من باب المول هيسجّل خروجك من حسابك.": "Leaving through the main door signs you out of your account.",
+    "هترجع للوحة تحكم البائع.": "You will go back to your vendor dashboard.",
+    "لوحة التحكم": "Dashboard",
+    "هترجع للصفحة الرئيسية.": "You will go back to the home page.",
+    "خروج": "Leave",
+    "جاري الخروج...": "Leaving...",
+    "البقاء في المول": "Stay in the mall",
 };
