@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Navigate } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { readApiError } from "../../Api/apiError";
 import { blockVendor, listVendors, restoreVendor } from "../../Api/vendorApprovalApi";
@@ -172,6 +172,9 @@ function VendorList() {
                     </div>
                     <div className="approvals-actions">
                         <LangSwitch />
+                        <Link className="approvals-link" to="/admin/payments">
+                            {t("مدفوعات تحتاج إلى مراجعة")}
+                        </Link>
                         <button type="button" onClick={load}>
                             {TEXT.refresh}
                         </button>

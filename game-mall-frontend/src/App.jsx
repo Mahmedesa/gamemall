@@ -19,6 +19,7 @@ const AdvertisementPackages = lazy(() => import("./Pages/vendor/AdvertisementPac
 const AddAdvertisement = lazy(() => import("./Pages/vendor/AddAdvertisement"));
 const AvatarPage = lazy(() => import("./Pages/AvatarPage"));
 const VendorApprovals = lazy(() => import("./Pages/admin/VendorApprovals"));
+const PaymentsToCheck = lazy(() => import("./Pages/admin/PaymentsToCheck"));
 
 
 function App() {
@@ -47,6 +48,10 @@ function App() {
                 <Route
                     path="/admin/vendors"
                     element={<VendorApprovals />}
+                />
+                <Route
+                    path="/admin/payments"
+                    element={<PaymentsToCheck />}
                 />
 
                 {/* Customer */}

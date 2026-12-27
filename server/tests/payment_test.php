@@ -81,6 +81,13 @@ namespace {
     if (is_file("$root/.env")) {
         exit("server/.env exists. Run the test in a checkout without one, so it cannot touch a real database.\n");
     }
+    // Windows lets two PHP servers listen on one port, and two runs then answer each other
+    foreach ([0, 1, 2] as $n) {
+        if ($taken = @fsockopen('127.0.0.1', $port + $n, $e, $m, 1)) {
+            fclose($taken);
+            exit('Port ' . ($port + $n) . " is in use, maybe by another run of this test. Give another --port.\n");
+        }
+    }
 
     $passed = 0;
     $failed = [];
@@ -239,16 +246,17 @@ namespace {
         // One vendor per round, with an approved rental that is not paid yet.
         $newVendor = function (string $name) use ($boss, $method, $pdo): array {
             $pdo->exec('DELETE FROM auth_rate_limits');
-            call('POST', '/api/auth/register/vendor', ['username' => $name, 'password' => PASS, 'email' => "$name@example.com", 'phone' => '01000000000', 'Vendors_com_name' => $name,
-                'com_owner_name' => 'Owner Test', 'security_question_id' => 1, 'answer_question' => 'Blue']);
+            $steps = [call('POST', '/api/auth/register/vendor', ['username' => $name, 'password' => PASS, 'email' => "$name@example.com", 'phone' => '01000000000', 'Vendors_com_name' => $name,
+                'com_owner_name' => 'Owner Test', 'security_question_id' => 1, 'answer_question' => 'Blue'])];
             $token = login($name);
             $unit = (int) row("SELECT s.store_id FROM shop_vendors_stores s JOIN shop_store_locations l ON l.store_id = s.store_id
                 WHERE s.is_active = 1 AND s.store_status = 'AVAILABLE' AND s.monthly_rent > 0
                   AND NOT EXISTS (SELECT 1 FROM vendor_store_rentals r WHERE r.store_id = s.store_id) ORDER BY 1 LIMIT 1")['store_id'];
             $r = call('POST', '/api/vendor/rentals', ['store_id' => $unit, 'payment_method_id' => $method], $token);
+            $steps[] = $r;
             $rental = (int) ($r['data']['rental']['rental_id'] ?? 0);
             $r = call('POST', '/api/user/rentals/approve', ['rental_id' => $rental], $boss);
-            check("$name: rental approved, waiting for its payment", $rental > 0 && $r['http'] === 200, $r);
+            check("$name: rental approved, waiting for its payment", $rental > 0 && $r['http'] === 200, [...$steps, $r]);
             return compact('token', 'unit', 'rental');
         };
 
@@ -294,7 +302,9 @@ namespace {
         };
 
         // money that opens nothing: only the two places for the admins change, and only once
-        $kept = function (string $name, array $t, int $n = 0) use ($admins): void {
+        $listed = []; // transaction => [kind, reason], for the admins' list
+        $kept = function (string $name, array $t, int $n = 0, string $reason = 'paid_twice') use ($admins, &$listed): void {
+            $listed[$t['id']] = [strstr($name, ':', true), $reason];
             $rows = fn () => [(int) row("SELECT COUNT(*) n FROM audit_logs WHERE action = 'payment_review' AND entity_id = ?", [$t['id']])['n'],
                 (int) row("SELECT COUNT(*) n FROM notifications WHERE notification_type = 'PAYMENT_REVIEW' AND recipient_type = 'ADMIN' AND related_id = ?", [$t['id']])['n']];
             $before = snapshot(['audit_logs', 'notifications']);
@@ -483,6 +493,8 @@ namespace {
                 $two = [transaction($start), transaction($start)];
                 $codes = $together([$at, $two[0]], [$other, $two[1]], [$other, $two[0]], [$at, $two[1]]);
                 $reviews = (int) row("SELECT COUNT(*) n FROM audit_logs WHERE action = 'payment_review' AND entity_id IN (?, ?)", [$two[0]['id'], $two[1]['id']])['n'];
+                $extra = (int) (row("SELECT entity_id n FROM audit_logs WHERE action = 'payment_review' AND entity_id IN (?, ?)", [$two[0]['id'], $two[1]['id']])['n'] ?? 0);
+                $listed[$extra] = [$kind, 'paid_twice'];
                 check("$kind: two successes at the same moment: one applied, one kept", $state($kind, $id) == $paid[$kind] && $reviews === 1 && $codes === [200, 200, 200, 200], [$codes, $state($kind, $id), $reviews]);
             }
         }
@@ -498,7 +510,7 @@ namespace {
                 $pdo->exec("UPDATE vendor_store_rentals SET rental_status = 'CANCELLED' WHERE rental_id = {$v['rental']}");
             }
             send($at, transaction($start, ['success' => false]));
-            $kept($n === 0 ? 'rent: the unit has another tenant' : 'rent: cancelled rental', $last = transaction($start), $n);
+            $kept($n === 0 ? 'rent: the unit has another tenant' : 'rent: cancelled rental', transaction($start), $n, $n === 0 ? 'unit_taken' : 'rental_ended');
 
             $v = $newVendor("pay.end$n");
             send($at, transaction($started($press('rent', $v, $v['rental']))));
@@ -507,7 +519,7 @@ namespace {
             send($at, transaction($orderStart, ['success' => false]));
             $r = call('POST', '/api/customer/orders/cancel', ['order_id' => $order], $customer);
             check('the customer cancels the order after the refusal', row('SELECT order_status s FROM shop_stores_orders WHERE order_id = ?', [$order])['s'] === 'CANCELLED', $r);
-            $kept('order: cancelled', transaction($orderStart), $n);
+            $kept('order: cancelled', transaction($orderStart), $n, 'order_cancelled');
             $prepare['advert']($v);
             $adStart = $started($press('advert', $v, $v['rental']));
             $rentStart = $started($r = $press('rent', $v, $v['rental']));
@@ -515,13 +527,56 @@ namespace {
             send($at, transaction($rentStart, ['success' => false]));
             send($at, transaction($adStart, ['success' => false]));
             $pdo->exec("UPDATE vendor_store_rentals SET rental_status = 'EXPIRED' WHERE rental_id = {$v['rental']}");
-            $kept('rent: expired rental', transaction($rentStart), $n);
-            $kept('advert: expired rental', transaction($adStart), $n);
+            $kept('rent: expired rental', transaction($rentStart), $n, 'rental_ended');
+            $kept('advert: expired rental', transaction($adStart), $n, 'rental_ended');
         }
         foreach (['ar' => 'دفعة تحتاج إلى مراجعة', 'en' => 'A payment needs a check'] as $lang => $title) {
             $mine = call('GET', '/api/notifications', null, $boss, ["Cookie: xcity_lang=$lang"])['data']['notifications'] ?? [];
             check("an admin can read it ($lang)", ($mine[0]['title'] ?? '') === $title && str_contains($mine[0]['message'], 'RENT-') + str_contains($mine[0]['message'], 'AD-') === 1 && ($lang === 'ar' || !preg_match('/\p{Arabic}/u', $mine[0]['message'])), $mine[0] ?? null);
         }
+
+        echo "\nThe admins' list of payments to check\n";
+        $list = fn (string $query = '', ?string $token = null) => call('GET', "/api/user/payments/review$query", null, $token);
+        $all = [];
+        $page = 0;
+        do {
+            $r = $list('?per_page=7&page=' . ++$page, $boss);
+            $all = array_merge($all, $r['data']['payments'] ?? []);
+        } while (($r['data']['payments'] ?? []) !== [] && $page < 50);
+        $got = [];
+        foreach ($all as $p) {
+            $got[$p['paymob_transaction_id']] = [$p['kind'], $p['reason_code']];
+        }
+        $want = $listed;
+        ksort($got);
+        ksort($want);
+        check('every kept payment is there once, over ' . ($page - 1) . ' pages, with its kind and reason; no normal one', count($all) === count($listed) && $r['data']['total'] === count($listed) && $got === $want, [count($all), count($listed), array_diff_key($want, $got), array_diff_key($got, $want)]);
+        check('all reasons were seen', count(array_unique(array_column($all, 'reason_code'))) === 4);
+        check('newest first', array_column($all, 'id') === (function ($x) { rsort($x); return $x; })(array_column($all, 'id')));
+        $sent = json_decode(file_get_contents($stateFile), true)['transactions'];
+        $wrong = array_filter($all, fn ($p) => $p['reference'] !== $sent[$p['paymob_transaction_id']]['order']['merchant_order_id'] || (int) round((float) str_replace(',', '', $p['amount']) * 100) !== $sent[$p['paymob_transaction_id']]['amount_cents']
+            || $p['currency'] !== 'EGP' || !$p['created_at'] || !$p['store'] || !$p['reason_AR'] || !$p['reason_EN'] || ($p['kind'] === 'order' ? !$p['payer'] : !str_starts_with((string) $p['payer'], 'pay.')));
+        check('reference, amount, currency, date, store and name are right', $wrong === [], array_slice($wrong, 0, 2));
+        check('nothing else goes out: no card, no signature, no technical reason', array_keys($all[0]) === ['id', 'kind', 'reason_code', 'reason_AR', 'reason_EN', 'amount', 'currency', 'reference', 'paymob_transaction_id', 'payer', 'store', 'created_at']
+            && !preg_match('/2346|MasterCard|hmac|attempt|source_data/i', json_encode($all)));
+        foreach (['order', 'rent', 'advert'] as $kind) {
+            $r = $list("?kind=$kind&per_page=100", $boss);
+            check("only $kind", array_unique(array_column($r['data']['payments'] ?? [], 'kind')) === [$kind] && $r['data']['total'] === count(array_filter($listed, fn ($l) => $l[0] === $kind)), $r['data']['total'] ?? $r);
+        }
+        check('an unknown type is refused', ($r = $list('?kind=x', $boss))['http'] === 422, $r);
+        check('odd page numbers do no harm', $list('?page=-5&per_page=99999', $boss)['http'] === 200 && $list('?page=999999', $boss)['data']['payments'] === []);
+        $set = $pdo->prepare('UPDATE auth_accounts SET password_hash = ? WHERE username = ?');
+        foreach (['test_user_02', 'mall_manager', 'admin001'] as $u) {
+            $set->execute([password_hash(PASS, PASSWORD_DEFAULT), $u]);
+        }
+        $pdo->exec('DELETE FROM auth_rate_limits');
+        check('a super admin can read it', $list('', login('admin001'))['http'] === 200);
+        foreach (['a vendor' => $v['token'], 'a customer' => $customer, 'staff with role employees' => login('test_user_02'), 'staff without a role' => login('mall_manager')] as $who => $token) {
+            $r = $list('', $token);
+            check("$who is refused", $token !== '' && $r['http'] === 403 && !isset($r['data']['payments']), $r);
+        }
+        check('a guest is refused', ($r = $list())['http'] === 401 && !isset($r['data']['payments']), $r);
+        check('reading only: other methods do not exist', !in_array(call('POST', '/api/user/payments/review', [], $boss)['http'], [200, 201], true) && !in_array(call('DELETE', '/api/user/payments/review', [], $boss)['http'], [200, 201], true));
 
         echo "\nPaymob cannot be reached\n";
         proc_terminate($servers[2]);

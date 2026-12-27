@@ -22,6 +22,7 @@ use App\Controllers\CurrencyController;
 use App\Controllers\RentalController;
 use App\Controllers\StoreLayoutController;
 use App\Controllers\LocationController;
+use App\Controllers\PaymentReviewController;
 use App\Controllers\PaymobCallbackController;
 use App\Controllers\AudioController;
 use App\Controllers\TryOnController;
@@ -1462,5 +1463,12 @@ $router->post(
 $router->post(
     '/api/user/vendors/block',
     [VendorApprovalController::class, 'block'],
+    [AuthMiddleware::class, VendorApproverMiddleware::class]
+);
+
+// payments that were taken but opened nothing (reading only)
+$router->get(
+    '/api/user/payments/review',
+    [PaymentReviewController::class, 'index'],
     [AuthMiddleware::class, VendorApproverMiddleware::class]
 );
