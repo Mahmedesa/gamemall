@@ -496,7 +496,7 @@ try {
     check('one log row for each, history kept', $logs('auto_active') === 2 && (int) row('SELECT COUNT(*) n FROM audit_logs')['n'] === $history + 2);
     import($upActive);
     check('running it again changes nothing', $all() === $now && $logs('auto_active') === 2);
-    check('the vendor can work with the token from before', call('POST', '/api/vendor/stores', [], $newVendor)['http'] === 422);
+    check('the vendor can work with the token from before', call('POST', '/api/vendor/products', [], $newVendor)['http'] === 422);
     // decisions made after the migration must survive the undo
     $r = call('POST', '/api/user/vendors/block', ['vendor_id' => $vendorId, 'reason' => 'after the migration'], $super);
     $r = call('POST', '/api/user/vendors/restore', ['vendor_id' => $vendorId], $super);
@@ -558,17 +558,23 @@ try {
     $r = call('GET', '/api/notifications', null, $newVendor);
     check('vendor is told about each restore', count(array_filter($r['data']['notifications'] ?? [], fn($n) => $n['notification_type'] === 'VENDOR_RESTORED')) === 2, $r);
 
-    section('A store made without a rental (how it works today)');
-    $r = call('POST', '/api/vendor/stores', ['shop_name' => 'Direct shop', 'floor_num' => 1, 'store_status' => 'OCCUPIED', 'store_code' => 'U-01', 'monthly_rent' => 1, 'Vendors_com_id' => 1], $newVendor);
-    $direct = (int) ($r['data']['store_id'] ?? 0);
-    $d = row('SELECT * FROM shop_vendors_stores WHERE store_id = ?', [$direct]);
-    check('it is created, without a unit, a rent or an assignment', $r['http'] === 201 && $d['store_status'] === 'AVAILABLE' && $d['store_code'] === null && $d['monthly_rent'] === null && $d['Vendors_com_id'] == $vendorId
-        && !row('SELECT 1 FROM shop_store_vendor_assignments WHERE store_id = ?', [$direct]) && !row('SELECT 1 FROM shop_store_locations WHERE store_id = ?', [$direct]), $d);
-    $has = fn(string $path) => in_array($direct, array_map('intval', array_column(call('GET', $path)['data']['stores'] ?? call('GET', $path)['data'] ?? [], 'store_id')), true);
-    check('it is not in the 3D mall', !$has('/api/mall'));
-    check('it is in the public store list', $has('/api/stores'));
-    $r = call('POST', '/api/vendor/products', ['store_id' => $direct], $newVendor);
-    check('the vendor may add products to it', $r['http'] === 422, $r);
+    section('A store comes only from a rental');
+    $count = fn() => (int) row('SELECT COUNT(*) n FROM shop_vendors_stores')['n'];
+    $n = $count();
+    $r = call('POST', '/api/vendor/stores', ['shop_name' => 'Direct shop', 'floor_num' => 1, 'store_status' => 'OCCUPIED'], $newVendor);
+    check('a store without a rental is refused, in both languages', $r['http'] === 403 && $r['code'] === 'STORE_NEEDS_RENTAL' && str_contains($r['message'], 'إيجار') && str_contains($r['message_en'], 'rental') && $count() === $n, $r);
+    check('the same without any fields', call('POST', '/api/vendor/stores', [], $newVendor)['code'] === 'STORE_NEEDS_RENTAL');
+    $r = call('POST', '/api/vendor/stores', ['shop_name' => 'X'], $customer);
+    check('a customer gets no further', $r['http'] === 401 && $count() === $n, $r);
+
+    section('A store from before the rule');
+    $pdo->exec("INSERT INTO shop_vendors_stores (Vendors_com_id, shop_name, default_shop_name, floor_num, is_active) VALUES ($vendorId, 'Old shop', 'Old shop', 1, 1)");
+    $direct = (int) $pdo->lastInsertId();
+    check('it is in the vendor\'s list', in_array($direct, array_map('intval', array_column(call('GET', '/api/vendor/stores', null, $newVendor)['data'] ?? [], 'store_id')), true));
+    $r = call('POST', '/api/vendor/stores/update', ['store_id' => $direct, 'shop_name' => 'Old shop 2', 'floor_num' => 2], $newVendor);
+    check('its owner still edits all of it', $r['http'] === 200 && row('SELECT shop_name n, floor_num f FROM shop_vendors_stores WHERE store_id = ?', [$direct]) == ['n' => 'Old shop 2', 'f' => 2], $r);
+    [, $order] = $sell($direct, $newVendor, 'Old shop item');
+    $serve($direct, $order, $newVendor, 'the owner');
 
     section('Suspended and deleted accounts');
     foreach (['suspended', 'deleted'] as $s) {

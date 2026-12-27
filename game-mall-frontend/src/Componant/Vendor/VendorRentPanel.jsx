@@ -7,7 +7,7 @@ import { dir, locale, t } from "../../i18n";
 
 const RENTAL_STATUS = {
     get PENDING() { return t("في انتظار موافقة الإدارة"); },
-    get APPROVED() { return t("تمت الموافقة، ادفع من الإشعارات 🔔"); },
+    get APPROVED() { return t("تمت الموافقة، ادفع الإيجار ليفتح المحل"); },
     get ACTIVE() { return t("نشط"); },
     get REJECTED() { return t("مرفوض"); },
     get CANCELLED() { return t("ملغي"); },
@@ -17,14 +17,12 @@ const RENTAL_STATUS = {
 
 const errorText = (err) => (err.response ? readApiError(err).message : err.message);
 
-/** Where a vendor gets a store: rent a vacant one, or create one. */
-export default function VendorRentPanel({ rentals, onRentalsChanged, onStoresChanged }) {
+/** Where a vendor gets a store: by renting a vacant one. */
+export default function VendorRentPanel({ rentals, onRentalsChanged }) {
     const [vacant, setVacant] = useState(null);
     const [currencies, setCurrencies] = useState({});
     const [busy, setBusy] = useState(0);
     const [message, setMessage] = useState(null);
-    const [store, setStore] = useState({ shop_name: "", floor_num: "1", shop_specializes: "" });
-    const [creating, setCreating] = useState(false);
 
     useEffect(() => {
         let alive = true;
@@ -70,23 +68,17 @@ export default function VendorRentPanel({ rentals, onRentalsChanged, onStoresCha
         }
     };
 
-    const create = async (e) => {
-        e.preventDefault();
-        setCreating(true);
+    const pay = async (rentalId) => {
+        setBusy(-rentalId); // below zero: a payment, not a request for a store
         setMessage(null);
         try {
-            await api.post("/api/vendor/stores", {
-                shop_name: store.shop_name.trim(),
-                floor_num: Number(store.floor_num),
-                shop_specializes: store.shop_specializes.trim() || null,
-            });
-            setStore({ shop_name: "", floor_num: "1", shop_specializes: "" });
-            setMessage({ text: t("تم إنشاء المحل.") });
-            await onStoresChanged();
+            const r = await api.post("/api/vendor/rentals/paymob/start", { rental_id: rentalId });
+            const url = r.data?.data?.checkout_url;
+            if (!url) throw new Error(t("تعذر فتح صفحة الدفع. حاول مرة أخرى."));
+            window.location.assign(url);
         } catch (err) {
             setMessage({ error: true, text: errorText(err) });
-        } finally {
-            setCreating(false);
+            setBusy(0);
         }
     };
 
@@ -108,6 +100,11 @@ export default function VendorRentPanel({ rentals, onRentalsChanged, onStoresCha
                                 <span className={`rental-${String(r.rental_status).toLowerCase()}`}>
                                     {RENTAL_STATUS[r.rental_status] || r.rental_status}
                                 </span>
+                                {r.rental_status === "APPROVED" && (
+                                    <button type="button" onClick={() => pay(r.rental_id)} disabled={busy !== 0}>
+                                        {busy === -r.rental_id ? t("جاري فتح صفحة الدفع...") : t("ادفع الإيجار")}
+                                    </button>
+                                )}
                             </li>
                         ))}
                     </ul>
@@ -137,7 +134,7 @@ export default function VendorRentPanel({ rentals, onRentalsChanged, onStoresCha
                                         </bdi>
                                     </strong>
                                 </p>
-                                <button type="button" onClick={() => rent(s.store_id)} disabled={busy > 0 || sent}>
+                                <button type="button" onClick={() => rent(s.store_id)} disabled={busy !== 0 || sent}>
                                     {sent ? t("تم إرسال الطلب") : busy === s.store_id ? t("جاري الإرسال...") : t("اطلب الإيجار")}
                                 </button>
                             </article>
@@ -145,28 +142,6 @@ export default function VendorRentPanel({ rentals, onRentalsChanged, onStoresCha
                     })}
                 </div>
             )}
-
-            <h2>{t("أو أنشئ محلًا جديدًا")}</h2>
-            <form className="vendor-create" onSubmit={create}>
-                <label>
-                    {t("اسم المحل")}
-                    <input required maxLength={500} value={store.shop_name} onChange={(e) => setStore({ ...store, shop_name: e.target.value })} />
-                </label>
-                <label>
-                    {t("الدور")}
-                    <select value={store.floor_num} onChange={(e) => setStore({ ...store, floor_num: e.target.value })}>
-                        <option value="1">1</option>
-                        <option value="2">2</option>
-                    </select>
-                </label>
-                <label>
-                    {t("التخصص (اختياري)")}
-                    <input maxLength={500} value={store.shop_specializes} onChange={(e) => setStore({ ...store, shop_specializes: e.target.value })} />
-                </label>
-                <button type="submit" disabled={creating || !store.shop_name.trim()}>
-                    {creating ? t("جاري الإنشاء...") : t("إنشاء المحل")}
-                </button>
-            </form>
         </section>
     );
 }

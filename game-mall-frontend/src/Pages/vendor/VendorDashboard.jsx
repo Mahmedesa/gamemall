@@ -498,7 +498,7 @@ const toggleNotifications = async () => {
     onClick={() => setShowRent(!showRent)}
     disabled={!approved}
   >
-    {showRent ? t("إغلاق") : t("+ محل جديد")}
+    {showRent ? t("إغلاق") : t("استأجر محلًا")}
   </button>
 
   <button
@@ -525,7 +525,6 @@ const toggleNotifications = async () => {
           <VendorRentPanel
             rentals={rentals}
             onRentalsChanged={loadRentals}
-            onStoresChanged={() => loadStores({ quiet: true })}
           />
         )}
         {!error && stores.length === 0 && !approved && (
