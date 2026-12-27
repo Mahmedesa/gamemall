@@ -130,12 +130,12 @@ namespace {
         }
     }
     /** Every row of the whole database, so that "changes nothing" means nothing anywhere. */
-    function snapshot(): string
+    function snapshot(array $except = []): string
     {
         global $pdo;
         $all = [];
         foreach ($pdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN) as $t) {
-            if (!in_array($t, ['auth_sessions', 'auth_rate_limits'], true)) {
+            if (!in_array($t, array_merge(['auth_sessions', 'auth_rate_limits'], $except), true)) {
                 $rows = array_map('json_encode', $pdo->query("SELECT * FROM `$t`")->fetchAll(PDO::FETCH_NUM));
                 sort($rows);
                 $all[] = $t . md5(implode($rows));
@@ -233,8 +233,12 @@ namespace {
         call('POST', '/api/customer/addresses', ['gov_id' => $gov['g'], 'city_id' => $gov['c'], 'full_address' => 'Test street 1', 'phone' => '01000000000', 'address_title' => 'Home', 'is_default' => 1], $customer);
         $address = (int) (call('GET', '/api/customer/addresses', null, $customer)['data'][0]['address_id'] ?? 0);
 
+        $admins = (int) row("SELECT COUNT(*) n FROM users u JOIN roles r ON r.roles_id = u.roles_id WHERE u.status = 'active' AND u.login_enabled = 1 AND LOWER(r.roles_name_EN) IN ('admin', 'super admin')")['n'];
+        check('there are admins to tell', $admins > 0);
+
         // One vendor per round, with an approved rental that is not paid yet.
-        $newVendor = function (string $name) use ($boss, $method): array {
+        $newVendor = function (string $name) use ($boss, $method, $pdo): array {
+            $pdo->exec('DELETE FROM auth_rate_limits');
             call('POST', '/api/auth/register/vendor', ['username' => $name, 'password' => PASS, 'email' => "$name@example.com", 'phone' => '01000000000', 'Vendors_com_name' => $name,
                 'com_owner_name' => 'Owner Test', 'security_question_id' => 1, 'answer_question' => 'Blue']);
             $token = login($name);
@@ -287,6 +291,30 @@ namespace {
             $before = snapshot();
             $r = $do();
             check($name, ($codes === null ? $r['http'] >= 400 && $r['http'] < 500 : in_array($r['http'], $codes, true)) && snapshot() === $before, $r + ['changed' => snapshot() !== $before]);
+        };
+
+        // money that opens nothing: only the two places for the admins change, and only once
+        $kept = function (string $name, array $t, int $n = 0) use ($admins): void {
+            $rows = fn () => [(int) row("SELECT COUNT(*) n FROM audit_logs WHERE action = 'payment_review' AND entity_id = ?", [$t['id']])['n'],
+                (int) row("SELECT COUNT(*) n FROM notifications WHERE notification_type = 'PAYMENT_REVIEW' AND recipient_type = 'ADMIN' AND related_id = ?", [$t['id']])['n']];
+            $before = snapshot(['audit_logs', 'notifications']);
+            $r = send(ADDRESSES[$n], $t);
+            check("$name: nothing opens, kept for the admins", $r['http'] === 200 && snapshot(['audit_logs', 'notifications']) === $before && $rows() === [1, $admins], [$r, $rows()]);
+            $before = snapshot();
+            $codes = [send(ADDRESSES[1 - $n], $t)['http'], send(ADDRESSES[$n], $t)['http']];
+            check("$name: kept once, also when repeated", $codes === [200, 200] && snapshot() === $before, $codes);
+        };
+        $together = function (array ...$list): array {
+            $m = curl_multi_init();
+            $calls = [];
+            foreach ($list as $i => [$address, $t]) {
+                curl_multi_add_handle($m, $calls[] = message($address, $t, null, false, $i % 2));
+            }
+            do {
+                curl_multi_exec($m, $running);
+                curl_multi_select($m, 0.1);
+            } while ($running);
+            return array_map(fn ($c) => curl_getinfo($c, CURLINFO_RESPONSE_CODE), $calls);
         };
 
         $names = ['PAYMOB_API_KEY', 'PAYMOB_PUBLIC_KEY', 'PAYMOB_SECRET_KEY', 'PAYMOB_INTEGRATION_ID', 'PAYMOB_HMAC_SECRET', 'PAYMOB_NOTIFICATION_URL', 'PAYMOB_REDIRECTION_URL'];
@@ -383,9 +411,9 @@ namespace {
                 foreach ([$at, $other, $at, $other] as $i => $a) {
                     $nothing("$kind: paid, repeated (" . ($i + 1) . ") at $a", fn () => send($a, $ok), [200]);
                 }
-                $nothing("$kind: a second payment for the same thing", fn () => send($other, transaction($start)));
-                $nothing("$kind: a late refusal does not undo it", fn () => send($other, transaction($start, ['success' => false])));
-                $nothing("$kind: the old refusal again", fn () => send($other, $no), [200, 409]);
+                $kept("$kind: a second payment for the same thing", transaction($start), $n);
+                $nothing("$kind: a late refusal does not undo it", fn () => send($other, transaction($start, ['success' => false])), [200]);
+                $nothing("$kind: the old refusal again", fn () => send($other, $no), [200]);
             }
         }
 
@@ -410,6 +438,91 @@ namespace {
             $nothing("$kind: and nothing after it", fn () => send(ADDRESSES[0], $ok), [200]);
         }
 
+        foreach (ADDRESSES as $n => $at) {
+            $other = ADDRESSES[1 - $n];
+            echo "\nA second card on the same Paymob page: $at\n";
+            $a = $newVendor("pay.card$n");
+            $b = $newVendor("pay.old$n");
+            $d = $newVendor("pay.same$n");
+            $e = $newVendor("pay.twice$n");
+            foreach (['rent', 'order', 'advert'] as $kind) {
+                $id = $prepare[$kind]($a);
+                $start = $started($press($kind, $a, $id));
+                $no = transaction($start, ['success' => false]);
+                $ok = transaction($start);
+                check("$kind: first card refused", send($at, $no)['http'] === 200 && $state($kind, $id) != $paid[$kind]);
+                $nothing("$kind: another card refused", fn () => send($other, transaction($start, ['success' => false])), [200]);
+                check("$kind: the next card is good: paid", ($r = send($at, $ok))['http'] === 200 && $state($kind, $id) == $paid[$kind], [$r, $state($kind, $id)]);
+                foreach ([[$other, $ok], [$at, $ok], [$at, $no], [$other, $no], [$at, transaction($start, ['success' => false])]] as $i => [$where, $t]) {
+                    $nothing("$kind: repeated or late (" . ($i + 1) . '): stays paid', fn () => send($where, $t), [200]);
+                }
+
+                // the refusal of the first card arrives only after the success; and an old page is paid while a new one is open
+                $id = $prepare[$kind]($b);
+                $old = $started($press($kind, $b, $id));
+                send($at, transaction($old, ['success' => false]));
+                $new = $started($press($kind, $b, $id));
+                check("$kind: a new page was opened", $new['reference'] !== '' && $new['paymob_order'] !== $old['paymob_order'], [$old, $new]);
+                check("$kind: paid on the old page: it counts", send($at, transaction($old))['http'] === 200 && $state($kind, $id) == $paid[$kind], $state($kind, $id));
+                if ($kind === 'order') {
+                    $r = call('GET', "/api/payment/status?order_id=$id", null, $customer);
+                    check('order: the customer sees it as paid', strtoupper($r['data']['status']['payment_status_code'] ?? '') === 'PAID', $r);
+                }
+                check("$kind: the new page is refused later: stays paid", send($other, transaction($new, ['success' => false]))['http'] === 200 && $state($kind, $id) == $paid[$kind], $state($kind, $id));
+                $kept("$kind: the new page is paid too", transaction($new), $n);
+
+                $id = $prepare[$kind]($d);
+                $start = $started($press($kind, $d, $id));
+                $no = transaction($start, ['success' => false]);
+                $ok = transaction($start);
+                $codes = $together([$at, $no], [$other, $ok], [$other, $no], [$at, $ok]);
+                check("$kind: refusal and success at the same moment: paid", $state($kind, $id) == $paid[$kind] && $codes === [200, 200, 200, 200], [$codes, $state($kind, $id)]);
+
+                $id = $prepare[$kind]($e);
+                $start = $started($press($kind, $e, $id));
+                $two = [transaction($start), transaction($start)];
+                $codes = $together([$at, $two[0]], [$other, $two[1]], [$other, $two[0]], [$at, $two[1]]);
+                $reviews = (int) row("SELECT COUNT(*) n FROM audit_logs WHERE action = 'payment_review' AND entity_id IN (?, ?)", [$two[0]['id'], $two[1]['id']])['n'];
+                check("$kind: two successes at the same moment: one applied, one kept", $state($kind, $id) == $paid[$kind] && $reviews === 1 && $codes === [200, 200, 200, 200], [$codes, $state($kind, $id), $reviews]);
+            }
+        }
+
+        echo "\nPaid, but there is nothing left to open\n";
+        foreach (ADDRESSES as $n => $at) {
+            $v = $newVendor("pay.gone$n");
+            // first rent: the unit went to somebody else, or the rental was cancelled
+            $start = $started($press('rent', $v, $v['rental']));
+            if ($n === 0) {
+                $pdo->exec("INSERT INTO shop_store_vendor_assignments (store_id, Vendors_com_id, assignment_status, start_date) VALUES ({$v['unit']}, 1, 'ACTIVE', NOW())");
+            } else {
+                $pdo->exec("UPDATE vendor_store_rentals SET rental_status = 'CANCELLED' WHERE rental_id = {$v['rental']}");
+            }
+            send($at, transaction($start, ['success' => false]));
+            $kept($n === 0 ? 'rent: the unit has another tenant' : 'rent: cancelled rental', $last = transaction($start), $n);
+
+            $v = $newVendor("pay.end$n");
+            send($at, transaction($started($press('rent', $v, $v['rental']))));
+            $order = $prepare['order']($v);
+            $orderStart = $started($press('order', $v, $order));
+            send($at, transaction($orderStart, ['success' => false]));
+            $r = call('POST', '/api/customer/orders/cancel', ['order_id' => $order], $customer);
+            check('the customer cancels the order after the refusal', row('SELECT order_status s FROM shop_stores_orders WHERE order_id = ?', [$order])['s'] === 'CANCELLED', $r);
+            $kept('order: cancelled', transaction($orderStart), $n);
+            $prepare['advert']($v);
+            $adStart = $started($press('advert', $v, $v['rental']));
+            $rentStart = $started($r = $press('rent', $v, $v['rental']));
+            check('the next month can be paid', $r['http'] === 200, $r);
+            send($at, transaction($rentStart, ['success' => false]));
+            send($at, transaction($adStart, ['success' => false]));
+            $pdo->exec("UPDATE vendor_store_rentals SET rental_status = 'EXPIRED' WHERE rental_id = {$v['rental']}");
+            $kept('rent: expired rental', transaction($rentStart), $n);
+            $kept('advert: expired rental', transaction($adStart), $n);
+        }
+        foreach (['ar' => 'دفعة تحتاج إلى مراجعة', 'en' => 'A payment needs a check'] as $lang => $title) {
+            $mine = call('GET', '/api/notifications', null, $boss, ["Cookie: xcity_lang=$lang"])['data']['notifications'] ?? [];
+            check("an admin can read it ($lang)", ($mine[0]['title'] ?? '') === $title && str_contains($mine[0]['message'], 'RENT-') + str_contains($mine[0]['message'], 'AD-') === 1 && ($lang === 'ar' || !preg_match('/\p{Arabic}/u', $mine[0]['message'])), $mine[0] ?? null);
+        }
+
         echo "\nPaymob cannot be reached\n";
         proc_terminate($servers[2]);
         proc_close($servers[2]);
@@ -420,7 +533,7 @@ namespace {
         check('the rental still waits for its payment', row("SELECT r.rental_status s, p.payment_status p FROM vendor_store_rentals r JOIN vendor_store_rent_payments p ON p.rental_id = r.rental_id WHERE r.rental_id = ?", [$v['rental']]) == ['s' => 'APPROVED', 'p' => 'UNPAID']);
 
         $text = file_get_contents($log . '0') . file_get_contents($log . '1');
-        check('the reason is in the server\'s log', str_contains($text, 'Paymob: settings missing: api_key') && str_contains($text, 'Paymob: no connection') && str_contains($text, 'Paymob: HTTP 500'), array_values(array_unique(preg_match_all('~Paymob: .{0,60}~', $text, $y) ? $y[0] : [strlen($text), substr($text, -300)])));
+        check('the reason is in the server\'s log', str_contains($text, 'Paymob: settings missing: api_key') && str_contains($text, 'Paymob: no connection') && str_contains($text, 'Paymob: REFUND CHECK transaction') && str_contains($text, 'Paymob: HTTP 500'), array_values(array_unique(preg_match_all('~Paymob: .{0,60}~', $text, $y) ? $y[0] : [strlen($text), substr($text, -300)])));
         check('no PHP errors in the log', !preg_match('/PHP (Warning|Notice|Deprecated|Fatal|Parse)/', $text), preg_match('/PHP (Warning|Notice|Deprecated|Fatal|Parse).{0,200}/', $text, $x) ? $x[0] : '');
     } catch (Throwable $e) {
         $failed[] = 'stopped early';

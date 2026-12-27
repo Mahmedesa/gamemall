@@ -252,6 +252,8 @@ class Lang
         'تم تأكيد دفع الإيجار' => 'Rent payment confirmed',
         'تم تأكيد دفع إيجار المتجر بنجاح للفترة من {x} إلى {x}.' => 'The rent for {1} to {2} was paid.',
         'فشل دفع الإيجار' => 'Rent payment failed',
+        'دفعة تحتاج إلى مراجعة' => 'A payment needs a check',
+        'تم دفع {x} (عملية Paymob رقم {x}، المرجع {x}) ولم يُفتح أي شيء مقابلها. راجعها، فقد يلزم رد المبلغ.' => '{1} was paid (Paymob transaction {2}, reference {3}) but nothing was opened for it. Please check: it may need a refund.',
         'تعذر تأكيد عملية دفع الإيجار. يمكنك إعادة المحاولة من صفحة إدارة الإيجار.' => 'The rent payment could not be confirmed. You can try again from the rent page.',
         'تنبيه: اقتراب انتهاء الإيجار' => 'Your rent ends soon',
         'متبقي 3 أيام على انتهاء عقد إيجار المحل {x}، وتاريخ انتهاء العقد هو {x}. يمكنك تجديد الإيجار لتجنب انتهاء التعاقد.' => 'The rent of store {1} ends in 3 days, on {2}. Renew it to keep the store.',

@@ -14,6 +14,9 @@ use RuntimeException;
  * which transaction to look at: what was paid, how much and for what comes from
  * Paymob's own answer. Anything unknown or different throws, and changes nothing.
  * A repeated notification finds the payment applied already.
+ *
+ * Real money that cannot open anything any more (paid twice, order cancelled, rental
+ * ended, store taken) is kept in audit_logs and told to the admins, for a refund.
  */
 class PaymobNotificationService
 {
@@ -81,23 +84,99 @@ class PaymobNotificationService
             }
 
             $rentals = new RentalService();
-            $done = match (true) {
+            $apply = fn () => match (true) {
                 $kind === 'rent' && $success => $rentals->markRentPaymentAsPaidByOrderId($reference, $transactionId),
                 $kind === 'rent' => $rentals->markRentPaymentAsFailedByOrderId($reference, $transactionId),
                 $success => $rentals->markAdvertisementPaymentAsPaidByOrderId($reference, $transactionId),
                 default => $rentals->markAdvertisementPaymentAsFailedByOrderId($reference, $transactionId),
             };
-            if (!$done) {
-                throw new RuntimeException('Payment could not be recorded', 500);
-            }
 
-            return 'Processed';
+            return $this->applyOrKeep($kind, $transaction, $reference, $success, function () use ($apply) {
+                if (!$apply()) {
+                    throw new RuntimeException('Payment could not be recorded', 500);
+                }
+            });
         }
 
         // orders are found by Paymob's own order number, which is signed
-        (new PaymentService())->applyOrderTransaction($transaction, $orderId, $transactionId);
+        $done = $this->applyOrKeep('order', $transaction, $reference, $success, function () use ($transaction, $orderId, $transactionId) {
+            (new PaymentService())->applyOrderTransaction($transaction, $orderId, $transactionId);
+        });
 
-        return $pending ? 'Still pending' : 'Processed';
+        return $pending ? 'Still pending' : $done;
+    }
+
+    /** 409 from the services: the payment is ours and correct, but what it was for cannot be opened. */
+    private function applyOrKeep(string $kind, array $transaction, string $reference, bool $success, callable $apply): string
+    {
+        try {
+            $apply();
+        } catch (RuntimeException $e) {
+            if (!$success || $e->getCode() !== 409) {
+                throw $e;
+            }
+            $this->keepForReview($kind, $transaction, $reference, $e->getMessage());
+
+            return 'Kept for review';
+        }
+
+        return 'Processed';
+    }
+
+    private function keepForReview(string $kind, array $transaction, string $reference, string $reason): void
+    {
+        $id = (int) $transaction['id'];
+        $db = Database::connection();
+        $lock = 'xcity_paymob_review_' . $id; // the same result can come to both addresses at once
+        $stmt = $db->prepare('SELECT GET_LOCK(?, 10)');
+        $stmt->execute([$lock]);
+        if ((int) $stmt->fetchColumn() !== 1) {
+            throw new RuntimeException('Payment review is busy', 500); // Paymob sends it again
+        }
+
+        try {
+            $stmt = $db->prepare("SELECT 1 FROM audit_logs WHERE action = 'payment_review' AND entity_type = 'paymob_transaction' AND entity_id = ? LIMIT 1");
+            $stmt->execute([$id]);
+            if ($stmt->fetchColumn()) {
+                return;
+            }
+
+            $amount = number_format((int) $transaction['amount_cents'] / 100, 2);
+            $currency = strtoupper((string) $transaction['currency']);
+
+            $db->beginTransaction();
+            $db->prepare("INSERT INTO audit_logs (action, entity_type, entity_id, new_values) VALUES ('payment_review', 'paymob_transaction', ?, ?)")
+                ->execute([$id, json_encode(compact('kind', 'reference', 'amount', 'currency', 'reason'))]);
+
+            // the same people who approve rentals (VendorApproverMiddleware)
+            $roles = (require __DIR__ . '/../../config/AdminRoles.php')['vendor_approval'];
+            $stmt = $db->prepare("SELECT u.users_id FROM users u JOIN roles r ON r.roles_id = u.roles_id
+                WHERE u.status = 'active' AND u.login_enabled = 1 AND LOWER(TRIM(r.roles_name_EN)) IN (" . implode(',', array_fill(0, count($roles), '?')) . ')');
+            $stmt->execute($roles);
+            $admins = $stmt->fetchAll(PDO::FETCH_COLUMN);
+            $notifications = new NotificationService();
+            foreach ($admins as $admin) {
+                $notifications->create([
+                    'recipient_type' => 'ADMIN',
+                    'recipient_id' => (int) $admin,
+                    'notification_type' => 'PAYMENT_REVIEW',
+                    'title' => 'دفعة تحتاج إلى مراجعة',
+                    'message' => "تم دفع {$amount} {$currency} (عملية Paymob رقم {$id}، المرجع {$reference}) ولم يُفتح أي شيء مقابلها. راجعها، فقد يلزم رد المبلغ.",
+                    'related_type' => 'PAYMENT',
+                    'related_id' => $id,
+                    'event_key' => "PAYMENT_REVIEW_{$id}_ADMIN_{$admin}",
+                ]);
+            }
+            $db->commit();
+            error_log("Paymob: REFUND CHECK transaction {$id}, {$kind} {$reference}, {$amount} {$currency}: {$reason}");
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            throw $e;
+        } finally {
+            $db->prepare('SELECT RELEASE_LOCK(?)')->execute([$lock]);
+        }
     }
 
     private function attempt(string $sql, string $reference): ?array

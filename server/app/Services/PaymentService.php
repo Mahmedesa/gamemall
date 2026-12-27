@@ -113,20 +113,20 @@ class PaymentService
             );
         }
 
-        /*
-         * Get Payment Transaction
-         */
-        return $this->paymentTransaction
-            ->where(
-                'order_id',
-                '=',
-                $orderId
-            )
-            ->orderBy(
-                'payment_transactions_id',
-                'DESC'
-            )
-            ->first();
+        // The attempt that paid the order, else the latest one: a person can go back
+        // to an older Paymob page and pay there.
+        $attempts = $this->paymentTransaction
+            ->where('order_id', '=', $orderId)
+            ->orderBy('payment_transactions_id', 'DESC')
+            ->get();
+        $paidId = (int) $this->getPaymentStatusByCode('PAID')['payment_statuses_id'];
+        foreach ($attempts as $attempt) {
+            if ((int) $attempt['payment_statuses_id'] === $paidId) {
+                return $attempt;
+            }
+        }
+
+        return $attempts[0] ?? null;
     }
 
     /**
@@ -1343,7 +1343,7 @@ try {
     // our own reference went to Paymob with the order and must come back the same
     $reference = trim((string) ($transaction['order']['merchant_order_id'] ?? $transaction['merchant_order_id'] ?? ''));
     if ($reference !== (string) $lockedOrder['order_code']) {
-        throw new RuntimeException('Paymob reference does not match the order', 409);
+        throw new RuntimeException('Paymob reference does not match the order', 422);
     }
 
     /*
@@ -1458,33 +1458,24 @@ try {
     );
 
     /*
-     * Idempotency:
-     * A repeated callback for the same transaction is ignored.
-     * A different transaction ID cannot overwrite a final attempt.
+     * A refusal never undoes a success, and another refusal adds nothing.
+     * A FAILED attempt can still be paid: Paymob's page lets the payer try
+     * another card, and that is another transaction for the same reference.
      */
     if (
-        in_array(
-            $currentStatusCode,
-            ['PAID', 'FAILED'],
-            true
-        )
+        $currentStatusCode === 'PAID' ||
+        ($currentStatusCode === 'FAILED' && !$success)
     ) {
-        $savedTransactionId = trim(
-            (string) ($lockedPayment['gateway_transaction_id'] ?? '')
-        );
-
-        if (
-            $savedTransactionId === '' ||
-            $savedTransactionId !== $transactionId
-        ) {
-            throw new RuntimeException(
-                'Paymob transaction ID does not match the processed attempt',
-                409
-            );
+        if ($success && trim((string) $lockedPayment['gateway_transaction_id']) !== $transactionId) {
+            throw new RuntimeException('Another transaction has already paid this order', 409);
         }
 
         $db->commit();
         return;
+    }
+
+    if ($success && strtoupper(trim((string) $lockedOrder['order_status'])) === 'CANCELLED') {
+        throw new RuntimeException('The order was cancelled before it was paid', 409);
     }
 
     if (
