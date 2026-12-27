@@ -4,6 +4,8 @@ import { useAuth } from "../../context/AuthContext";
 import { readApiError } from "../../Api/apiError";
 import AuthError from "../../Componant/Auth/AuthError";
 import "./Login.css";
+import LangSwitch from "../../i18n/LangSwitch";
+import { t } from "../../i18n";
 
 function Login() {
     const { login } = useAuth();
@@ -94,7 +96,7 @@ function Login() {
         e.preventDefault();
 
         alert(
-            "Password recovery will be available soon."
+            t("Password recovery will be available soon.")
         );
     };
 
@@ -106,6 +108,8 @@ function Login() {
 
     return (
         <div className={`login-page ${enteringMall ? "mall-entering" : ""}`}>
+
+            <LangSwitch floating />
 
             {/* Background overlays */}
             <div className="login-background-overlay"></div>
@@ -133,7 +137,7 @@ function Login() {
                 <div className="mall-avatar">
                     <img
                         src="/images/avatar.webp"
-                        alt="Avatar"
+                        alt={t("Avatar")}
                     />
                 </div>
 
@@ -147,8 +151,8 @@ function Login() {
                 </div>
 
                 <div className="brand-text">
-                    <h1>XCity Mall</h1>
-                    <span>VIRTUAL GAMING MALL</span>
+                    <h1>{t("XCity Mall")}</h1>
+                    <span>{t("VIRTUAL GAMING MALL")}</span>
                 </div>
 
             </header>
@@ -158,10 +162,10 @@ function Login() {
 
                 <div className="side-nav-line"></div>
 
-                <span>DISCOVER</span>
-                <span>SHOP</span>
-                <span>PLAY</span>
-                <span>CONNECT</span>
+                <span>{t("DISCOVER")}</span>
+                <span>{t("SHOP")}</span>
+                <span>{t("PLAY")}</span>
+                <span>{t("CONNECT")}</span>
 
                 <div className="side-game-icon">
                     🎮
@@ -173,10 +177,10 @@ function Login() {
 
                 <div className="side-nav-line"></div>
 
-                <span>YOUR</span>
-                <span>ULTIMATE</span>
-                <span>GAMING</span>
-                <span>DESTINATION</span>
+                <span>{t("YOUR")}</span>
+                <span>{t("ULTIMATE")}</span>
+                <span>{t("GAMING")}</span>
+                <span>{t("DESTINATION")}</span>
 
                 <div className="side-game-icon">
                     ◈
@@ -201,12 +205,12 @@ function Login() {
                             <span></span>
                         </div>
 
-                        <h2>WELCOME BACK</h2>
+                        <h2>{t("WELCOME BACK")}</h2>
 
                         <p>
                             {justCreated
-                                ? "Your account is ready. Sign in to continue."
-                                : "Enter the Virtual Mall"}
+                                ? t("Your account is ready. Sign in to continue.")
+                                : t("Enter the Virtual Mall")}
                         </p>
 
                     </div>
@@ -227,7 +231,7 @@ function Login() {
                             <input
                                 type="text"
                                 name="username"
-                                placeholder="Username"
+                                placeholder={t("Username")}
                                 value={form.username}
                                 onChange={handleChange}
                                 autoComplete="username"
@@ -250,7 +254,7 @@ function Login() {
                                         : "password"
                                 }
                                 name="password"
-                                placeholder="Password"
+                                placeholder={t("Password")}
                                 value={form.password}
                                 onChange={handleChange}
                                 autoComplete="current-password"
@@ -267,8 +271,8 @@ function Login() {
                                 }
                                 aria-label={
                                     showPassword
-                                        ? "Hide password"
-                                        : "Show password"
+                                        ? t("Hide password")
+                                        : t("Show password")
                                 }
                             >
                                 {showPassword
@@ -306,7 +310,7 @@ function Login() {
                                 </span>
 
                                 <span>
-                                    Remember me
+                                    {t("Remember me")}
                                 </span>
 
                             </label>
@@ -318,7 +322,7 @@ function Login() {
                                     handleForgotPassword
                                 }
                             >
-                                Forgot password?
+                                {t("Forgot password?")}
                             </button>
 
                         </div>
@@ -333,11 +337,11 @@ function Login() {
                             {loading ? (
                                 <>
                                     <span className="spinner"></span>
-                                    ENTERING MALL...
+                                    {t("ENTERING MALL...")}
                                 </>
                             ) : (
                                 <>
-                                    LOGIN
+                                    {t("LOGIN")}
                                     <span className="button-arrow">
                                         →
                                     </span>
@@ -352,7 +356,7 @@ function Login() {
                     <div className="register-section">
 
                         <span>
-                            Don't have an account?
+                            {t("Don't have an account?")}
                         </span>
 
                         <button
@@ -361,7 +365,7 @@ function Login() {
                                 handleCreateAccount
                             }
                         >
-                            Create one
+                            {t("Create one")}
                         </button>
 
                     </div>
@@ -376,7 +380,7 @@ function Login() {
                 <span className="status-dot"></span>
 
                 <span>
-                    VIRTUAL MALL ONLINE
+                    {t("VIRTUAL MALL ONLINE")}
                 </span>
 
             </div>

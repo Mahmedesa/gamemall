@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { API_BASE_URL, assetUrl } from "../../avatar/config";
 import { TRYON_STATUS, TRYON_TYPES, TRYON_TYPE_LABEL } from "../../avatar/tryonTypes";
+import { dir, pick, t } from "../../i18n";
 
 /*
 |--------------------------------------------------------------------------
@@ -113,7 +114,7 @@ export default function ProductTryOnManager({ product, token, onClose, onChanged
                 method: "POST",
                 body: JSON.stringify({ product_id: productId, tryon_type: type }),
             }));
-        }, "تم إرسال المنتج لبناء الـ 3D");
+        }, t("تم إرسال المنتج لبناء الـ 3D"));
 
     const review = (approve) =>
         run(approve ? "approve" : "reject", async () => {
@@ -121,7 +122,7 @@ export default function ProductTryOnManager({ product, token, onClose, onChanged
                 method: "POST",
                 body: JSON.stringify({ product_id: productId, approve, note }),
             }));
-        }, approve ? "تمت الموافقة: العملاء يقدروا يجربوه دلوقتي" : "تم الرفض");
+        }, approve ? t("تمت الموافقة: العملاء يقدروا يجربوه دلوقتي") : t("تم الرفض"));
 
     const saveChart = () =>
         run("chart", async () => {
@@ -141,7 +142,7 @@ export default function ProductTryOnManager({ product, token, onClose, onChanged
                 body: JSON.stringify({ product_id: productId, rows: clean }),
             });
             setRows((saved || []).map((r) => ({ ...EMPTY_ROW, ...r, variant_id: r.variant_id ?? "" })));
-        }, "تم حفظ جدول المقاسات");
+        }, t("تم حفظ جدول المقاسات"));
 
     const setCell = (i, key, value) =>
         setRows((old) => old.map((r, j) => (j === i ? { ...r, [key]: value } : r)));
@@ -155,14 +156,14 @@ export default function ProductTryOnManager({ product, token, onClose, onChanged
             style={{ position: "fixed", inset: 0, zIndex: 1200, background: "#000c", display: "grid", placeItems: "center", padding: 16 }}
         >
             <div
-                dir="rtl"
+                dir={dir()}
                 role="dialog"
-                aria-label="3D try-on and size chart"
+                aria-label={t("3D try-on and size chart")}
                 onClick={(e) => e.stopPropagation()}
                 style={{ width: "min(760px, 100%)", maxHeight: "92vh", overflowY: "auto", background: "#0f0f1a", color: "#fff", borderRadius: 12, padding: 20, display: "flex", flexDirection: "column", gap: 16 }}
             >
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <h2 style={{ margin: 0, fontSize: 20 }}>تجربة 3D والمقاسات: {product.product_name_ar || product.product_name_en}</h2>
+                    <h2 style={{ margin: 0, fontSize: 20 }}>{t("تجربة 3D والمقاسات: {0}", pick(product.product_name_ar, product.product_name_en))}</h2>
                     <button type="button" onClick={onClose} style={btn("transparent", "#34344a")}>✕</button>
                 </div>
 
@@ -171,92 +172,91 @@ export default function ProductTryOnManager({ product, token, onClose, onChanged
 
                 <section style={box}>
                     <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                        <strong>حالة الـ 3D:</strong>
+                        <strong>{t("حالة الـ 3D:")}</strong>
                         <span style={{ color: st.color, fontWeight: "bold" }}>{st.text}</span>
-                        {status?.tryon_type && <span style={{ color: "#a1a1aa" }}>({TRYON_TYPE_LABEL[status.tryon_type] || status.tryon_type})</span>}
+                        {status?.tryon_type && <span style={{ color: "#a1a1aa" }}>({t(TRYON_TYPE_LABEL[status.tryon_type] || status.tryon_type)})</span>}
                         {status?.tryon_version > 0 && <span style={{ color: "#71717a" }}>v{status.tryon_version}</span>}
                     </div>
                     {status?.tryon_error && (
-                        <p style={{ color: "#fca5a5", margin: "10px 0 0", fontSize: 13, overflowWrap: "anywhere" }}>السبب: {status.tryon_error}</p>
+                        <p style={{ color: "#fca5a5", margin: "10px 0 0", fontSize: 13, overflowWrap: "anywhere" }}>{t("السبب: {0}", status.tryon_error)}</p>
                     )}
 
                     {status?.tryon_status === "review" && (
                         <div style={{ marginTop: 14 }}>
                             <p style={{ margin: "0 0 8px", color: "#d4d4d8" }}>
-                                راجع شكل القطعة على الجسمين قبل ما تظهر للعملاء:
+                                {t("راجع شكل القطعة على الجسمين قبل ما تظهر للعملاء:")}
                             </p>
                             <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
                                 {["m", "f"].map((g) =>
                                     status[`preview_${g}`] ? (
                                         <figure key={g} style={{ margin: 0 }}>
-                                            <img src={assetUrl(status[`preview_${g}`])} alt={g === "m" ? "Male preview" : "Female preview"} style={{ width: 200, height: 260, objectFit: "contain", background: "#fff", borderRadius: 8 }} />
-                                            <figcaption style={{ textAlign: "center", fontSize: 12, color: "#a1a1aa" }}>{g === "m" ? "راجل" : "ست"}</figcaption>
+                                            <img src={assetUrl(status[`preview_${g}`])} alt={g === "m" ? t("Male preview") : t("Female preview")} style={{ width: 200, height: 260, objectFit: "contain", background: "#fff", borderRadius: 8 }} />
+                                            <figcaption style={{ textAlign: "center", fontSize: 12, color: "#a1a1aa" }}>{g === "m" ? t("راجل") : t("ست")}</figcaption>
                                         </figure>
                                     ) : null
                                 )}
-                                {!status.preview_m && !status.preview_f && <span style={{ color: "#a1a1aa" }}>مفيش صور معاينة.</span>}
+                                {!status.preview_m && !status.preview_f && <span style={{ color: "#a1a1aa" }}>{t("مفيش صور معاينة.")}</span>}
                             </div>
                             <input
-                                placeholder="ملاحظة عند الرفض (اختياري)"
+                                placeholder={t("ملاحظة عند الرفض (اختياري)")}
                                 value={note}
                                 onChange={(e) => setNote(e.target.value)}
                                 style={{ ...cell, marginTop: 10 }}
                             />
                             <div style={{ display: "flex", gap: 10, marginTop: 10 }}>
-                                <button type="button" disabled={!!busy} onClick={() => review(true)} style={btn("#047857")}>موافقة</button>
-                                <button type="button" disabled={!!busy} onClick={() => review(false)} style={btn("#7f1d1d")}>رفض</button>
+                                <button type="button" disabled={!!busy} onClick={() => review(true)} style={btn("#047857")}>{t("موافقة")}</button>
+                                <button type="button" disabled={!!busy} onClick={() => review(false)} style={btn("#7f1d1d")}>{t("رفض")}</button>
                             </div>
                         </div>
                     )}
 
                     <div style={{ display: "flex", gap: 10, alignItems: "end", flexWrap: "wrap", marginTop: 16 }}>
                         <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
-                            نوع القطعة
+                            {t("نوع القطعة")}
                             <select value={type} onChange={(e) => setType(e.target.value)} style={{ ...cell, width: 220, maxWidth: "100%" }}>
                                 <option value="auto">
-                                    تلقائي من الاسم{status?.detected_type ? ` (${TRYON_TYPE_LABEL[status.detected_type] || status.detected_type})` : ""}
+                                    {t("تلقائي من الاسم")}{status?.detected_type ? ` (${t(TRYON_TYPE_LABEL[status.detected_type] || status.detected_type)})` : ""}
                                 </option>
                                 {TRYON_TYPES.map(([value, label]) => (
-                                    <option key={value} value={value}>{label}</option>
+                                    <option key={value} value={value}>{t(label)}</option>
                                 ))}
-                                <option value="none">بدون تجربة 3D</option>
+                                <option value="none">{t("بدون تجربة 3D")}</option>
                             </select>
                         </label>
                         <button type="button" disabled={!!busy} onClick={rebuild} style={btn("#4c1d95", "#7c3aed")}>
-                            {busy === "rebuild" ? "..." : "إعادة بناء الـ 3D"}
+                            {busy === "rebuild" ? "..." : t("إعادة بناء الـ 3D")}
                         </button>
                     </div>
                     <p style={{ margin: "12px 0 0", fontSize: 12, color: "#a1a1aa", lineHeight: 1.7 }}>
-                        للحصول على أفضل نتيجة: صورة لقطعة واحدة، من الأمام، على خلفية سادة، والقطعة كلها ظاهرة في الصورة.
-                        السماعات والكابات والنظارات محتاجة موديل 3D للقطعة نفسها.
+                        {t("للحصول على أفضل نتيجة: صورة لقطعة واحدة، من الأمام، على خلفية سادة، والقطعة كلها ظاهرة في الصورة. السماعات والكابات والنظارات محتاجة موديل 3D للقطعة نفسها.")}
                     </p>
                 </section>
 
                 <section style={box}>
-                    <strong>جدول المقاسات (اختياري، بالسنتيمتر)</strong>
+                    <strong>{t("جدول المقاسات (اختياري، بالسنتيمتر)")}</strong>
                     <p style={{ margin: "6px 0 12px", fontSize: 12, color: "#a1a1aa" }}>
-                        مقاس جسم العميل اللي كل مقاس بيناسبه. لو سبته فاضي بنستخدم الجدول القياسي.
+                        {t("مقاس جسم العميل اللي كل مقاس بيناسبه. لو سبته فاضي بنستخدم الجدول القياسي.")}
                     </p>
                     <div style={{ overflowX: "auto" }}>
                         <div style={{ display: "grid", gridTemplateColumns: "90px repeat(4, 1fr) 36px", minWidth: 460, gap: 6, alignItems: "center", fontSize: 12 }}>
-                            <span>المقاس</span>
-                            {CM_FIELDS.map(([, label]) => <span key={label}>{label}</span>)}
+                            <span>{t("المقاس")}</span>
+                            {CM_FIELDS.map(([, label]) => <span key={label}>{t(label)}</span>)}
                             <span />
                             {rows.map((row, i) => (
                                 <div key={row.id || `new-${i}`} style={{ display: "contents" }}>
-                                    <input aria-label="size" value={row.size_label} maxLength={16} onChange={(e) => setCell(i, "size_label", e.target.value)} style={cell} />
+                                    <input aria-label={t("size")} value={row.size_label} maxLength={16} onChange={(e) => setCell(i, "size_label", e.target.value)} style={cell} />
                                     {CM_FIELDS.map(([key]) => (
                                         <input key={key} aria-label={key} type="number" min={10} max={300} step="0.5" value={row[key] ?? ""} onChange={(e) => setCell(i, key, e.target.value)} style={cell} />
                                     ))}
-                                    <button type="button" aria-label="remove size" onClick={() => setRows((old) => old.filter((_, j) => j !== i))} style={btn("transparent", "#34344a")}>✕</button>
+                                    <button type="button" aria-label={t("remove size")} onClick={() => setRows((old) => old.filter((_, j) => j !== i))} style={btn("transparent", "#34344a")}>✕</button>
                                 </div>
                             ))}
                         </div>
                     </div>
                     <div style={{ display: "flex", gap: 10, marginTop: 12 }}>
-                        <button type="button" onClick={() => setRows((old) => [...old, { ...EMPTY_ROW }])} style={btn("transparent", "#7c3aed")}>+ مقاس</button>
+                        <button type="button" onClick={() => setRows((old) => [...old, { ...EMPTY_ROW }])} style={btn("transparent", "#7c3aed")}>{t("+ مقاس")}</button>
                         <button type="button" disabled={!!busy} onClick={saveChart} style={btn("#4c1d95", "#7c3aed")}>
-                            {busy === "chart" ? "..." : "حفظ الجدول"}
+                            {busy === "chart" ? "..." : t("حفظ الجدول")}
                         </button>
                     </div>
                 </section>

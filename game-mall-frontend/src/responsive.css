@@ -1,7 +1,7 @@
 /* Responsive fixes for small screens (phones / narrow windows) */
 
 html, body, #root { max-width: 100%; }
-body { overflow-x: hidden; }
+body { overflow-x: hidden; font-family: system-ui, "Segoe UI", Arial, sans-serif; }
 
 /* ---- Mall HUD on phones ---- */
 .mall-root { height: 100dvh !important; }
@@ -38,4 +38,27 @@ body { overflow-x: hidden; }
   .xcity-editor-canvas {
     height: 260px !important;
   }
+}
+
+/* Arabic letters are joined: spacing between them breaks the words apart. */
+html[lang="ar"] * { letter-spacing: 0 !important; }
+
+/* "Go on" arrows point the way the language reads. */
+html[dir="rtl"] .button-arrow { display: inline-block; transform: scaleX(-1); }
+
+/* ---- Language switch (src/i18n/LangSwitch.jsx) ---- */
+.lang-switch {
+  padding: 9px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 999px;
+  background: rgba(15, 10, 30, 0.75);
+  color: #fff;
+  font: 600 14px system-ui, Arial, sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.lang-switch.floating { position: absolute; top: 16px; inset-inline-end: 16px; z-index: 50; }
+
+@media (max-width: 600px) {
+  .lang-switch.floating { top: 8px; inset-inline-end: 8px; padding: 6px 10px; font-size: 12px; }
 }

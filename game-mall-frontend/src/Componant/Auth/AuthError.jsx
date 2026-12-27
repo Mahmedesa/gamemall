@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { waitText } from "../../Api/apiError";
+import { t } from "../../i18n";
 
 /** The red box of the login and sign-up cards, with a live wait time. */
 export default function AuthError({ error }) {
@@ -24,8 +25,8 @@ export default function AuthError({ error }) {
                     <>
                         <br />
                         {left > 0
-                            ? `Try again in ${waitText(left)}.`
-                            : "You can try again now."}
+                            ? t("Try again in {0}.", waitText(left))
+                            : t("You can try again now.")}
                     </>
                 )}
             </p>

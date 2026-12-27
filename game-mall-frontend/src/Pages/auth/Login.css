@@ -710,7 +710,7 @@ body {
 }
 
 .button-arrow {
-    margin-left: 12px;
+    margin-inline-start: 12px;
 
     font-size: 18px;
 }
@@ -724,7 +724,7 @@ body {
     width: 15px;
     height: 15px;
 
-    margin-right: 9px;
+    margin-inline-end: 9px;
 
     border: 2px solid
         rgba(255, 255, 255, 0.35);

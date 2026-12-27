@@ -279,7 +279,7 @@ class Lang
     public static function find(string $text): ?string
     {
         $lang = self::wanted();
-        if ($lang === null || $text === '' || (preg_match(self::ARABIC, $text) === 1) === ($lang === 'ar')) {
+        if ($lang === null || $text === '') {
             return $text;
         }
 
@@ -298,7 +298,8 @@ class Lang
             }
         }
 
-        return null;
+        // already in that language? (last, because an English message can hold an Arabic name)
+        return (preg_match(self::ARABIC, $text) === 1) === ($lang === 'ar') ? $text : null;
     }
 
     /** For stored texts: unknown ones (written by people) stay as they are. */

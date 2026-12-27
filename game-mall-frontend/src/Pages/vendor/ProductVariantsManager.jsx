@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { API_ROOT } from "../../Api/serverBase";
+import { locale, pick, t } from "../../i18n";
 
 const API_BASE_URL = API_ROOT;
 
@@ -127,7 +128,7 @@ const [editSaving, setEditSaving] = useState(false);
                 : []
         );
     } catch (err) {
-        setError(err.message || "Could not load product variants.");
+        setError(err.message || t("Could not load product variants."));
     } finally {
         setLoading(false);
     }
@@ -137,7 +138,7 @@ const [editSaving, setEditSaving] = useState(false);
     event.preventDefault();
 
     if (!attributeNameAr.trim() && !attributeNameEn.trim()) {
-        setError("أدخل اسم الخاصية بالعربي أو الإنجليزي.");
+        setError(t("أدخل اسم الخاصية بالعربي أو الإنجليزي."));
         return;
     }
 
@@ -168,7 +169,7 @@ const [editSaving, setEditSaving] = useState(false);
 
         if (!attributeId) {
             throw new Error(
-                "تم إنشاء الخاصية، لكن لم يتم إرجاع attribute_id. راجع استجابة الـ API."
+                t("تم إنشاء الخاصية، لكن لم يتم إرجاع attribute_id. راجع استجابة الـ API.")
             );
         }
 
@@ -192,10 +193,10 @@ const [editSaving, setEditSaving] = useState(false);
         setAttributeIcon("");
         setAttributeRequired(true);
 
-        setMessage("تم إنشاء الخاصية وربطها بالمنتج بنجاح.");
+        setMessage(t("تم إنشاء الخاصية وربطها بالمنتج بنجاح."));
         await loadData();
     } catch (err) {
-        setError(err.message || "تعذر إنشاء الخاصية.");
+        setError(err.message || t("تعذر إنشاء الخاصية."));
     } finally {
         setCreatingAttribute(false);
     }
@@ -205,7 +206,7 @@ async function handleAssignExistingAttribute(event) {
     event.preventDefault();
 
     if (!selectedExistingAttributeId) {
-        setError("اختر الخاصية أولاً.");
+        setError(t("اختر الخاصية أولاً."));
         return;
     }
 
@@ -231,11 +232,11 @@ async function handleAssignExistingAttribute(event) {
         );
 
         setSelectedExistingAttributeId("");
-        setMessage("تم ربط الخاصية بالمنتج بنجاح.");
+        setMessage(t("تم ربط الخاصية بالمنتج بنجاح."));
 
         await loadData();
     } catch (err) {
-        setError(err.message || "تعذر ربط الخاصية بالمنتج.");
+        setError(err.message || t("تعذر ربط الخاصية بالمنتج."));
     } finally {
         setAssigningAttribute(false);
     }
@@ -245,12 +246,12 @@ async function handleCreateAttributeValue(event) {
     event.preventDefault();
 
     if (!valueAttributeId) {
-        setError("اختر الخاصية أولاً.");
+        setError(t("اختر الخاصية أولاً."));
         return;
     }
 
     if (!valueNameAr.trim() || !valueNameEn.trim()) {
-        setError("أدخل اسم القيمة بالعربي والإنجليزي.");
+        setError(t("أدخل اسم القيمة بالعربي والإنجليزي."));
         return;
     }
 
@@ -280,10 +281,10 @@ async function handleCreateAttributeValue(event) {
         setValueCode("");
         setValueSortOrder("0");
 
-        setMessage("تمت إضافة قيمة الخاصية بنجاح.");
+        setMessage(t("تمت إضافة قيمة الخاصية بنجاح."));
         await loadData();
     } catch (err) {
-        setError(err.message || "تعذرت إضافة القيمة.");
+        setError(err.message || t("تعذرت إضافة القيمة."));
     } finally {
         setCreatingValue(false);
     }
@@ -348,22 +349,22 @@ async function handleCreateAttributeValue(event) {
 );
 
 if (missingRequiredAttribute) {
-    setError("من فضلك اختار قيمة لكل الخصائص المطلوبة.");
+    setError(t("من فضلك اختار قيمة لكل الخصائص المطلوبة."));
     return;
 }
 
         if (isDuplicate) {
-            setError("هذه التركيبة موجودة بالفعل.");
+            setError(t("هذه التركيبة موجودة بالفعل."));
             return;
         }
 
         if (price === "" || Number(price) < 0) {
-            setError("أدخل سعرًا صحيحًا للنسخة.");
+            setError(t("أدخل سعرًا صحيحًا للنسخة."));
             return;
         }
 
         if (stock === "" || Number(stock) < 0) {
-            setError("أدخل كمية مخزون صحيحة.");
+            setError(t("أدخل كمية مخزون صحيحة."));
             return;
         }
 
@@ -392,7 +393,7 @@ if (missingRequiredAttribute) {
                 }
             );
 
-            setMessage("تمت إضافة النسخة بنجاح.");
+            setMessage(t("تمت إضافة النسخة بنجاح."));
 
             setSelectedValues({});
             setPrice("");
@@ -401,7 +402,7 @@ if (missingRequiredAttribute) {
 
             await loadData();
         } catch (err) {
-            setError(err.message || "تعذرت إضافة النسخة.");
+            setError(err.message || t("تعذرت إضافة النسخة."));
         } finally {
             setSaving(false);
         }
@@ -433,7 +434,7 @@ async function handleUpdateVariant(event) {
     );
 
     if (!currentVariant) {
-        setError("النسخة المطلوب تعديلها غير موجودة.");
+        setError(t("النسخة المطلوب تعديلها غير موجودة."));
         return;
     }
 
@@ -455,7 +456,7 @@ async function handleUpdateVariant(event) {
     );
 
     if (missingRequiredAttribute) {
-        setError("من فضلك اختار قيمة لكل الخصائص المطلوبة.");
+        setError(t("من فضلك اختار قيمة لكل الخصائص المطلوبة."));
         return;
     }
 
@@ -464,7 +465,7 @@ async function handleUpdateVariant(event) {
         !Number.isFinite(Number(editPrice)) ||
         Number(editPrice) < 0
     ) {
-        setError("أدخل سعرًا صحيحًا للنسخة.");
+        setError(t("أدخل سعرًا صحيحًا للنسخة."));
         return;
     }
 
@@ -473,7 +474,7 @@ async function handleUpdateVariant(event) {
         !Number.isFinite(Number(editStock)) ||
         Number(editStock) < 0
     ) {
-        setError("أدخل كمية مخزون صحيحة.");
+        setError(t("أدخل كمية مخزون صحيحة."));
         return;
     }
 
@@ -506,7 +507,7 @@ async function handleUpdateVariant(event) {
     });
 
     if (duplicate) {
-        setError("هذه التركيبة موجودة بالفعل في نسخة أخرى.");
+        setError(t("هذه التركيبة موجودة بالفعل في نسخة أخرى."));
         return;
     }
 
@@ -542,10 +543,10 @@ async function handleUpdateVariant(event) {
         setEditStock("0");
         setEditSku("");
 
-        setMessage("تم تعديل النسخة بنجاح.");
+        setMessage(t("تم تعديل النسخة بنجاح."));
         await loadData();
     } catch (err) {
-        setError(err.message || "تعذر تعديل النسخة.");
+        setError(err.message || t("تعذر تعديل النسخة."));
     } finally {
         setEditSaving(false);
     }
@@ -574,13 +575,13 @@ async function handleToggleVariant(variant) {
 
         setMessage(
             isActive
-                ? "تم تعطيل النسخة بنجاح."
-                : "تم تفعيل النسخة بنجاح."
+                ? t("تم تعطيل النسخة بنجاح.")
+                : t("تم تفعيل النسخة بنجاح.")
         );
 
         await loadData();
     } catch (err) {
-        setError(err.message || "تعذر تغيير حالة النسخة.");
+        setError(err.message || t("تعذر تغيير حالة النسخة."));
     }
 }
 
@@ -621,10 +622,9 @@ async function handleToggleVariant(variant) {
                     }}
                 >
                     <div>
-                        <h2 style={{ margin: 0 }}>Manage Variants</h2>
+                        <h2 style={{ margin: 0 }}>{t("Manage Variants")}</h2>
                         <p style={{ color: "#a1a1aa" }}>
-                            {product.product_name_ar ||
-                                product.product_name_en}
+                            {pick(product.product_name_ar, product.product_name_en)}
                         </p>
                     </div>
 
@@ -675,13 +675,13 @@ async function handleToggleVariant(variant) {
                 )}
 
                 {loading ? (
-                    <p>Loading variants...</p>
+                    <p>{t("Loading variants...")}</p>
                 ) : (
                     <>
 
-                        <h3>النسخ الموجودة ({variants.length})</h3>
+                        <h3>{t("النسخ الموجودة ({0})", variants.length)}</h3>
 
-                        <h3>إدارة خصائص المنتج</h3>
+                        <h3>{t("إدارة خصائص المنتج")}</h3>
 
 <div
     style={{
@@ -703,34 +703,34 @@ async function handleToggleVariant(variant) {
             padding: 16,
         }}
     >
-        <h4 style={{ marginTop: 0 }}>إضافة خاصية جديدة</h4>
+        <h4 style={{ marginTop: 0 }}>{t("إضافة خاصية جديدة")}</h4>
 
         <label style={labelStyle}>
-            اسم الخاصية بالعربي
+            {t("اسم الخاصية بالعربي")}
             <input
                 value={attributeNameAr}
                 onChange={(e) => setAttributeNameAr(e.target.value)}
-                placeholder="مثال: اللون"
+                placeholder={t("مثال: اللون")}
                 style={fieldStyle}
             />
         </label>
 
         <label style={labelStyle}>
-            اسم الخاصية بالإنجليزي
+            {t("اسم الخاصية بالإنجليزي")}
             <input
                 value={attributeNameEn}
                 onChange={(e) => setAttributeNameEn(e.target.value)}
-                placeholder="Example: Color"
+                placeholder={t("Example: Color")}
                 style={fieldStyle}
             />
         </label>
 
         <label style={labelStyle}>
-            أيقونة الخاصية (اختياري)
+            {t("أيقونة الخاصية (اختياري)")}
             <input
                 value={attributeIcon}
                 onChange={(e) => setAttributeIcon(e.target.value)}
-                placeholder="Icon"
+                placeholder={t("Icon")}
                 style={fieldStyle}
             />
         </label>
@@ -749,7 +749,7 @@ async function handleToggleVariant(variant) {
                 checked={attributeRequired}
                 onChange={(e) => setAttributeRequired(e.target.checked)}
             />
-            الخاصية مطلوبة عند إنشاء النسخة
+            {t("الخاصية مطلوبة عند إنشاء النسخة")}
         </label>
 
         <button
@@ -757,7 +757,7 @@ async function handleToggleVariant(variant) {
             disabled={creatingAttribute}
             style={actionButtonStyle}
         >
-            {creatingAttribute ? "جاري الإنشاء..." : "إنشاء وربط الخاصية"}
+            {creatingAttribute ? t("جاري الإنشاء...") : t("إنشاء وربط الخاصية")}
         </button>
     </form>
 
@@ -771,64 +771,63 @@ async function handleToggleVariant(variant) {
             padding: 16,
         }}
     >
-        <h4 style={{ marginTop: 0 }}>إضافة قيمة لخاصية</h4>
+        <h4 style={{ marginTop: 0 }}>{t("إضافة قيمة لخاصية")}</h4>
 
         <label style={labelStyle}>
-            اختر الخاصية
+            {t("اختر الخاصية")}
             <select
                 value={valueAttributeId}
                 onChange={(e) => setValueAttributeId(e.target.value)}
                 required
                 style={fieldStyle}
             >
-                <option value="">اختر الخاصية</option>
+                <option value="">{t("اختر الخاصية")}</option>
 
                 {allAttributes.map((attribute) => (
                     <option
                         key={attribute.attribute_id}
                         value={attribute.attribute_id}
                     >
-                        {attribute.attribute_name_ar ||
-                            attribute.attribute_name_en}
+                        {pick(attribute.attribute_name_ar, attribute.attribute_name_en)}
                     </option>
                 ))}
             </select>
         </label>
 
         <label style={labelStyle}>
-            اسم القيمة بالعربي
+            {t("اسم القيمة بالعربي")}
             <input
                 value={valueNameAr}
                 onChange={(e) => setValueNameAr(e.target.value)}
-                placeholder="مثال: أحمر"
+                placeholder={t("مثال: أحمر")}
                 required
                 style={fieldStyle}
             />
         </label>
 
         <label style={labelStyle}>
-            اسم القيمة بالإنجليزي
+            {t("اسم القيمة بالإنجليزي")}
             <input
                 value={valueNameEn}
                 onChange={(e) => setValueNameEn(e.target.value)}
-                placeholder="Example: Red"
+                placeholder={t("Example: Red")}
                 required
                 style={fieldStyle}
             />
         </label>
 
         <label style={labelStyle}>
-            كود القيمة (اختياري)
+            {t("كود القيمة (اختياري)")}
             <input
                 value={valueCode}
                 onChange={(e) => setValueCode(e.target.value)}
-                placeholder="مثال: #ff0000"
+                placeholder={t("مثال: #ff0000")}
                 style={fieldStyle}
             />
         </label>
 
         <label style={labelStyle}>
-            ترتيب القيمة
+            {t("ترتيب القيمة")}
             <input
                 type="number"
                 min="0"
@@ -843,7 +842,7 @@ async function handleToggleVariant(variant) {
             disabled={creatingValue || !valueAttributeId}
             style={actionButtonStyle}
         >
-            {creatingValue ? "جاري الإضافة..." : "إضافة القيمة"}
+            {creatingValue ? t("جاري الإضافة...") : t("إضافة القيمة")}
         </button>
     </form>
 
@@ -857,10 +856,10 @@ async function handleToggleVariant(variant) {
         padding: 16,
     }}
 >
-    <h4 style={{ marginTop: 0 }}>ربط خاصية موجودة</h4>
+    <h4 style={{ marginTop: 0 }}>{t("ربط خاصية موجودة")}</h4>
 
     <label style={labelStyle}>
-        اختر الخاصية
+        {t("اختر الخاصية")}
 
         <select
             value={selectedExistingAttributeId}
@@ -870,7 +869,7 @@ async function handleToggleVariant(variant) {
             required
             style={fieldStyle}
         >
-            <option value="">اختر خاصية</option>
+            <option value="">{t("اختر خاصية")}</option>
 
             {allAttributes
                 .filter(
@@ -886,8 +885,7 @@ async function handleToggleVariant(variant) {
                         key={attribute.attribute_id}
                         value={attribute.attribute_id}
                     >
-                        {attribute.attribute_name_ar ||
-                            attribute.attribute_name_en}
+                        {pick(attribute.attribute_name_ar, attribute.attribute_name_en)}
                     </option>
                 ))}
         </select>
@@ -902,8 +900,8 @@ async function handleToggleVariant(variant) {
         style={actionButtonStyle}
     >
         {assigningAttribute
-            ? "جاري الربط..."
-            : "ربط الخاصية بالمنتج"}
+            ? t("جاري الربط...")
+            : t("ربط الخاصية بالمنتج")}
     </button>
 </form>
 </div>
@@ -919,9 +917,7 @@ async function handleToggleVariant(variant) {
             marginTop: 20,
         }}
     >
-        <h3 style={{ marginTop: 0 }}>
-            تعديل النسخة #{editingVariantId}
-        </h3>
+        <h3 style={{ marginTop: 0 }}>{t("تعديل النسخة #{0}", editingVariantId)}</h3>
 
         <form onSubmit={handleUpdateVariant}>
             <div
@@ -937,8 +933,7 @@ async function handleToggleVariant(variant) {
                         key={attribute.attribute_id}
                         style={labelStyle}
                     >
-                        {attribute.attribute_name_ar ||
-                            attribute.attribute_name_en}
+                        {pick(attribute.attribute_name_ar, attribute.attribute_name_en)}
 
                         {Number(attribute.is_required) === 1 && (
                             <span style={{ color: "#f87171" }}> *</span>
@@ -960,15 +955,14 @@ async function handleToggleVariant(variant) {
                             }
                             style={fieldStyle}
                         >
-                            <option value="">اختر القيمة</option>
+                            <option value="">{t("اختر القيمة")}</option>
 
                             {(attribute.values || []).map((value) => (
                                 <option
                                     key={value.value_id}
                                     value={value.value_id}
                                 >
-                                    {value.value_name_ar ||
-                                        value.value_name_en}
+                                    {pick(value.value_name_ar, value.value_name_en)}
                                 </option>
                             ))}
                         </select>
@@ -976,7 +970,7 @@ async function handleToggleVariant(variant) {
                 ))}
 
                 <label style={labelStyle}>
-                    سعر النسخة
+                    {t("سعر النسخة")}
                     <input
                         type="number"
                         min="0"
@@ -991,7 +985,7 @@ async function handleToggleVariant(variant) {
                 </label>
 
                 <label style={labelStyle}>
-                    الكمية المتاحة
+                    {t("الكمية المتاحة")}
                     <input
                         type="number"
                         min="0"
@@ -1006,7 +1000,7 @@ async function handleToggleVariant(variant) {
                 </label>
 
                 <label style={labelStyle}>
-                    SKU
+                    {t("SKU")}
                     <input
                         value={editSku}
                         onChange={(event) =>
@@ -1036,7 +1030,7 @@ async function handleToggleVariant(variant) {
                         cursor: editSaving ? "not-allowed" : "pointer",
                     }}
                 >
-                    {editSaving ? "جاري الحفظ..." : "حفظ التعديلات"}
+                    {editSaving ? t("جاري الحفظ...") : t("حفظ التعديلات")}
                 </button>
 
                 <button
@@ -1056,7 +1050,7 @@ async function handleToggleVariant(variant) {
                         cursor: "pointer",
                     }}
                 >
-                    إلغاء
+                    {t("إلغاء")}
                 </button>
             </div>
         </form>
@@ -1073,7 +1067,7 @@ async function handleToggleVariant(variant) {
 
                         {variants.length === 0 ? (
                             <p style={{ color: "#a1a1aa" }}>
-                                لا توجد نسخ لهذا المنتج حتى الآن.
+                                {t("لا توجد نسخ لهذا المنتج حتى الآن.")}
                             </p>
                         ) : (
                             <div style={{ overflowX: "auto" }}>
@@ -1086,12 +1080,12 @@ async function handleToggleVariant(variant) {
                                 >
                                     <thead>
                                         <tr style={{ color: "#c4b5fd" }}>
-                                            <th style={cellStyle}>المواصفات</th>
-                                            <th style={cellStyle}>SKU</th>
-                                            <th style={cellStyle}>السعر</th>
-                                            <th style={cellStyle}>المخزون</th>
-                                            <th style={cellStyle}>الحالة</th>
-                                            <th style={cellStyle}>إجراءات</th>
+                                            <th style={cellStyle}>{t("المواصفات")}</th>
+                                            <th style={cellStyle}>{t("SKU")}</th>
+                                            <th style={cellStyle}>{t("السعر")}</th>
+                                            <th style={cellStyle}>{t("المخزون")}</th>
+                                            <th style={cellStyle}>{t("الحالة")}</th>
+                                            <th style={cellStyle}>{t("إجراءات")}</th>
                                         </tr>
                                     </thead>
 
@@ -1102,7 +1096,7 @@ async function handleToggleVariant(variant) {
                                                     {(variant.attributes || [])
                                                         .map(
                                                             (item) =>
-                                                                `${item.attribute_name_ar}: ${item.value_name_ar}`
+                                                                `${pick(item.attribute_name_ar, item.attribute_name_en)}: ${pick(item.value_name_ar, item.value_name_en)}`
                                                         )
                                                         .join(" | ")}
                                                 </td>
@@ -1120,9 +1114,7 @@ async function handleToggleVariant(variant) {
                     fontWeight: 700,
                     fontSize: 15,
                 }}
-            >
-                {Number(variant.final_price).toLocaleString()} EGP
-            </div>
+            >{t("{0} EGP", Number(variant.final_price).toLocaleString(locale()))}</div>
 
             <div
                 style={{
@@ -1130,18 +1122,12 @@ async function handleToggleVariant(variant) {
                     textDecoration: "line-through",
                     fontSize: 12,
                 }}
-            >
-                {Number(variant.selling_price).toLocaleString()} EGP
-            </div>
+            >{t("{0} EGP", Number(variant.selling_price).toLocaleString(locale()))}</div>
 
-            <div style={{ color: "#fbbf24", fontSize: 11 }}>
-                توفير {Number(variant.discount_amount).toLocaleString()} EGP
-            </div>
+            <div style={{ color: "#fbbf24", fontSize: 11 }}>{t("توفير {0} EGP", Number(variant.discount_amount).toLocaleString(locale()))}</div>
         </div>
     ) : (
-        <span>
-            {Number(variant.selling_price).toLocaleString()} EGP
-        </span>
+        <span>{t("{0} EGP", Number(variant.selling_price).toLocaleString(locale()))}</span>
     )}
 </td>
 
@@ -1151,8 +1137,8 @@ async function handleToggleVariant(variant) {
 
                                                 <td style={cellStyle}>
                                                     {Number(variant.is_active) === 1
-                                                        ? "نشط"
-                                                        : "غير نشط"}
+                                                        ? t("نشط")
+                                                        : t("غير نشط")}
                                                 </td>
 
                                                 <td style={cellStyle}>
@@ -1175,7 +1161,7 @@ async function handleToggleVariant(variant) {
                 cursor: "pointer",
             }}
         >
-            تعديل
+            {t("تعديل")}
         </button>
 
         <button
@@ -1194,8 +1180,8 @@ async function handleToggleVariant(variant) {
             }}
         >
             {Number(variant.is_active) === 1
-                ? "تعطيل"
-                : "تفعيل"}
+                ? t("تعطيل")
+                : t("تفعيل")}
         </button>
     </div>
 </td>
@@ -1215,7 +1201,7 @@ async function handleToggleVariant(variant) {
                             }}
                         />
 
-                        <h3>إضافة نسخة جديدة</h3>
+                        <h3>{t("إضافة نسخة جديدة")}</h3>
 
                             <form onSubmit={handleCreateVariant}>
                                 <div
@@ -1231,8 +1217,7 @@ async function handleToggleVariant(variant) {
                                             key={attribute.attribute_id}
                                             style={labelStyle}
                                         >
-                                            {attribute.attribute_name_ar ||
-                                                attribute.attribute_name_en}
+                                            {pick(attribute.attribute_name_ar, attribute.attribute_name_en)}
 
                                             {Number(attribute.is_required) ===
                                                 1 && (
@@ -1266,7 +1251,7 @@ async function handleToggleVariant(variant) {
                                                 style={fieldStyle}
                                             >
                                                 <option value="">
-                                                    اختر القيمة
+                                                    {t("اختر القيمة")}
                                                 </option>
 
                                                 {(attribute.values || []).map(
@@ -1275,8 +1260,7 @@ async function handleToggleVariant(variant) {
                                                             key={value.value_id}
                                                             value={value.value_id}
                                                         >
-                                                            {value.value_name_ar ||
-                                                                value.value_name_en}
+                                                            {pick(value.value_name_ar, value.value_name_en)}
                                                         </option>
                                                     )
                                                 )}
@@ -1285,7 +1269,7 @@ async function handleToggleVariant(variant) {
                                     ))}
 
                                     <label style={labelStyle}>
-                                        سعر النسخة
+                                        {t("سعر النسخة")}
                                         <input
                                             type="number"
                                             min="0"
@@ -1300,7 +1284,7 @@ async function handleToggleVariant(variant) {
                                     </label>
 
                                     <label style={labelStyle}>
-                                        الكمية المتاحة
+                                        {t("الكمية المتاحة")}
                                         <input
                                             type="number"
                                             min="0"
@@ -1315,7 +1299,7 @@ async function handleToggleVariant(variant) {
                                     </label>
 
                                     <label style={labelStyle}>
-                                        SKU (اختياري)
+                                        {t("SKU (اختياري)")}
                                         <input
                                             value={sku}
                                             onChange={(event) =>
@@ -1328,7 +1312,7 @@ async function handleToggleVariant(variant) {
 
                                 {isDuplicate && (
                                     <p style={{ color: "#fca5a5" }}>
-                                        هذه التركيبة موجودة بالفعل.
+                                        {t("هذه التركيبة موجودة بالفعل.")}
                                     </p>
                                 )}
 
@@ -1351,8 +1335,8 @@ async function handleToggleVariant(variant) {
                                     }}
                                 >
                                     {saving
-                                        ? "جاري الحفظ..."
-                                        : "إضافة النسخة"}
+                                        ? t("جاري الحفظ...")
+                                        : t("إضافة النسخة")}
                                 </button>
                             </form>
                         
@@ -1377,7 +1361,7 @@ const actionButtonStyle = {
 const cellStyle = {
     padding: 11,
     borderBottom: "1px solid #34344a",
-    textAlign: "left",
+    textAlign: "start",
     verticalAlign: "top",
     fontSize: 13,
 };
