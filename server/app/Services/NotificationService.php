@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Core\Database;
+use App\Core\Lang;
 use App\Core\Auth;
 use RuntimeException;
 
@@ -179,7 +180,14 @@ class NotificationService
 
         $stmt->execute();
 
-        return $stmt->fetchAll();
+        // stored in Arabic; shown in the language of the website or app
+        return array_map(
+            fn (array $row) => [
+                'title' => Lang::text($row['title']),
+                'message' => Lang::text($row['message']),
+            ] + $row,
+            $stmt->fetchAll()
+        );
     }
 
     /**

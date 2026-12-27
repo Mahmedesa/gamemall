@@ -6,6 +6,10 @@ class Response
 {
     public static function json($data, int $status = 200): void
     {
+        if (is_array($data)) {
+            $data = Lang::answer($data, $status);
+        }
+
         http_response_code($status);
 
         header('Content-Type: application/json');
