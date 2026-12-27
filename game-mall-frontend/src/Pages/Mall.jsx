@@ -4,6 +4,7 @@ import WalkEdges from "../Componant/Mall/WalkEdges";
 import { DOOR_RANGE, ESCALATORS, INSIDE_DOOR, RIDE_SPEED, atMainDoor, doorDistance, isWalkable, nearestFree, shopPlacement, worldToStoreLocal } from "../Componant/Mall/mallPlan";
 import { forgetPlace, keepPlace, readPlace } from "../Componant/Mall/savedPlace";
 import ExitDoor from "../Componant/Mall/ExitDoor";
+import { getProductPricing } from "../Componant/Mall/pricing";
 import LoadingScreen from "../Componant/LoadingScreen";
 import { Suspense, useEffect, useState, useRef, useMemo } from "react";
 import * as THREE from "three";
@@ -663,6 +664,21 @@ function isValidInsideStorePosition(point, store) {
     return false;
 }
 
+/** What the customer must choose between (size, colour…) before a product goes in the cart. */
+const readActiveVariants = async (product) => {
+    try {
+        const response = await fetch(`${API_BASE_URL}/api/products/variants?product_id=${product.product_id}`, {
+            headers: { Accept: "application/json" },
+        });
+        const result = await response.json();
+        return (Array.isArray(result.data) ? result.data : [])
+            .filter((v) => Number(v.is_active) === 1)
+            .map((v) => ({ ...v, ...getProductPricing(v, product) }));
+    } catch {
+        return []; // the server still asks for a choice when one is needed
+    }
+};
+
 const readStoreAccess = async (storeId, token) => {
     const response = await fetch(`${API_BASE_URL}/api/mall/store/access?store_id=${storeId}`, {
         headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
@@ -1187,6 +1203,10 @@ const [showCart, setShowCart] = useState(false);
 const [showPlayerPanel, setShowPlayerPanel] = useState(false);
 const [productsError, setProductsError] = useState("");
 const [selectedProduct, setSelectedProduct] = useState(null);
+    const selectedProductRef = useRef(null);
+    useEffect(() => {
+        selectedProductRef.current = selectedProduct;
+    }, [selectedProduct]);
 const [selectedImageIndex, setSelectedImageIndex] = useState(0);
 const [selectedProductVariants, setSelectedProductVariants] = useState([]);
 const [selectedVariant, setSelectedVariant] = useState(null);
@@ -2838,6 +2858,10 @@ const exitStore = () => {
                                         setCartQuantity(1);
                                         setCartMessage("");
                                         setCartMessageType("");
+                                        readActiveVariants(product).then((variants) => {
+                                            // not when another product was opened meanwhile
+                                            if (selectedProductRef.current === product) setSelectedProductVariants(variants);
+                                        });
                                     }}
                                     style={{
                                         display: "flex",
