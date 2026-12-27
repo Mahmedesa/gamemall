@@ -1115,7 +1115,7 @@ foreach ($createdOrders as $createdOrder) {
             continue;
         }
 
-        $vendorId = (int) ($store['Vendors_com_id'] ?? 0);
+        $vendorId = StoreAccess::vendorFor($store);
 
         if ($vendorId <= 0) {
             continue;
@@ -1474,10 +1474,7 @@ public function cancelCustomerOrder(
                 );
 
             if (
-                !$store ||
-                (int) $store['Vendors_com_id']
-                !==
-                $vendorId
+                !StoreAccess::managesOrder($store, $order, $vendorId)
             ) {
                 throw new RuntimeException(
                     'You are not authorized to view this order',
@@ -1638,18 +1635,14 @@ return $order;
             );
         }
 
-        if (
-            (int) $store['Vendors_com_id']
-            !==
-            $vendorId
-        ) {
+        if (!StoreAccess::manages($store, $vendorId)) {
             throw new RuntimeException(
                 'You are not authorized to view this store orders',
                 403
             );
         }
 
-        return $this->order
+        $orders = $this->order
             ->where(
                 'store_id',
                 '=',
@@ -1660,6 +1653,17 @@ return $order;
                 'DESC'
             )
             ->get();
+
+        if (StoreAccess::owns($store, $vendorId)) {
+            return $orders;
+        }
+
+        $since = StoreAccess::leaseStart($storeId, $vendorId);
+
+        return array_values(array_filter(
+            $orders,
+            fn (array $order) => $order['created_at'] >= $since
+        ));
     }
 
     /*
@@ -1727,8 +1731,7 @@ public function updateOrderShipping(
         );
 
         if (
-            !$store ||
-            (int) $store['Vendors_com_id'] !== $vendorId
+            !StoreAccess::managesOrder($store, $order, $vendorId)
         ) {
             throw new RuntimeException(
                 'You are not authorized to update this order shipping',
@@ -2024,10 +2027,7 @@ $updatePayment->execute([
             );
 
         if (
-            !$store ||
-            (int) $store['Vendors_com_id']
-            !==
-            $vendorId
+            !StoreAccess::managesOrder($store, $order, $vendorId)
         ) {
             throw new RuntimeException(
                 'You are not authorized to update this order',

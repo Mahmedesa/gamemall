@@ -149,23 +149,22 @@ public function listByProduct(
             p.product_name_ar,
             p.product_name_en,
             p.store_id,
-            s.shop_name
+            s.shop_name,
+            s.Vendors_com_id
         FROM shop_vendors_products p
         INNER JOIN shop_vendors_stores s
             ON s.store_id = p.store_id
         WHERE p.product_id = ?
-          AND s.Vendors_com_id = ?
         LIMIT 1
     ");
 
     $productStmt->execute([
-        $productId,
-        $vendorId
+        $productId
     ]);
 
     $product = $productStmt->fetch(PDO::FETCH_ASSOC);
 
-    if (!$product) {
+    if (!$product || !StoreAccess::manages($product, $vendorId)) {
         throw new RuntimeException(
             'Product not found or you do not own this product',
             404

@@ -181,7 +181,7 @@ public function show(array $authUser, int $storeId): array
         throw new RuntimeException('Store not found', 404);
     }
 
-    if ((int) $store['Vendors_com_id'] !== $vendorId) {
+    if (!StoreAccess::manages($store, $vendorId)) {
         throw new RuntimeException(
             'You are not authorized to access this store',
             403
@@ -297,11 +297,17 @@ $storeData = [
             );
         }
 
-        if ((int) $store['Vendors_com_id'] !== $vendorId) {
+        if (!StoreAccess::manages($store, $vendorId)) {
             throw new RuntimeException(
                 'You are not authorized to modify this store',
                 403
             );
+        }
+
+        // A tenant changes the name and the logo, which go back to the unit's
+        // own when the lease ends. Everything else belongs to the mall.
+        if (!StoreAccess::owns($store, $vendorId)) {
+            $data = array_intersect_key($data, ['shop_name' => 1, 'shop_logo' => 1]);
         }
 
         $updateData = [];
