@@ -132,7 +132,7 @@ export default function TryOnPanel({ product, profile, user, onClose, onSaved })
                     background: "radial-gradient(ellipse at 50% 40%, #f6f7fb 0%, #dfe2ea 55%, #c4c8d4 100%)",
                 }}
             >
-                <Canvas camera={{ position: [0, 1.1, 3.2], fov: 35 }} shadows>
+                <Canvas camera={{ position: [0, 1.1, 3.7], fov: 35 }} shadows>
                     <hemisphereLight args={["#ffffff", "#b9bfcc", 0.9]} />
                     <directionalLight position={[1.5, 3, 4]} intensity={1.8} />
                     <directionalLight position={[-3, 2.5, 1]} intensity={0.7} />
@@ -156,7 +156,7 @@ export default function TryOnPanel({ product, profile, user, onClose, onSaved })
                         enablePan={false}
                         minDistance={1.2}
                         maxDistance={5}
-                        target={[0, 0.95, 0]}
+                        target={[0, 0.9, 0]}
                         minPolarAngle={0.35}
                         maxPolarAngle={Math.PI / 1.9}
                         autoRotate={idle.spin}

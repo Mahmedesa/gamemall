@@ -1,7 +1,10 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import WalkEdges from "../Componant/Mall/WalkEdges";
-import { DOOR_RANGE, ESCALATORS, RIDE_SPEED, doorDistance, isWalkable, shopPlacement, worldToStoreLocal } from "../Componant/Mall/mallPlan";
+import { DOOR_RANGE, ESCALATORS, INSIDE_DOOR, RIDE_SPEED, atMainDoor, doorDistance, isWalkable, nearestFree, shopPlacement, worldToStoreLocal } from "../Componant/Mall/mallPlan";
+import { forgetPlace, keepPlace, readPlace } from "../Componant/Mall/savedPlace";
+import ExitDoor from "../Componant/Mall/ExitDoor";
+import LoadingScreen from "../Componant/LoadingScreen";
 import { Suspense, useEffect, useState, useRef, useMemo } from "react";
 import * as THREE from "three";
 
@@ -34,13 +37,12 @@ import { API_ROOT, SERVER_ROOT } from "../Api/serverBase";
 import VoiceChat from "../Componant/Mall/VoiceChat";
 import useMallSound from "../Componant/Mall/useMallSound";
 import MallAdvertisements from "../Componant/Mall/MallAdvertisements";
-import OtherPlayers, { useMallPresence } from "../Componant/Mall/OtherPlayers";
+import OtherPlayers, { isPlayerAt, useMallPresence } from "../Componant/Mall/OtherPlayers";
 
 
 
 // The customer starts outside the door and walks into the mall on their own.
 const MALL_ENTRANCE_SPAWN = [0, 0, -65];
-const MALL_ENTRANCE_INSIDE = [0, 0, -51]; // must stay > -56.8 for the walking area (mallPlan.js)
 const INTRO_JOYSTICK = { x: 0, z: -1 };    // same input as the touch joystick: straight ahead
 const INTRO_TIMEOUT = 14;                  // seconds, then the avatar is placed inside
 
@@ -226,7 +228,31 @@ const LOOK_PER_HEIGHT = Math.PI * 1.1;  // radians for a move as long as the pic
 const EDGE_ZONE = 0.12;                 // while walking, the camera keeps turning near the left / right edge
 const EDGE_TURN = 1.5;                  // radians per second at the very edge
 
-function CameraFollower({ avatarMeshRef, controlsRef, isInsideStore = false, activeStore = null, isRiding = false }) {
+const MIN_DISTANCE = 2;
+
+/**
+ * How far the camera can go from `from` along `dir` before a side, the back or the ceiling
+ * of the shop. The front is open: there it may stand outside and look in, as in the mall.
+ */
+function roomDistance(from, dir, store) {
+    const gap = 0.35;
+    const p = worldToStoreLocal([from.x, from.y, from.z], store);
+    const tip = worldToStoreLocal([from.x + dir.x, from.y, from.z + dir.z], store);
+    const along = (start, step, limit) => {
+        if (Math.abs(step) < 1e-6) return Infinity;
+        return Math.max(((step > 0 ? limit : -limit) - start) / step, 0);
+    };
+    const sides = Math.min(
+        along(p.x, tip.x - p.x, store.width / 2 - gap),
+        dir.y > 1e-6 ? (store.position[1] + (store.height || 5.5) - gap - from.y) / dir.y : Infinity
+    );
+    const toFront = tip.z > p.z;
+    // out of the front only when it is clear of the ends of the side walls
+    const toEnd = along(p.z, tip.z - p.z, store.depth / 2 + (toFront ? gap : -gap));
+    return Math.max(0.6, toFront && toEnd < sides ? Infinity : Math.min(sides, toEnd));
+}
+
+function CameraFollower({ avatarMeshRef, controlsRef, isInsideStore = false, activeStore = null, isRiding = false, followRef }) {
     const prevAvatarPos = useRef(null);
     const { scene, camera, gl } = useThree();
     const look = useRef({ yaw: 0, pitch: 0, x: null, y: null, edge: 0, last: 0 });
@@ -239,6 +265,7 @@ function CameraFollower({ avatarMeshRef, controlsRef, isInsideStore = false, act
     const allowedDist = useRef(null);
     const userActive = useRef(false);
     const settleFrames = useRef(0);
+    const zoomed = useRef(false);
 
     useEffect(() => {
         const controls = controlsRef.current;
@@ -246,20 +273,32 @@ function CameraFollower({ avatarMeshRef, controlsRef, isInsideStore = false, act
 
         // OrbitControls applies a wheel/pinch zoom on its next update(), so the new
         // distance is read a few frames after the gesture ends (see useFrame)
+        // only a zoom changes the wanted distance: turning while a wall holds the camera
+        // close must not make "close" the new distance
         const onStart = () => { userActive.current = true; };
-        const onEnd = () => { userActive.current = false; settleFrames.current = 6; };
+        const onEnd = () => {
+            userActive.current = false;
+            if (zoomed.current) settleFrames.current = 6;
+            zoomed.current = false;
+        };
+        const onWheel = () => { zoomed.current = true; };
+        const onTouch = (e) => { if (e.touches.length > 1) zoomed.current = true; };
+        const canvas = gl.domElement;
+        canvas.addEventListener("wheel", onWheel, { capture: true, passive: true });
+        canvas.addEventListener("touchmove", onTouch, { passive: true });
 
         controls.addEventListener("start", onStart);
         controls.addEventListener("end", onEnd);
 
         return () => {
+            canvas.removeEventListener("wheel", onWheel, { capture: true });
+            canvas.removeEventListener("touchmove", onTouch);
             controls.removeEventListener("start", onStart);
             controls.removeEventListener("end", onEnd);
         };
-    }, [controlsRef]);
+    }, [controlsRef, gl]);
 
-    // The mouse turns the camera without holding a button. Standing in a shop it is left
-    // alone, so products can be pointed at and clicked. Dragging still works everywhere.
+    // The mouse turns the camera without holding a button, in the mall and in the shops.
     useEffect(() => {
         const canvas = gl.domElement;
         const l = look.current;
@@ -271,9 +310,8 @@ function CameraFollower({ avatarMeshRef, controlsRef, isInsideStore = false, act
 
         const onMove = (e) => {
             if (e.pointerType !== "mouse") return;
-            const walking = (avatarMeshRef.current?.userData.speed || 0) > 0.1;
             // buttons: OrbitControls is dragging
-            if (e.buttons || (isInsideStore && !walking)) {
+            if (e.buttons) {
                 onLeave();
                 return;
             }
@@ -301,7 +339,7 @@ function CameraFollower({ avatarMeshRef, controlsRef, isInsideStore = false, act
             canvas.removeEventListener("pointerleave", onLeave);
             onLeave();
         };
-    }, [gl, avatarMeshRef, isInsideStore]);
+    }, [gl]);
 
     // turns the camera around the avatar by what the mouse asked for since the last frame
     const applyLook = (controls, delta) => {
@@ -312,11 +350,13 @@ function CameraFollower({ avatarMeshRef, controlsRef, isInsideStore = false, act
             l.yaw += l.edge * EDGE_TURN * delta;
         }
 
-        // on the escalator the camera swings behind the avatar, unless the customer looks around
-        if (isRiding && !userActive.current && performance.now() - l.last > 600) {
+        // on the escalator the camera swings behind the avatar, and while another device leads
+        // it looks where that one looks, unless the customer looks around here
+        const lead = isRiding ? avatar.rotation.y : followRef.current?.view;
+        if (typeof lead === "number" && !userActive.current && performance.now() - l.last > 600) {
             const offset = camera.position.clone().sub(controls.target);
-            const turn = avatar.rotation.y + Math.PI - Math.atan2(offset.x, offset.z);
-            l.yaw = Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, delta * 1.2);
+            const turn = lead + Math.PI - Math.atan2(offset.x, offset.z);
+            l.yaw = Math.atan2(Math.sin(turn), Math.cos(turn)) * (isRiding ? Math.min(1, delta * 1.2) : 0.35);
         }
 
         if (Math.abs(l.yaw) < 1e-5 && Math.abs(l.pitch) < 1e-5) return;
@@ -334,60 +374,29 @@ function CameraFollower({ avatarMeshRef, controlsRef, isInsideStore = false, act
         camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(spherical));
     };
 
-    // inside a store: look down a bit more and stay closer, so counters and shelves
-    // don't stand between the camera and the avatar, AND stand the camera on the shop's
-    // door side (store-local +Z is the entrance) looking in: the orbit angle kept from
-    // the mall view could sit on the inner side, looking out through the single-sided
-    // walls at the plaza (looks like you are still outside). The mall view comes back on exit.
+    // a shop is entered like the mall: right behind the avatar, facing the way it faces
+    const standBehind = (controls) => {
+        const avatar = avatarMeshRef.current;
+        const { x, y, z } = avatar.position;
+        const yaw = avatar.rotation.y || 0;
+        controls.target.set(x, y + 1.2, z);
+        camera.position.set(x - Math.sin(yaw) * START_BEHIND, y + START_HEIGHT, z - Math.cos(yaw) * START_BEHIND);
+        desiredDist.current = camera.position.distanceTo(controls.target);
+        allowedDist.current = desiredDist.current;
+        prevAvatarPos.current = avatar.position.clone();
+    };
+
+    const storeId = isInsideStore ? activeStore?.storeId : null;
+
     useEffect(() => {
         const controls = controlsRef.current;
         if (!controls) return;
 
-        if (isInsideStore) {
-            controls.maxPolarAngle = 1.15;
-            controls.maxDistance = 6;
-            const rot = Number(activeStore?.rotation) || 0;
-            const cosR = Math.cos(rot), sinR = Math.sin(rot);
-            const spos = activeStore?.position || [0, 0, 0];
-            const halfW = Math.max(((Number(activeStore?.width) || 6) / 2) - 0.5, 0.5);
-            const halfD = (Number(activeStore?.depth) || 10) / 2;
-            const avatar = avatarMeshRef.current && avatarMeshRef.current.position;
-            const want = 4.6, camHeight = 3.2;
-            if (avatar) {
-                // Camera on the shop's door side (store-local +Z is the entrance), then
-                // clamped INSIDE the room (local |x| <= w/2-0.5, z <= depth/2-0.5) so it
-                // never sits in / behind the shopfront shell: the shop interior always
-                // stays in view, and walking deeper pulls the camera in with the avatar.
-                const wx = avatar.x + sinR * want;
-                const wz = avatar.z + cosR * want;
-                const dx = wx - spos[0], dz = wz - spos[2];
-                let lx = dx * cosR - dz * sinR;
-                let lz = dx * sinR + dz * cosR;
-                lx = Math.max(-halfW, Math.min(halfW, lx));
-                lz = Math.max(-halfD + 0.7, Math.min(halfD - 0.5, lz));
-                controls.object.position.set(
-                    spos[0] + lx * cosR + lz * sinR,
-                    (avatar.y || 0) + camHeight,
-                    spos[2] - lx * sinR + lz * cosR
-                );
-                controls.target.set(avatar.x, (avatar.y || 0) + 1.2, avatar.z);
-                prevAvatarPos.current = avatar.clone();
-            } else {
-                const d = controls.object.position.distanceTo(controls.target);
-                const w2 = Math.min(Math.max(d, 4), 6.5);
-                controls.object.position.sub(controls.target).setLength(w2).add(controls.target);
-            }
-            desiredDist.current = want;
-            allowedDist.current = want;
-            userActive.current = false;
-            settleFrames.current = 0;
-        } else {
-            controls.maxPolarAngle = Math.PI / 2.05;
-            controls.maxDistance = 12;
-        }
-
+        // in a small shop the wall behind may be closer than the mall's nearest zoom
+        controls.minDistance = storeId ? 0.9 : MIN_DISTANCE;
+        if (storeId && avatarMeshRef.current) standBehind(controls);
         controls.update();
-    }, [isInsideStore, controlsRef, activeStore]);
+    }, [storeId, controlsRef]);
 
     // true for things the camera may look through: the avatar itself,
     // hidden objects, glass and other see-through materials, lines and sprites
@@ -438,8 +447,9 @@ function CameraFollower({ avatarMeshRef, controlsRef, isInsideStore = false, act
                     desiredDist.current = camera.position.distanceTo(controls.target);
                     allowedDist.current = desiredDist.current;
                 }
-            } else if (!userActive.current && !isInsideStore) {
-                const minDist = controls.minDistance || 2;
+            } else if (!userActive.current) {
+                // a shelf seen from inside is invisible, so there the camera need not come nearer
+                const minDist = isInsideStore ? 1.7 : MIN_DISTANCE;
 
                 // occlusion check is costly (recursive raycast), so every 4 frames
                 frameCount.current += 1;
@@ -475,41 +485,17 @@ function CameraFollower({ avatarMeshRef, controlsRef, isInsideStore = false, act
             // first frame: start right behind the avatar, facing the way it faces
             // (the canvas camera starts at [0, 6, 14], about 60 m from the entrance
             // spawn, and that distance used to become the kept zoom distance)
-            const yaw = avatarMeshRef.current.rotation.y || 0;
-            controls.target.set(currentPos.x, currentPos.y + 1.2, currentPos.z);
-            camera.position.set(
-                currentPos.x - Math.sin(yaw) * START_BEHIND,
-                currentPos.y + START_HEIGHT,
-                currentPos.z - Math.cos(yaw) * START_BEHIND
-            );
-            desiredDist.current = camera.position.distanceTo(controls.target);
-            allowedDist.current = desiredDist.current;
-
+            standBehind(controls);
             controls.update();
         }
 
         prevAvatarPos.current = currentPos.clone();
 
-        // Inside a store: keep the orbit camera inside the room (drag-rotate can never
-        // swing it out through the single-sided walls into the plaza void).
+        // the shop's walls are single-sided: the camera may never be behind one
         if (isInsideStore && activeStore) {
-            const rot = Number(activeStore.rotation) || 0;
-            const cosR = Math.cos(rot), sinR = Math.sin(rot);
-            const spos = activeStore.position || [0, 0, 0];
-            const halfW = Math.max(((Number(activeStore.width) || 6) / 2) - 0.45, 0.45);
-            const halfD = Math.max(((Number(activeStore.depth) || 10) / 2) - 0.45, 0.45);
-            const cam = controls.object.position;
-            const dx = cam.x - spos[0], dz = cam.z - spos[2];
-            const lx = dx * cosR - dz * sinR;
-            const lz = dx * sinR + dz * cosR;
-            const clx = Math.max(-halfW, Math.min(halfW, lx));
-            const clz = Math.max(-halfD, Math.min(halfD, lz));
-            if (clx !== lx || clz !== lz) {
-                cam.x = spos[0] + clx * cosR + clz * sinR;
-                cam.z = spos[2] - clx * sinR + clz * cosR;
-            }
-            const maxY = ((Number(activeStore.height) || 5.5) - 0.45);
-            cam.y = Math.max(1.3, Math.min(maxY, cam.y));
+            const offset = camera.position.clone().sub(controls.target);
+            const room = roomDistance(controls.target, offset.clone().normalize(), activeStore);
+            if (offset.length() > room) camera.position.copy(controls.target).add(offset.setLength(room));
         }
     });
 
@@ -532,6 +518,7 @@ function EscalatorController({ isTransitioning, path, avatarMeshRef, onComplete 
         // past the end: arrived, only waiting for the page to hear of it
         if (!isTransitioning || !mesh || !path || next.current >= path.length) return;
 
+        mesh.userData.drivenAt = performance.now();
         const delta = Math.min(frameDelta, 0.25);
         const pos = mesh.position;
         let left = RIDE_SPEED * delta;
@@ -617,10 +604,13 @@ function isInsideInteriorObstacle(point, store, layout) {
         const r = Number(item.rotation_y) || 0;
         const ox = dx * Math.cos(r) - dz * Math.sin(r);
         const oz = dx * Math.sin(r) + dz * Math.cos(r);
+        // the boards of a shelf stick out of its box, on the front (StoreInterior)
+        const boards = String(item.item_type || "").toLowerCase() === "shelf" ? Math.min(d, 0.8) / 2 : 0;
 
         if (
             Math.abs(ox) <= w / 2 + AVATAR_RADIUS_INDOOR &&
-            Math.abs(oz) <= d / 2 + AVATAR_RADIUS_INDOOR
+            oz >= -d / 2 - AVATAR_RADIUS_INDOOR &&
+            oz <= d / 2 + boards + AVATAR_RADIUS_INDOOR
         ) {
             return true;
         }
@@ -671,8 +661,16 @@ function isValidInsideStorePosition(point, store) {
     return false;
 }
 
-function getStoreEntrancePosition(store, inside = true) {
-    const entranceOffset = store.depth / 2 + (inside ? -1.5 : 1.5);
+const readStoreAccess = async (storeId, token) => {
+    const response = await fetch(`${API_BASE_URL}/api/mall/store/access?store_id=${storeId}`, {
+        headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+    });
+    const result = await response.json();
+    return response.ok && result.success ? result.data : null;
+};
+
+function getStoreEntrancePosition(store, inside = true, steps = 1.5) {
+    const entranceOffset = store.depth / 2 + (inside ? -steps : steps);
 
     const localPosition = new THREE.Vector3(
         0,
@@ -749,7 +747,8 @@ function MallScene({
     onIntroComplete,
     avatarCustomization,
     isInsideStore,
-    avatarStartPosition,
+    start,
+    followRef,
     onProductSelect,
     onLayoutLoaded,
     onProductsLoaded,
@@ -767,8 +766,9 @@ function MallScene({
             <AtriumRailing />
             <WalkEdges groundStores={groundStores} secondStores={secondStores} />
 
-            <GroundFloor stores={groundStores} />
-            <SecondFloor stores={secondStores} />
+            {/* the shop the visitor is in is drawn by StoreInterior, with an open front */}
+            <GroundFloor stores={groundStores.filter((s) => !isInsideStore || s.storeId !== activeStore?.storeId)} />
+            <SecondFloor stores={secondStores.filter((s) => !isInsideStore || s.storeId !== activeStore?.storeId)} />
 
             {isInsideStore && activeStore && (
     <StoreInterior
@@ -795,7 +795,10 @@ function MallScene({
             <OtherPlayers players={otherPlayers} />
 
             <Avatar 
-    position={avatarStartPosition}
+    position={start.position}
+                rotation={start.rotation}
+                followRef={followRef}
+                walksIn={introActive}
                 isTransitioning={isTransitioning}
                 onPositionUpdate={onAvatarMove}
                 canMove={canMove}
@@ -809,6 +812,7 @@ function MallScene({
                 isInsideStore={isInsideStore}
                 activeStore={activeStore}
                 isRiding={isTransitioning}
+                followRef={followRef}
             />
 
             <EscalatorController
@@ -821,7 +825,7 @@ function MallScene({
             <IntroWalkController
                 active={introActive}
                 avatarMeshRef={avatarMeshRef}
-                target={MALL_ENTRANCE_INSIDE}
+                target={INSIDE_DOOR}
                 onComplete={onIntroComplete}
             />
 
@@ -1126,7 +1130,7 @@ const playerButtonStyle = {
 
 export default function Mall() {
     
-    const { token, user, refreshUser } = useAuth();
+    const { token, user, refreshUser, logout } = useAuth();
     const vendorBlocked = vendorStatus(user) !== "active";
 
     // an admin may have decided since this vendor signed in
@@ -1136,6 +1140,7 @@ export default function Mall() {
 
     // التحقق هل المستخدم vendor ولديه محل مرتبط أم لا
 const isVendor = user?.role === "vendor" || user?.is_vendor; 
+const visitorKind = !token ? "guest" : isVendor || user?.account_type === "vendor" ? "vendor" : "customer";
 const vendorStoreId = user?.store_id; // أو المعرف الخاص بمحله
 
     const [groundStores, setGroundStores] = useState([]);
@@ -1155,7 +1160,12 @@ const vendorStoreId = user?.store_id; // أو المعرف الخاص بمحله
     const [isIntroWalking, setIsIntroWalking] = useState(true);
     // the browser dropped the 3D picture (WebGL context); a message shows until it is back
     const [is3DLost, setIs3DLost] = useState(false);
-    const [avatarStartPosition] = useState(MALL_ENTRANCE_SPAWN);
+    // where the visit starts: the main door, or where the visitor stood last (null: not known yet)
+    const [start, setStart] = useState(null);
+    const [isReady, setIsReady] = useState(false);
+    const [atDoor, setAtDoor] = useState(false);
+    const justEntered = useRef(false); // the shelves are not known yet, see below
+    const followRef = useRef(null); // the place of my other device while that one leads
 const [avatarPos, setAvatarPos] = useState(MALL_ENTRANCE_SPAWN);
 
     const [avatarCustomization, setAvatarCustomization] =
@@ -1215,9 +1225,26 @@ const [rentalRequest, setRentalRequest] = useState(null);
     // other customers in the same place (the mall, or the same store), web and app
     const otherPlayers = useMallPresence({
         token,
-        enabled: !!token && (user?.account_type || "customer") === "customer",
+        enabled: !!start && !!token && (user?.account_type || "customer") === "customer",
         avatarRef: avatarMeshRef,
         scene: isInsideStore && activeStore ? `store:${activeStore.storeId}` : "mall",
+        followRef,
+        canFollow: !isIntroWalking && !isTransitioning && !atDoor && !selectedProduct && !showTryOn
+            && !showCustomizer && !showCart && !showMyOrders && !(activeStore && !isInsideStore),
+        getView: () => {
+            const c = controlsRef.current;
+            return c ? Math.atan2(c.target.x - c.object.position.x, c.target.z - c.object.position.z) : null;
+        },
+        onScene: (me) => {
+            const store = storesRef.current.find((s) => `store:${s.storeId}` === me.scene);
+            if (me.scene !== "mall" && !store) return;
+            avatarMeshRef.current?.position.set(me.x, me.y, me.z);
+            setNearbyStore(null);
+            setNearEscalator(null);
+            if (!store) setAvatarCustomization((p) => withoutTryOn(p));
+            setActiveStore(store || null);
+            setIsInsideStore(!!store);
+        },
     });
     const controlsRef = useRef(null);
 
@@ -1381,10 +1408,32 @@ const canMove = useMemo(() => {
 
     // while the avatar walks in, only the corridor through the door is open
     const canMoveNow = useMemo(() => {
+        if (atDoor) return () => false;
         if (!isIntroWalking) return canMove;
 
         return (p) => Math.abs(p[0]) <= 8 && p[2] >= -85 && p[2] <= -45;
-    }, [isIntroWalking, canMove]);
+    }, [isIntroWalking, canMove, atDoor]);
+
+    // the shelves of a shop arrive after the avatar: step out of one that landed on it
+    useEffect(() => {
+        const mesh = avatarMeshRef.current;
+        if (!mesh || !isInsideStore || !storeLayout || followRef.current) return;
+        const here = [mesh.position.x, mesh.position.y, mesh.position.z];
+        const free = (p) => canMove(p) && !isPlayerAt(p);
+
+        if (justEntered.current) {
+            // in from the door, 3 m at most, and not past the first counter or shelf
+            justEntered.current = false;
+            const steps = [1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3].map((d) => getStoreEntrancePosition(activeStore, true, d));
+            const blocked = steps.findIndex((p) => !free(p));
+            const spot = blocked === -1 ? steps.at(-1) : steps[blocked - 1];
+            if (spot) {
+                mesh.position.set(...spot);
+                return;
+            }
+        }
+        if (!canMove(here)) mesh.position.set(...nearestFree(here, free));
+    }, [canMove, isInsideStore, storeLayout]);
     /*
      * بروفايل الأفاتار: نسخة المتصفح + نسخة السيرفر (GET /api/customer/avatar)،
      * والأحدث (updatedAt) هو اللي بيكسب، زي تطبيق الموبايل بالظبط.
@@ -1422,7 +1471,10 @@ const { audioRef, isMusicEnabled, setIsMusicEnabled } = useMallSound(
 );
 
     /* Fetch Stores */
-    useEffect(() => {        const fetchAllStores = async () => {
+    useEffect(() => {
+        let alive = true;
+
+        const fetchAllStores = async () => {
             try {
                 const [res1, res2] = await Promise.all([
                     fetch(`${API_BASE_URL}/api/mall/floor?floor_id=1`),
@@ -1433,16 +1485,77 @@ const { audioRef, isMusicEnabled, setIsMusicEnabled } = useMallSound(
                 const result2 = await res2.json();
 
                 if (result1.success && result2.success) {
-                    setGroundStores((result1.data?.stores || []).map(mapApiStore));
-                    setSecondStores((result2.data?.stores || []).map(mapApiStore));
+                    const ground = (result1.data?.stores || []).map(mapApiStore);
+                    const second = (result2.data?.stores || []).map(mapApiStore);
+                    if (alive) {
+                        setGroundStores(ground);
+                        setSecondStores(second);
+                    }
+                    return [...ground, ...second];
                 }
             } catch (err) {
                 console.error("API Error:", err);
             }
+            return [];
         };
 
-        fetchAllStores();
+        const begin = async () => {
+            const [stores, place] = await Promise.all([fetchAllStores(), readPlace(token, user)]);
+            if (!alive) return;
+
+            const outside = () => setStart({ position: MALL_ENTRANCE_SPAWN, rotation: 0 });
+            if (!place) return outside();
+
+            let position = [Number(place.x) || 0, Number(place.y) || 0, Number(place.z) || 0];
+            let rotation = Number(place.rot_y) || 0;
+
+            if (place.scene !== "mall") {
+                const store = stores.find((s) => `store:${s.storeId}` === place.scene);
+                if (!store) return outside();
+
+                const access = await readStoreAccess(store.storeId, token).catch(() => null);
+                if (!alive) return;
+
+                if (access?.can_enter) {
+                    setActiveStore({ ...store, canEnter: true });
+                    setIsInsideStore(true);
+                } else {
+                    position = getStoreEntrancePosition(store, false);
+                    rotation = store.rotation;
+                }
+            } else {
+                position = nearestFree(position, (p) => isWalkable(p, stores));
+                // closed on the way in or out: not back into the "leave the mall?" question
+                if (position[2] < -54) {
+                    position = INSIDE_DOOR;
+                    rotation = 0;
+                }
+            }
+
+            setAvatarPos(position);
+            setIsIntroWalking(false);
+            setStart({ position, rotation });
+        };
+
+        begin();
+        return () => {
+            alive = false;
+        };
+        // once per visit: a changed user object must not move the avatar back
     }, []);
+
+    // vendors have no place on the server: this browser remembers it
+    useEffect(() => {
+        if (!start || !token) return undefined;
+        const save = () => {
+            const mesh = avatarMeshRef.current;
+            if (!mesh) return;
+            const { x, y, z } = mesh.position;
+            keepPlace(user, { scene: isInsideStore && activeStore ? `store:${activeStore.storeId}` : "mall", x, y, z, rot_y: mesh.rotation.y });
+        };
+        const timer = setInterval(save, 2000);
+        return () => clearInterval(timer);
+    }, [start, token, user, isInsideStore, activeStore]);
 
 
     useEffect(() => {
@@ -1498,10 +1611,15 @@ const { audioRef, isMusicEnabled, setIsMusicEnabled } = useMallSound(
 
     /* Minimap position sync (throttled, not per-frame, to avoid perf hit) */
     useEffect(() => {
+        let shownSince = 0;
         const interval = setInterval(() => {
             if (avatarMeshRef.current) {
                 const p = avatarMeshRef.current.position;
                 setAvatarPos([p.x, p.y, p.z]);
+                // the loading picture goes when the avatar is there with its clothes on,
+                // or when those take too long
+                shownSince ||= performance.now();
+                if (avatarMeshRef.current.userData.dressed || performance.now() - shownSince > 10000) setIsReady(true);
             }
         }, 150);
 
@@ -1512,15 +1630,21 @@ const { audioRef, isMusicEnabled, setIsMusicEnabled } = useMallSound(
     const handleAvatarMove = (avatarPos, meshRef) => {
         avatarMeshRef.current = meshRef;
 
-        if (isTransitioning || isIntroWalking) return;
+        if (isTransitioning || isIntroWalking || atDoor) return;
 
         if (isInsideStore && activeStore) {
+            if (followRef.current) return; // the leading device says when it leaves
             const local = worldToStoreLocal(avatarPos, activeStore);
             if (local.z > activeStore.depth / 2 + 0.3) exitStore();   // walked out of the door
             return;
         }
 
         const [ax, ay, az] = avatarPos;
+
+        if (atMainDoor(avatarPos) && !followRef.current) {
+            setAtDoor(true);
+            return;
+        }
 
         const PROXIMITY_THRESHOLD = 2.5;
 
@@ -1579,6 +1703,33 @@ const { audioRef, isMusicEnabled, setIsMusicEnabled } = useMallSound(
 
         setNearbyStore(closestStore);
     };
+    // the customer did something here that moves the avatar: this device leads now
+    const takeLead = () => {
+        followRef.current = null;
+        if (avatarMeshRef.current) avatarMeshRef.current.userData.drivenAt = performance.now();
+    };
+
+    const placeAvatar = (position, rotation) => {
+        const mesh = avatarMeshRef.current;
+        if (mesh) {
+            mesh.position.set(position[0], position[1], position[2]);
+            mesh.rotation.y = rotation;
+        }
+        setAvatarPos(position);
+        takeLead();
+    };
+
+    const stayInMall = () => {
+        placeAvatar(INSIDE_DOOR, 0);
+        setAtDoor(false);
+    };
+
+    const leaveMall = async () => {
+        if (visitorKind === "customer") await logout(); // the server forgets the place too
+        else forgetPlace(user);
+        window.location.replace(visitorKind === "vendor" ? "/vendor" : "/");
+    };
+
 const checkStoreAccess = async (store) => {
     // a rental request belongs to the store it was sent for
     setRentalRequest(null);
@@ -1736,17 +1887,8 @@ const loadStoreReviews = async (storeId) => {
     const enterStore = (store) => {
     if (!store) return;
 
-    const entrancePosition = getStoreEntrancePosition(store, true);
-
-    if (avatarMeshRef.current) {
-        avatarMeshRef.current.position.set(
-            entrancePosition[0],
-            entrancePosition[1],
-            entrancePosition[2]
-        );
-    }
-
-    setAvatarPos(entrancePosition);
+    placeAvatar(getStoreEntrancePosition(store, true), store.rotation + Math.PI);
+    justEntered.current = true;
 
     setActiveStore(store);
     setIsInsideStore(true);
@@ -1761,20 +1903,7 @@ const exitStore = () => {
     // a tried-on product is worn for this store visit only
     setAvatarCustomization((p) => withoutTryOn(p));
 
-    const exitPosition = getStoreEntrancePosition(
-        activeStore,
-        false
-    );
-
-    if (avatarMeshRef.current) {
-        avatarMeshRef.current.position.set(
-            exitPosition[0],
-            exitPosition[1],
-            exitPosition[2]
-        );
-    }
-
-    setAvatarPos(exitPosition);
+    placeAvatar(getStoreEntrancePosition(activeStore, false), activeStore.rotation);
 
     setIsInsideStore(false);
     setActiveStore(null);
@@ -1783,7 +1912,7 @@ const exitStore = () => {
 };
 
     const triggerAction = () => {
-        if (isTransitioning) return;
+        if (isTransitioning || atDoor) return;
 
         // inside a store E leaves it (same as the "خروج من المحل" button)
         if (isInsideStore && activeStore) {
@@ -1792,6 +1921,7 @@ const exitStore = () => {
         }
 
         if (nearEscalator) {
+            takeLead();
             setIsTransitioning(true);
             setRidePath(nearEscalator.path);
         } else if (nearbyStore) {
@@ -1808,7 +1938,7 @@ const exitStore = () => {
 
         window.addEventListener("keydown", handleKeyDown);
         return () => window.removeEventListener("keydown", handleKeyDown);
-    }, [nearEscalator, nearbyStore, isTransitioning, isInsideStore, activeStore]);
+    }, [nearEscalator, nearbyStore, isTransitioning, isInsideStore, activeStore, atDoor]);
 
     useEffect(() => {
     if (!activeStore?.storeId || isInsideStore) return;
@@ -1908,6 +2038,9 @@ const exitStore = () => {
             }}
         >
 
+            {!isReady && !is3DLost && <LoadingScreen over />}
+            {atDoor && <ExitDoor kind={visitorKind} onLeave={leaveMall} onStay={stayInMall} />}
+
             <audio
     ref={audioRef}
     preload="auto"
@@ -1981,7 +2114,7 @@ const exitStore = () => {
         </div>
     </div>
 )}
-            {isMobile && !isIntroWalking && !selectedProduct && !showPlayerPanel && <VirtualJoystick onMove={setJoystickInput} />}
+            {isMobile && !isIntroWalking && !atDoor && !selectedProduct && !showPlayerPanel && <VirtualJoystick onMove={setJoystickInput} />}
 
             {/* On phone widths the minimap is hidden while a panel/product is open
                 (and inside stores) so it never overlaps the HUD / exit buttons. */}
@@ -3400,7 +3533,7 @@ const exitStore = () => {
                     suspended while they load, and in dev (StrictMode) React then runs the canvas
                     clean-up again when the page comes back: WebGL is lost and the mall stays white. */}
                 <Suspense fallback={null}>
-                <MallScene
+                {start && <MallScene
                     groundStores={groundStores}
                     secondStores={secondStores}
                     onAvatarMove={handleAvatarMove}
@@ -3422,7 +3555,8 @@ const exitStore = () => {
                    
                     avatarCustomization={avatarCustomization}
                     isInsideStore={isInsideStore}
-                    avatarStartPosition={avatarStartPosition} 
+                    start={start}
+                    followRef={followRef}
                     otherPlayers={otherPlayers}
                     
                     onLayoutLoaded={setStoreLayout}
@@ -3436,7 +3570,7 @@ const exitStore = () => {
     setCartQuantity(1);
     setCartMessage("");
     setCartMessageType("");
-}}        />
+}}        />}
                 </Suspense>
 
                 <OrbitControls
@@ -3448,8 +3582,7 @@ const exitStore = () => {
                     enablePan={false}
                     minPolarAngle={0.1}
                     maxPolarAngle={Math.PI / 2.05}
-                    minDistance={2}
-                    maxDistance={isInsideStore ? 6 : 12}
+                    maxDistance={12}
                 />
             </Canvas>
 

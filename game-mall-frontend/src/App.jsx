@@ -5,6 +5,7 @@ import Home from "./Pages/home/Home";
 import NotFound from "./Pages/home/NotFound";
 import Login from "./Pages/auth/Login";
 import Register from "./Pages/auth/Register";
+import LoadingScreen from "./Componant/LoadingScreen";
 import ApprovedVendor from "./Componant/Vendor/ApprovedVendor";
 
 // The mall and vendor pages (and the 3D code they use) load only when opened,
@@ -19,16 +20,11 @@ const AddAdvertisement = lazy(() => import("./Pages/vendor/AddAdvertisement"));
 const AvatarPage = lazy(() => import("./Pages/AvatarPage"));
 const VendorApprovals = lazy(() => import("./Pages/admin/VendorApprovals"));
 
-const pageLoading = (
-    <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#0b0f1a", color: "#9ca3af", fontFamily: "sans-serif" }}>
-        Loading...
-    </div>
-);
 
 function App() {
     return (
         <BrowserRouter>
-            <Suspense fallback={pageLoading}>
+            <Suspense fallback={<LoadingScreen />}>
             <Routes>
 
                 {/* Public */}
