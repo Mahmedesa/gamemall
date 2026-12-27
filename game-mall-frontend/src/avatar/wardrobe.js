@@ -13,7 +13,7 @@ const ALL = ["Torso", "Pelvis", "UpperArm", "ForeArm", "UpLeg", "Leg"];
 
 const CATALOG = {
     male_casualsuit01: { kind: "full", covers: ALL },
-    female_casualsuit01: { kind: "full", covers: ["Torso", "Pelvis", "UpperArm", "UpLeg", "Leg"] },
+    female_casualsuit01: { kind: "full", covers: ["Torso", "Pelvis", "UpLeg", "Leg"] }, // short sleeves: the arm stays
     shoes01: { kind: "shoes", covers: ["Foot"] },
     shoes02: { kind: "shoes", covers: ["Foot"] },
     short02: { kind: "hair", covers: [] },
@@ -21,7 +21,7 @@ const CATALOG = {
     ponytail01: { kind: "hair", covers: [] },
     long01: { kind: "hair", covers: [] },
     bob01: { kind: "hair", covers: [] },
-    f_dress: { kind: "full", covers: ["Torso", "Pelvis", "UpLeg"] },
+    f_dress: { kind: "full", covers: ["Torso", "Sleeveless", "Pelvis", "UpLeg"] },
     f_abaya: { kind: "full", covers: ALL },
     f_skirt: { kind: "bottom", covers: ["Pelvis", "UpLeg"] },
     m_galabeya: { kind: "full", covers: ALL },
@@ -116,7 +116,8 @@ export function wornItems(profile) {
     return items.filter((w) => findItem(w.id));
 }
 
-/** Skin regions hidden under what is worn (body materials XC_Skin<Region>). */
+/** Skin regions hidden under what is worn (body materials XC_Skin<Region>).
+ * "Sleeveless" is no region: it keeps the skin round the armpits, which goes with the torso. */
 export function coveredRegions(items) {
     const set = new Set();
     for (const w of items) for (const r of findItem(w.id)?.covers || []) set.add(r);

@@ -1,4 +1,4 @@
-import { Component, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Component, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import { useAnimations, useGLTF } from "@react-three/drei";
 import * as THREE from "three";
@@ -6,6 +6,7 @@ import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js
 
 import { applyWeights, isFemale, solveBody } from "./bodyShape";
 import { standClip } from "./standPose";
+import { layerClothes, splitSkin, toMetres } from "./wornLayers";
 import { coveredRegions, kindOf, productIdOf, wornItems } from "./wardrobe";
 import { assetPathFor, getProduct } from "./avatarApi";
 import { assetUrl } from "./config";
@@ -70,13 +71,14 @@ function clearFace(mesh) {
     }
 }
 
-/** Hides body skin parts (materials XC_Skin<Region>) under clothes and tints the rest. */
+/** Hides body skin parts under clothes and tints the rest. */
 function dressSkin(skinMeshes, covered, skin) {
     for (const mesh of skinMeshes) {
+        const region = mesh.userData.xcRegion;
+        if (!region) continue;
+        // the skin round the armpits shows only where the arm is bare to the shoulder
+        mesh.visible = region === "Armholes" ? !covered.has("Torso") || covered.has("Sleeveless") : !covered.has(region);
         for (const m of ownMaterial(mesh)) {
-            const name = m.name || "";
-            if (!name.startsWith("XC_Skin")) continue;
-            mesh.visible = !covered.has(name.slice("XC_Skin".length));
             if (!m.userData.xcBaseColor) m.userData.xcBaseColor = m.color.clone();
             m.color.copy(skin ? tintFromHex(skin, 0.6) : m.userData.xcBaseColor);
         }
@@ -84,10 +86,8 @@ function dressSkin(skinMeshes, covered, skin) {
 }
 
 /** One garment / hair GLB, bound to the body skeleton. */
-function WornPart({ url, bones, anchor, weights, hex, isHair, isShoes, hairColor, onReady }) {
+function WornPart({ id, url, bones, inverses, anchor, weights, hex, isHair, hairColor, onReady, onMeshes }) {
     const gltf = useGLTF(url);
-
-    useEffect(() => onReady(url), [onReady, url]);
 
     const meshes = useMemo(() => {
         const copy = cloneSkinned(gltf.scene);
@@ -98,11 +98,20 @@ function WornPart({ url, bones, anchor, weights, hex, isHair, isShoes, hairColor
         for (const mesh of found) {
             const newBones = mesh.skeleton.bones.map((b) => bones.get(b.name) || b);
             mesh.skeleton = new THREE.Skeleton(newBones, mesh.skeleton.boneInverses);
+            toMetres(mesh, inverses);
             mesh.frustumCulled = false;
             mesh.castShadow = true;
+            ownMaterial(mesh);
         }
         return found;
-    }, [gltf, bones]);
+    }, [gltf, bones, inverses]);
+
+    // before the avatar shows: how it lies under and over the other clothes
+    useLayoutEffect(() => {
+        onMeshes(id, meshes);
+        onReady(url);
+        return () => onMeshes(id, null);
+    }, [onMeshes, onReady, id, url, meshes]);
 
     useEffect(() => {
         if (!anchor) return undefined;
@@ -122,16 +131,9 @@ function WornPart({ url, bones, anchor, weights, hex, isHair, isShoes, hairColor
             for (const m of ownMaterial(mesh)) {
                 if (!m.userData.xcBaseColor) m.userData.xcBaseColor = m.color.clone();
                 m.color.copy(color ? tintFromHex(color, isHair ? 0.85 : 1) : m.userData.xcBaseColor);
-                if (!isHair) {
-                    // clothes win the depth test where they touch the skin (no skin flicker through the cloth)
-                    m.polygonOffset = true;
-                    // and the trousers win over the socks, which are part of the shoes
-                    m.polygonOffsetFactor = isShoes ? -1 : -4;
-                    m.polygonOffsetUnits = isShoes ? -4 : -40;
-                }
             }
         }
-    }, [meshes, hex, isHair, isShoes, hairColor]);
+    }, [meshes, hex, isHair, hairColor]);
 
     return null;
 }
@@ -202,7 +204,7 @@ export default function XCityAvatarModel({ profile, assets, measure, isMovingRef
         return s;
     }, [gltf]);
 
-    const { bones, anchor, skinMeshes } = useMemo(() => {
+    const { bones, inverses, anchor, skinMeshes } = useMemo(() => {
         const map = new Map();
         let anchorNode = null;
         const skins = [];
@@ -213,7 +215,19 @@ export default function XCityAvatarModel({ profile, assets, measure, isMovingRef
                 skins.push(o);
             }
         });
-        return { bones: map, anchor: anchorNode, skinMeshes: skins };
+        for (const mesh of [...skins]) {
+            for (const part of splitSkin(mesh)) {
+                part.frustumCulled = false;
+                part.castShadow = true;
+                ownMaterial(part);
+                mesh.parent.add(part);
+                skins.push(part);
+            }
+        }
+        const rest = new Map();
+        const skeleton = skins[0]?.skeleton;
+        skeleton?.bones.forEach((b, i) => rest.set(b.name, skeleton.boneInverses[i]));
+        return { bones: map, inverses: rest, anchor: anchorNode, skinMeshes: skins };
     }, [scene]);
 
     const { weights, scale } = useMemo(() => solveBody(profile, measure), [profile, measure]);
@@ -265,33 +279,44 @@ export default function XCityAvatarModel({ profile, assets, measure, isMovingRef
         .filter(Boolean);
 
     // The skin under the clothes is hidden, so before they arrive only a head and hands would
-    // float there: the avatar appears once it is dressed. A part that fails counts as arrived.
+    // float there: the avatar appears once it is dressed, also after a change of clothes.
+    // A part that fails counts as arrived.
     const [arrived, setArrived] = useState([]);
     const [dressed, setDressed] = useState(false);
+    const worn = useRef(new Map());
+    const wornMeshes = useCallback((id, meshes) => {
+        if (meshes) worn.current.set(id, { kind: kindOf(id), meshes });
+        else worn.current.delete(id);
+        layerClothes([...worn.current.values()], skinMeshes);
+    }, [skinMeshes]);
     const partReady = useCallback((url) => setArrived((old) => (old.includes(url) ? old : [...old, url])), []);
-    if (!dressed && parts.every((w) => arrived.includes(w.url))) setDressed(true);
+    const asking = items.some((w) => productIdOf(w.id) && !extraUrls?.[w.id] && !(w.id in productUrls));
+    const complete = !asking && parts.every((w) => arrived.includes(w.url));
+    if (!dressed && complete) setDressed(true);
 
     useEffect(() => {
         if (dressed) onDressed?.();
     }, [dressed, onDressed]);
 
     return (
-        <group ref={group} scale={scale} visible={dressed}>
+        <group ref={group} scale={scale} visible={complete}>
             <primitive object={scene} />
             {anchor &&
                 parts.map((w) => (
                     <Quiet key={`${w.id}|${w.url}`} label={w.id} onFail={() => partReady(w.url)}>
                         <Suspense fallback={null}>
                             <WornPart
+                                id={w.id}
                                 url={w.url}
                                 bones={bones}
+                                inverses={inverses}
                                 anchor={anchor}
                                 weights={weights}
                                 hex={w.hex}
                                 isHair={kindOf(w.id) === "hair"}
-                                isShoes={kindOf(w.id) === "shoes"}
                                 hairColor={profile?.hairColor}
                                 onReady={partReady}
+                                onMeshes={wornMeshes}
                             />
                         </Suspense>
                     </Quiet>
