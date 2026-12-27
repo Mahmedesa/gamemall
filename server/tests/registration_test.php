@@ -525,8 +525,9 @@ try {
     $r = call('GET', '/api/user/vendors', null, $super);
     check('list shows every vendor, the newest first', $r['http'] === 200 && $r['data']['total'] === $vendors, $r);
     check('list has no password or security answer', !preg_match('/password|answer/i', json_encode($r['data'])));
+    $active = (int) row("SELECT COUNT(*) n FROM auth_accounts WHERE account_type = 'vendor' AND status = 'active'")['n'];
     $r = call('GET', '/api/user/vendors?status=active&per_page=2', null, $boss);
-    check('admin role lists active vendors in pages', $r['http'] === 200 && count($r['data']['vendors']) === 2 && $r['data']['total'] === 6, $r);
+    check('admin role lists active vendors in pages', $r['http'] === 200 && count($r['data']['vendors']) === 2 && $r['data']['total'] === $active, $r);
     $r = call('GET', '/api/user/vendors?status=rejected', null, $boss);
     check('rejected vendors can be listed', $r['data']['total'] === 1 && $r['data']['vendors'][0]['username'] === 'old.rejected', $r);
     check('unknown status refused', call('GET', '/api/user/vendors?status=x', null, $super)['http'] === 422);
