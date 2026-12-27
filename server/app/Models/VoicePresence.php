@@ -324,6 +324,7 @@ class VoicePresence
                 pos_z
             FROM voice_presence
             WHERE presence_id != :my_presence_id
+              AND customer_id != :my_customer_id
               AND mic_enabled = 1
               AND scope = :scope
               AND floor = :floor
@@ -338,6 +339,7 @@ class VoicePresence
 
         $stmt->execute([
             ':my_presence_id' => $presenceId,
+            ':my_customer_id' => $identity['customer_id'], // the same customer on a second device
             ':scope' => $myPresence['scope'],
             ':floor' => $myPresence['floor'],
             ':store_id' => $myPresence['store_id'],

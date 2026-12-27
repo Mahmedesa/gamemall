@@ -79,6 +79,11 @@ try {
     $check('only the customer close by, on the same floor and outside stores, is near', $near['count'] === 1 && (int) $near['customers'][0]['presence_id'] === $b, $near);
     $check('nobody is near for a presence that belongs to someone else', $voice->nearby($user(2), $a)['count'] === 0);
 
+    $twin = $voice->start(['session_id' => 799] + $user(1), $at(0, -50) + ['client_key' => $key(20)])['presence_id'];
+    $check('the same customer on a second device is not near themself', !in_array($twin, array_map('intval', array_column($voice->nearby($user(1), $a)['customers'], 'presence_id')), true)
+        && $code(fn() => $voice->sendSignal($user(1), $a, $twin, 'OFFER', ['x' => 1])) === 404);
+    $voice->stop(['session_id' => 799] + $user(1), $twin);
+
     $voice->sendSignal($user(1), $a, $b, 'offer', ['sdp' => 'مرحبا']);
     $got = $voice->receiveSignals($user(2), $b);
     $check('a message reaches the customer close by', $got['count'] === 1 && $got['signals'][0]['signal_type'] === 'OFFER' && $got['signals'][0]['signal_data'] === ['sdp' => 'مرحبا'], $got);

@@ -184,6 +184,7 @@ class VoiceSignal
                 pos_z
             FROM voice_presence
             WHERE presence_id = :receiver_id
+              AND customer_id != :my_customer_id
               AND mic_enabled = 1
               AND last_seen_at >=
                   UTC_TIMESTAMP(3) - INTERVAL 8 SECOND
@@ -192,6 +193,7 @@ class VoiceSignal
 
         $stmt->execute([
             ':receiver_id' => $receiverPresenceId,
+            ':my_customer_id' => $identity['customer_id'], // the same customer on a second device
         ]);
 
         $receiver = $stmt->fetch(PDO::FETCH_ASSOC);

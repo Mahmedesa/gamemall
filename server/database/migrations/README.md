@@ -10,8 +10,10 @@ mysql -uroot gamemall < server/database/migrations/2026_12_03_02_player_avatar_p
 mysql -uroot gamemall < server/database/migrations/2026_12_03_03_product_size_chart.up.sql
 mysql -uroot gamemall < server/database/migrations/2026_12_22_01_registration.up.sql
 mysql -uroot gamemall < server/database/migrations/2026_12_23_01_voice_chat.up.sql
+mysql -uroot gamemall < server/database/migrations/2026_12_27_01_presence_device.up.sql
 
 # roll back (reverse order)
+mysql -uroot gamemall < server/database/migrations/2026_12_27_01_presence_device.down.sql
 mysql -uroot gamemall < server/database/migrations/2026_12_23_01_voice_chat.down.sql
 mysql -uroot gamemall < server/database/migrations/2026_12_22_01_registration.down.sql
 mysql -uroot gamemall < server/database/migrations/2026_12_03_03_product_size_chart.down.sql
@@ -26,6 +28,7 @@ mysql -uroot gamemall < server/database/migrations/2026_12_03_01_product_tryon.d
 | `2026_12_03_03_product_size_chart` | table `shop_product_size_chart` | size chart endpoints |
 | `2026_12_22_01_registration` | status `rejected`, table `auth_rate_limits` (and vendor `phone`, `audit_logs` where missing) | sign-up, sign-in limits, vendor approval. Run it before deploying the code |
 | `2026_12_23_01_voice_chat` | tables `voice_presence`, `voice_signals` | voice chat (`/api/voice/*`), only when `VOICE_CHAT=1`; go-live steps: `deploy/VOICE_CHAT.md` |
+| `2026_12_27_01_presence_device` | `device`, `view`, `present` on `mall_player_presence` | one account on two devices, and starting where the customer stood last. Run it before deploying the code |
 
 The code checks that each migration has run before it uses the new fields, so
 deploying the code before the SQL does not break existing endpoints: the new

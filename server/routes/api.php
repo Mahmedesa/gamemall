@@ -1431,6 +1431,15 @@ $router->post(
 );
 
 $router->get(
+    '/api/mall/position',
+    [PresenceController::class, 'position'],
+    [
+        AuthMiddleware::class,
+        [RoleMiddleware::class, 'customer']
+    ]
+);
+
+$router->get(
     '/api/mall/presence/avatars',
     [PresenceController::class, 'avatars'],
     [
