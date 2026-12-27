@@ -4,6 +4,7 @@ import { Text, useGLTF } from "@react-three/drei";
 import { useLoader } from "@react-three/fiber";
 import SafeTexture from "./SafeTexture";
 import * as THREE from "three";
+import { locale, t } from "../../i18n";
 
 // تنسيق السعر
 function formatPrice(value) {
@@ -11,7 +12,7 @@ function formatPrice(value) {
 
     if (!Number.isFinite(number)) return "0";
 
-    return number.toLocaleString("en-US", {
+    return number.toLocaleString(locale(), {
         maximumFractionDigits: 2,
     });
 }
@@ -181,7 +182,7 @@ export default function ProductDisplay({
                 outlineWidth={0.004}
                 outlineColor="#11131c"
             >
-                {name}
+                {t(name)}
             </Text>
 
             {/* الأسعار */}
@@ -199,7 +200,7 @@ export default function ProductDisplay({
                                 outlineWidth={0.002}
                                 outlineColor="#11131c"
                             >
-                                {`${formatPrice(validOriginalPrice)} EGP`}
+                                {t("{0} EGP", formatPrice(validOriginalPrice))}
                             </Text>
 
                             {/* خط شطب السعر الأصلي */}
@@ -221,7 +222,7 @@ export default function ProductDisplay({
                                 outlineWidth={0.003}
                                 outlineColor="#11131c"
                             >
-                                {`${formatPrice(validFinalPrice)} EGP`}
+                                {t("{0} EGP", formatPrice(validFinalPrice))}
                             </Text>
                         </>
                     ) : (
@@ -234,7 +235,7 @@ export default function ProductDisplay({
                             outlineWidth={0.003}
                             outlineColor="#11131c"
                         >
-                            {`${formatPrice(validFinalPrice)} EGP`}
+                            {t("{0} EGP", formatPrice(validFinalPrice))}
                         </Text>
                     )}
                 </>

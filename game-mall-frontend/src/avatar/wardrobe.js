@@ -1,3 +1,4 @@
+import { pick, t } from "../i18n";
 /*
  * What the avatar wears, with the same ids and rules as the app's
  * Wardrobe.cs / SizeFit.cs, so a saved outfit shows the same on both.
@@ -225,15 +226,15 @@ export function recommendSize(body, male, kind, vendorChart = []) {
     return { sizes: SIZES, index: top, basis: "chest", cm: chest };
 }
 
-const BASIS_AR = { chest: "الصدر", waist: "الوسط", hips: "الأرداف" };
+const BASIS_AR = { get chest() { return t("الصدر"); }, get waist() { return t("الوسط"); }, get hips() { return t("الأرداف"); } };
 
 export function fitText(chosen, recommended, basis) {
     const d = chosen - recommended;
-    if (d === 0) return "مقاسك مظبوط";
-    if (d === 1) return "واسع شوية";
-    if (d >= 2) return "واسع / أوفر سايز";
-    if (d === -1) return `ضيق عند ${BASIS_AR[basis] || basis}`;
-    return "أصغر من مقاسك";
+    if (d === 0) return t("مقاسك مظبوط");
+    if (d === 1) return t("واسع شوية");
+    if (d >= 2) return t("واسع / أوفر سايز");
+    if (d === -1) return t("ضيق عند {0}", BASIS_AR[basis] || basis);
+    return t("أصغر من مقاسك");
 }
 
 /** Garment ease ("Loose" shape key) for a size choice. */

@@ -1,33 +1,34 @@
 import { useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
 import VoiceCall from "./voiceCall";
+import { dir, t } from "../../i18n";
 
 const NOBODY = { talkingTo: 0, needsTap: false, offline: false };
 
 const END_MESSAGES = {
-    signin: "سجّل الدخول من جديد علشان تشغّل المايك.",
-    unavailable: "المحادثة الصوتية مش متاحة دلوقتي.",
-    microphone: "المايك اتفصل. شغّله تاني.",
+    get signin() { return t("سجّل الدخول من جديد علشان تشغّل المايك."); },
+    get unavailable() { return t("المحادثة الصوتية مش متاحة دلوقتي."); },
+    get microphone() { return t("المايك اتفصل. شغّله تاني."); },
 };
 
 function startError(error) {
     switch (error?.name) {
         case "NotAllowedError":
         case "SecurityError":
-            return "المايك مش مسموح بيه. اسمح بالمايك من إعدادات المتصفح وحاول تاني.";
+            return t("المايك مش مسموح بيه. اسمح بالمايك من إعدادات المتصفح وحاول تاني.");
         case "NotFoundError":
         case "OverconstrainedError":
-            return "مفيش مايك على الجهاز ده.";
+            return t("مفيش مايك على الجهاز ده.");
         case "NotReadableError":
         case "AbortError":
-            return "المايك مشغول في برنامج تاني.";
+            return t("المايك مشغول في برنامج تاني.");
         default:
     }
     const status = error?.response?.status;
     if (status === 401) return END_MESSAGES.signin;
-    if (status === 403) return "المحادثة الصوتية للعملاء بس.";
+    if (status === 403) return t("المحادثة الصوتية للعملاء بس.");
     if (status === 503) return END_MESSAGES.unavailable;
-    return "تعذر تشغيل المايك. حاول تاني.";
+    return t("تعذر تشغيل المايك. حاول تاني.");
 }
 
 /**
@@ -64,10 +65,10 @@ export default function VoiceChat({ positionRef, user, panelOpen, buttonStyle })
     };
 
     const on = async () => {
-        if (!user) return setError("سجّل الدخول الأول علشان تتكلم مع الناس.");
-        if ((user.account_type || "customer") !== "customer") return setError("المحادثة الصوتية للعملاء بس.");
+        if (!user) return setError(t("سجّل الدخول الأول علشان تتكلم مع الناس."));
+        if ((user.account_type || "customer") !== "customer") return setError(t("المحادثة الصوتية للعملاء بس."));
         if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) {
-            return setError("المتصفح ده مش بيدعم المحادثة الصوتية.");
+            return setError(t("المتصفح ده مش بيدعم المحادثة الصوتية."));
         }
 
         const attempt = ++attemptRef.current;
@@ -115,12 +116,12 @@ export default function VoiceChat({ positionRef, user, panelOpen, buttonStyle })
 
     const isOn = mode === "on";
     const status = state.needsTap
-        ? "اضغط على الشاشة علشان تسمع."
+        ? t("اضغط على الشاشة علشان تسمع.")
         : state.offline
-            ? "الاتصال ضعيف، بنحاول تاني..."
+            ? t("الاتصال ضعيف، بنحاول تاني...")
             : state.talkingTo
-                ? `بتتكلم مع ${state.talkingTo}`
-                : "قرّب من حد مايكه شغال علشان تتكلموا.";
+                ? t("بتتكلم مع {0}", state.talkingTo)
+                : t("قرّب من حد مايكه شغال علشان تتكلموا.");
 
     return (
         <>
@@ -129,7 +130,7 @@ export default function VoiceChat({ positionRef, user, panelOpen, buttonStyle })
                 <button
                     type="button"
                     onClick={() => off()}
-                    aria-label="إغلاق المايك"
+                    aria-label={t("إغلاق المايك")}
                     data-voice-sign
                     style={{
                         position: "fixed",
@@ -146,10 +147,10 @@ export default function VoiceChat({ positionRef, user, panelOpen, buttonStyle })
                         cursor: "pointer",
                         fontSize: "13px",
                         fontWeight: "bold",
-                        direction: "rtl",
+                        direction: dir(),
                     }}
                 >
-                    🎤 {state.needsTap ? status : state.talkingTo ? status : "المايك شغال"} ✕
+                    🎤 {state.needsTap ? status : state.talkingTo ? status : t("المايك شغال")} ✕
                 </button>,
                 document.body
             )}
@@ -169,7 +170,7 @@ export default function VoiceChat({ positionRef, user, panelOpen, buttonStyle })
                         border: isOn ? "1px solid rgba(239,68,68,0.5)" : "1px solid rgba(16,185,129,0.5)",
                     }}
                 >
-                    {mode === "starting" ? "⏳ جاري تشغيل المايك..." : isOn ? "🎤 إغلاق المايك" : "🎙️ تشغيل المايك"}
+                    {mode === "starting" ? t("⏳ جاري تشغيل المايك...") : isOn ? t("🎤 إغلاق المايك") : t("🎙️ تشغيل المايك")}
                 </button>
 
                 {isOn && <div style={{ color: "#cbd5e1", fontSize: "12px" }}>{status}</div>}

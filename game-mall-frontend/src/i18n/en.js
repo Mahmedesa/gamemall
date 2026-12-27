@@ -634,7 +634,7 @@ export default {
     "تم إيقاف «{0}».": "\"{0}\" is blocked.",
     "تمت إعادة تفعيل «{0}».": "\"{0}\" is active again.",
     "سبب الإيقاف:": "Reason for blocking:",
-    "النظام": "The system",
+    "النظام": "the system",
     "تفعيل تلقائي بعد إلغاء موافقة التسجيل": "Activated automatically when sign-up approval ended",
     "غير مفعل": "Not active",
     "تم إرسال الإعلان للمراجعة. سيظهر في المول بعد موافقة الإدارة.": "Your advert was sent for review. It appears in the mall after an admin approves it.",

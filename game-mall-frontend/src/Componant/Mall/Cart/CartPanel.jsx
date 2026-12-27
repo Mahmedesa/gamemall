@@ -7,6 +7,7 @@ import { OrbitControls } from "@react-three/drei";
 import { Suspense } from "react";
 import ProductDisplay from "../ProductDisplay";
 import { API_ROOT } from "../../../Api/serverBase";
+import { dir, pick, t } from "../../../i18n";
 
 const API_BASE_URL = API_ROOT;
 
@@ -70,7 +71,7 @@ const [savingAddress, setSavingAddress] = useState(false);
         const result = await response.json();
 
         if (!response.ok || result.success === false) {
-            throw new Error(result.message || "حدث خطأ أثناء تنفيذ الطلب");
+            throw new Error(result.message || t("حدث خطأ أثناء تنفيذ الطلب"));
         }
 
         return result;
@@ -103,7 +104,7 @@ const [savingAddress, setSavingAddress] = useState(false);
         if (!Number.isInteger(quantity) || quantity < 1) return;
 
         if (quantity > stock) {
-            setMessage(`الكمية المتاحة لهذا المنتج: ${stock}`);
+            setMessage(t("الكمية المتاحة لهذا المنتج: {0}", stock));
             return;
         }
 
@@ -134,7 +135,7 @@ const [savingAddress, setSavingAddress] = useState(false);
             });
 
             await loadCart();
-            setMessage("تم حذف المنتج من السلة");
+            setMessage(t("تم حذف المنتج من السلة"));
         } catch (err) {
             setMessage(err.message);
         } finally {
@@ -143,7 +144,7 @@ const [savingAddress, setSavingAddress] = useState(false);
     };
 
     const clearCart = async () => {
-        if (!window.confirm("هل تريد حذف جميع المنتجات من السلة؟")) return;
+        if (!window.confirm(t("هل تريد حذف جميع المنتجات من السلة؟"))) return;
 
         try {
             setBusyItem("clear");
@@ -151,7 +152,7 @@ const [savingAddress, setSavingAddress] = useState(false);
 
             await request("/api/customer/cart/clear", {});
             await loadCart();
-            setMessage("تم تفريغ السلة");
+            setMessage(t("تم تفريغ السلة"));
         } catch (err) {
             setMessage(err.message);
         } finally {
@@ -176,7 +177,7 @@ const [savingAddress, setSavingAddress] = useState(false);
         );
 
         if (!activeMethods.length) {
-            setMessage("لا توجد طرق دفع متاحة حالياً");
+            setMessage(t("لا توجد طرق دفع متاحة حالياً"));
             return;
         }
 
@@ -262,7 +263,7 @@ const saveAddress = async () => {
         !selectedCity ||
         !fullAddress.trim()
     ) {
-        setMessage("من فضلك أكمل جميع بيانات العنوان المطلوبة");
+        setMessage(t("من فضلك أكمل جميع بيانات العنوان المطلوبة"));
         return;
     }
 
@@ -299,7 +300,7 @@ const saveAddress = async () => {
         setFullAddress("");
         setZipCode("");
 
-        setMessage("تم إضافة عنوان التوصيل بنجاح");
+        setMessage(t("تم إضافة عنوان التوصيل بنجاح"));
 
     } catch (err) {
         setMessage(err.message);
@@ -311,12 +312,12 @@ const saveAddress = async () => {
 
 const handleCheckout = async () => {
     if (!selectedAddress || !selectedPayment) {
-        setMessage("من فضلك اختر عنوان التوصيل وطريقة الدفع");
+        setMessage(t("من فضلك اختر عنوان التوصيل وطريقة الدفع"));
         return;
     }
 
     if (selectedPayment !== "1") {
-        setMessage("طريقة الدفع المختارة غير متاحة حالياً");
+        setMessage(t("طريقة الدفع المختارة غير متاحة حالياً"));
         return;
     }
 
@@ -340,7 +341,7 @@ const handleCheckout = async () => {
             : [];
 
         if (!orders.length) {
-            throw new Error("تم إرسال الطلب ولكن لم يتم استلام بيانات الطلبات");
+            throw new Error(t("تم إرسال الطلب ولكن لم يتم استلام بيانات الطلبات"));
         }
 
         setCreatedOrders(orders);
@@ -355,21 +356,19 @@ const handleCheckout = async () => {
 };
 
     const formatPrice = (value) =>
-        `${Number(value || 0).toFixed(2)} EGP`;
+        t("{0} EGP", Number(value || 0).toFixed(2));
 
     return (
         <div className="cart-overlay" onClick={onClose}>
             <aside
                 className="cart-panel"
                 onClick={(e) => e.stopPropagation()}
-                dir="rtl"
+                dir={dir()}
             >
                 <div className="cart-header">
                     <div>
-                        <h2>🛒 سلة المشتريات</h2>
-                        <span>
-                            {cart?.items_count ?? 0} منتجات
-                        </span>
+                        <h2>{t("🛒 سلة المشتريات")}</h2>
+                        <span>{t("{0} منتجات", cart?.items_count ?? 0)}</span>
                     </div>
 
                     <button
@@ -385,33 +384,33 @@ const handleCheckout = async () => {
                 )}
 
                 {loading ? (
-                    <div className="cart-status">جاري تحميل السلة...</div>
+                    <div className="cart-status">{t("جاري تحميل السلة...")}</div>
                 ) : error ? (
                     <div className="cart-status cart-error">
                         {error}
-                        <button onClick={loadCart}>إعادة المحاولة</button>
+                        <button onClick={loadCart}>{t("إعادة المحاولة")}</button>
                     </div>
                 ) : checkoutSuccess ? (
     <div className="checkout-success">
         <div className="checkout-success-icon">✓</div>
 
-        <h2>تم إنشاء طلبك بنجاح!</h2>
+        <h2>{t("تم إنشاء طلبك بنجاح!")}</h2>
 
-        <p>شكراً لتسوقك في XCity Mall. طلبك أصبح قيد المراجعة.</p>
+        <p>{t("شكراً لتسوقك في XCity Mall. طلبك أصبح قيد المراجعة.")}</p>
 
         <div className="checkout-orders">
-            <h3>الطلبات الخاصة بك</h3>
+            <h3>{t("الطلبات الخاصة بك")}</h3>
 
             {createdOrders.map((order, index) => (
                 <div className="checkout-order-item" key={order.order_id || index}>
-                    <span>رقم الطلب</span>
+                    <span>{t("رقم الطلب")}</span>
                     <strong>#{order.order_id}</strong>
                 </div>
             ))}
         </div>
 
         <button className="cart-checkout" onClick={onClose}>
-            العودة إلى المول
+            {t("العودة إلى المول")}
         </button>
     </div>
 ) : checkoutMode ? (
@@ -421,11 +420,11 @@ const handleCheckout = async () => {
             className="checkout-back"
             onClick={() => setCheckoutMode(false)}
         >
-            ← العودة إلى السلة
+            {t("← العودة إلى السلة")}
         </button>
 
         <div className="checkout-section">
-    <h3>📍 عنوان التوصيل</h3>
+    <h3>{t("📍 عنوان التوصيل")}</h3>
 
     <div className="checkout-options">
         {addresses.map((address) => (
@@ -451,15 +450,13 @@ const handleCheckout = async () => {
 
                 <div>
                     <strong>
-                        {address.address_name || "عنوان التوصيل"}
+                        {address.address_name || t("عنوان التوصيل")}
                     </strong>
 
                     <p>{address.full_address}</p>
 
                     {address.zip_code && (
-                        <small>
-                            الرمز البريدي: {address.zip_code}
-                        </small>
+                        <small>{t("الرمز البريدي: {0}", address.zip_code)}</small>
                     )}
                 </div>
             </label>
@@ -478,27 +475,27 @@ const handleCheckout = async () => {
                 }
             }}
         >
-            + إضافة عنوان جديد
+            {t("+ إضافة عنوان جديد")}
         </button>
     )}
 
     {showAddressForm && (
         <div className="add-address-form">
-            <h4>إضافة عنوان توصيل جديد</h4>
+            <h4>{t("إضافة عنوان توصيل جديد")}</h4>
 
             <div className="address-form-group">
-                <label>اسم العنوان</label>
+                <label>{t("اسم العنوان")}</label>
 
                 <input
                     type="text"
-                    placeholder="مثلاً: المنزل أو العمل"
+                    placeholder={t("مثلاً: المنزل أو العمل")}
                     value={addressName}
                     onChange={(e) => setAddressName(e.target.value)}
                 />
             </div>
 
             <div className="address-form-group">
-                <label>المحافظة</label>
+                <label>{t("المحافظة")}</label>
 
                 <select
                     value={selectedGovernorate}
@@ -509,8 +506,8 @@ const handleCheckout = async () => {
                 >
                     <option value="">
                         {addressLoading
-                            ? "جاري تحميل المحافظات..."
-                            : "اختر المحافظة"}
+                            ? t("جاري تحميل المحافظات...")
+                            : t("اختر المحافظة")}
                     </option>
 
                     {governorates.map((gov) => (
@@ -518,14 +515,14 @@ const handleCheckout = async () => {
                             key={gov.gov_id}
                             value={gov.gov_id}
                         >
-                            {gov.gov_name_AR}
+                            {pick(gov.gov_name_AR, gov.gov_name_EN)}
                         </option>
                     ))}
                 </select>
             </div>
 
             <div className="address-form-group">
-                <label>المدينة</label>
+                <label>{t("المدينة")}</label>
 
                 <select
                     value={selectedCity}
@@ -534,10 +531,10 @@ const handleCheckout = async () => {
                 >
                     <option value="">
                         {!selectedGovernorate
-                            ? "اختر المحافظة أولاً"
+                            ? t("اختر المحافظة أولاً")
                             : citiesLoading
-                                ? "جاري تحميل المدن..."
-                                : "اختر المدينة"}
+                                ? t("جاري تحميل المدن...")
+                                : t("اختر المدينة")}
                     </option>
 
                     {cities.map((city) => (
@@ -545,17 +542,17 @@ const handleCheckout = async () => {
                             key={city.city_id}
                             value={city.city_id}
                         >
-                            {city.city_name_AR}
+                            {pick(city.city_name_AR, city.city_name_EN)}
                         </option>
                     ))}
                 </select>
             </div>
 
             <div className="address-form-group">
-                <label>العنوان بالتفصيل</label>
+                <label>{t("العنوان بالتفصيل")}</label>
 
                 <textarea
-                    placeholder="اسم الشارع، رقم العقار، رقم الشقة، علامة مميزة..."
+                    placeholder={t("اسم الشارع، رقم العقار، رقم الشقة، علامة مميزة...")}
                     value={fullAddress}
                     onChange={(e) => setFullAddress(e.target.value)}
                     rows={3}
@@ -563,11 +560,11 @@ const handleCheckout = async () => {
             </div>
 
             <div className="address-form-group">
-                <label>الرمز البريدي (اختياري)</label>
+                <label>{t("الرمز البريدي (اختياري)")}</label>
 
                 <input
                     type="text"
-                    placeholder="الرمز البريدي"
+                    placeholder={t("الرمز البريدي")}
                     value={zipCode}
                     onChange={(e) => setZipCode(e.target.value)}
                 />
@@ -581,8 +578,8 @@ const handleCheckout = async () => {
                     onClick={saveAddress}
                 >
                     {savingAddress
-                        ? "جاري حفظ العنوان..."
-                        : "حفظ العنوان"}
+                        ? t("جاري حفظ العنوان...")
+                        : t("حفظ العنوان")}
                 </button>
 
                 <button
@@ -591,7 +588,7 @@ const handleCheckout = async () => {
                     disabled={savingAddress}
                     onClick={() => setShowAddressForm(false)}
                 >
-                    إلغاء
+                    {t("إلغاء")}
                 </button>
             </div>
         </div>
@@ -599,7 +596,7 @@ const handleCheckout = async () => {
 </div>
 
         <div className="checkout-section">
-            <h3>💳 طريقة الدفع</h3>
+            <h3>{t("💳 طريقة الدفع")}</h3>
 
             <div className="checkout-options">
                 {paymentMethods.map((method) => {
@@ -629,13 +626,13 @@ const handleCheckout = async () => {
 
                             <div>
                                 <strong>
-                                    {method.payment_name_AR || method.payment_name_EN}
+                                    {pick(method.payment_name_AR, method.payment_name_EN)}
                                 </strong>
 
                                 <p>
                                     {isCash
-                                        ? "الدفع نقداً عند استلام الطلب"
-                                        : "سيتم تفعيل طريقة الدفع قريباً"}
+                                        ? t("الدفع نقداً عند استلام الطلب")
+                                        : t("سيتم تفعيل طريقة الدفع قريباً")}
                                 </p>
                             </div>
                         </label>
@@ -645,11 +642,11 @@ const handleCheckout = async () => {
         </div>
 
         <div className="checkout-section">
-            <h3>📝 ملاحظات الطلب</h3>
+            <h3>{t("📝 ملاحظات الطلب")}</h3>
 
             <textarea
                 className="checkout-notes"
-                placeholder="مثلاً: برجاء الاتصال قبل الوصول..."
+                placeholder={t("مثلاً: برجاء الاتصال قبل الوصول...")}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 rows={3}
@@ -658,7 +655,7 @@ const handleCheckout = async () => {
 
         <div className="checkout-summary">
     <div className="cart-summary-row">
-        <span>الإجمالي قبل الخصم</span>
+        <span>{t("الإجمالي قبل الخصم")}</span>
         <span>
             {formatPrice(
                 cart.original_subtotal ?? cart.subtotal
@@ -668,7 +665,7 @@ const handleCheckout = async () => {
 
     {Number(cart.discount_total) > 0 && (
         <div className="cart-summary-row cart-summary-discount">
-            <span>الخصم</span>
+            <span>{t("الخصم")}</span>
             <strong>
                 - {formatPrice(cart.discount_total)}
             </strong>
@@ -676,7 +673,7 @@ const handleCheckout = async () => {
     )}
 
     <div className="cart-summary-row cart-summary-final">
-        <strong>إجمالي الطلب</strong>
+        <strong>{t("إجمالي الطلب")}</strong>
         <strong>{formatPrice(cart.subtotal)}</strong>
     </div>
 </div>
@@ -690,15 +687,15 @@ const handleCheckout = async () => {
     }
     onClick={handleCheckout}
 >
-    {checkoutLoading ? "جاري إنشاء الطلب..." : "تأكيد الطلب"}
+    {checkoutLoading ? t("جاري إنشاء الطلب...") : t("تأكيد الطلب")}
 </button>
 
     </div>
 ) : !cart?.items?.length ? (
                     <div className="cart-empty">
                         <div>🛍️</div>
-                        <h3>السلة فارغة</h3>
-                        <p>ابدأ التسوق وأضف منتجاتك المفضلة</p>
+                        <h3>{t("السلة فارغة")}</h3>
+                        <p>{t("ابدأ التسوق وأضف منتجاتك المفضلة")}</p>
                     </div>
                 ) : (
                     <>
@@ -732,7 +729,7 @@ const hasDiscount =
         <div className="cart-item-image">
             <img
                 src={imageUrl}
-                alt={item.product_name_ar || "Product"}
+                alt={pick(item.product_name_ar, item.product_name_en) || t("Product")}
                 onError={(e) => {
                     console.error("Image failed:", imageUrl);
                     e.currentTarget.style.display = "none";
@@ -751,7 +748,7 @@ const hasDiscount =
                     <ProductDisplay
                         modelUrl={modelUrl}
                         imageUrl={null}
-                        name={item.product_name_ar || "Product"}
+                        name={pick(item.product_name_ar, item.product_name_en) || t("Product")}
                         price={item.final_price ?? item.product_Cost}
                         product={item}
                     />
@@ -766,13 +763,12 @@ const hasDiscount =
 
                 <div className="cart-item-info">
                     <h3>
-                        {item.product_name_ar ||
-                            item.product_name_en ||
-                            `المنتج #${item.product_id}`}
+                        {pick(item.product_name_ar, item.product_name_en) ||
+                            t("المنتج #{0}", item.product_id)}
                     </h3>
 
                     <span className="cart-sku">
-                        SKU: {item.variant?.sku || "—"}
+                        {t("SKU:")} {item.variant?.sku || "—"}
                     </span>
 
                     <div className="cart-attributes">
@@ -780,8 +776,8 @@ const hasDiscount =
                             <span
                                 key={`${attribute.attribute_id}-${attribute.value_id}`}
                             >
-                                {attribute.attribute_name_ar}:{" "}
-                                {attribute.value_name_ar}
+                                {pick(attribute.attribute_name_ar, attribute.attribute_name_en)}:{" "}
+                                {pick(attribute.value_name_ar, attribute.value_name_en)}
                             </span>
                         ))}
                     </div>
@@ -798,9 +794,7 @@ const hasDiscount =
     </strong>
 
     {hasDiscount && (
-        <span className="cart-discount-badge">
-            وفرت {formatPrice(item.discount_amount)}
-        </span>
+        <span className="cart-discount-badge">{t("وفرت {0}", formatPrice(item.discount_amount))}</span>
     )}
 </div>
 
@@ -847,9 +841,7 @@ const hasDiscount =
         </strong>
 
         {hasDiscount && (
-            <small className="cart-saved">
-                خصم {formatPrice(totalDiscount)}
-            </small>
+            <small className="cart-saved">{t("خصم {0}", formatPrice(totalDiscount))}</small>
         )}
     </div>
 
@@ -858,7 +850,7 @@ const hasDiscount =
                         disabled={busyItem === item.cart_items_id}
                         onClick={() => deleteItem(item)}
                     >
-                        حذف
+                        {t("حذف")}
                     </button>
                 </div>
             </div>
@@ -872,12 +864,12 @@ const hasDiscount =
                                 disabled={busyItem === "clear"}
                                 onClick={clearCart}
                             >
-                                تفريغ السلة
+                                {t("تفريغ السلة")}
                             </button>
 
                             <div className="cart-subtotal">
     <div className="cart-summary-row">
-        <span>الإجمالي قبل الخصم</span>
+        <span>{t("الإجمالي قبل الخصم")}</span>
         <span>
             {formatPrice(
                 cart.original_subtotal ?? cart.subtotal
@@ -887,7 +879,7 @@ const hasDiscount =
 
     {Number(cart.discount_total) > 0 && (
         <div className="cart-summary-row cart-summary-discount">
-            <span>إجمالي الخصومات</span>
+            <span>{t("إجمالي الخصومات")}</span>
             <strong>
                 - {formatPrice(cart.discount_total)}
             </strong>
@@ -895,7 +887,7 @@ const hasDiscount =
     )}
 
     <div className="cart-summary-row cart-summary-final">
-        <strong>الإجمالي بعد الخصم</strong>
+        <strong>{t("الإجمالي بعد الخصم")}</strong>
         <strong>{formatPrice(cart.subtotal)}</strong>
     </div>
 </div>
@@ -906,8 +898,8 @@ const hasDiscount =
     onClick={openCheckout}
 >
     {checkoutLoading
-        ? "جاري تجهيز الطلب..."
-        : "إتمام الطلب"}
+        ? t("جاري تجهيز الطلب...")
+        : t("إتمام الطلب")}
 </button>
                         </div>
                     </>

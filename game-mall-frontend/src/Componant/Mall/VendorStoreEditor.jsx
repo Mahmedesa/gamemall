@@ -19,29 +19,30 @@ import {
 } from "../../Api/storeLayoutApi";
 import ProductDisplay from "../../Componant/Mall/ProductDisplay";
 import { SERVER_ROOT } from "../../Api/serverBase";
+import { locale, pick, t } from "../../i18n";
 
 
 
 const ITEM_TYPES = [
     {
         type: "shelf",
-        label: "Shelf",
+        get label() { return t("Shelf"); },
     },
     {
         type: "counter",
-        label: "Counter",
+        get label() { return t("Counter"); },
     },
     {
         type: "display",
-        label: "Display",
+        get label() { return t("Display"); },
     },
     {
         type: "table",
-        label: "Table",
+        get label() { return t("Table"); },
     },
     {
         type: "wall_display",
-        label: "Wall Display",
+        get label() { return t("Wall Display"); },
     },
 ];
 
@@ -158,7 +159,7 @@ function getRentalTimeInfo(endDate) {
 
     if (!end) {
         return {
-            label: "End date not specified",
+            label: t("End date not specified"),
             color: "#fbbf24",
             remainingDays: null,
         };
@@ -186,7 +187,7 @@ function getRentalTimeInfo(endDate) {
 
     if (difference === 0) {
         return {
-            label: "Contract ends today",
+            label: t("Contract ends today"),
             color: "#fbbf24",
             remainingDays: 0,
         };
@@ -205,14 +206,14 @@ function getRentalTimeInfo(endDate) {
 
     if (graceRemaining === 0) {
         return {
-            label: "Last day of grace period",
+            label: t("Last day of grace period"),
             color: "#fb923c",
             remainingDays: 0,
         };
     }
 
     return {
-        label: "Grace period ended",
+        label: t("Grace period ended"),
         color: "#f87171",
         remainingDays: 0,
     };
@@ -382,9 +383,8 @@ function ProductPlacementObject({
 
     const product = placement;
 const productName =
-    product?.product_name_en ||
-    product?.product_name_ar ||
-    "Product";
+    pick(product?.product_name_ar, product?.product_name_en) ||
+    t("Product");
 
     const position = [
         number(placement.position_x),
@@ -867,7 +867,7 @@ const handleRenewRental = async () => {
     if (!rentalInfo || renewalLoading) return;
 
     if (rentalInfo.rental_status !== "ACTIVE") {
-        setRentalError("Only active rental contracts can be renewed.");
+        setRentalError(t("Only active rental contracts can be renewed."));
         return;
     }
 
@@ -887,7 +887,7 @@ const handleRenewRental = async () => {
             response?.data?.checkout_url;
 
         if (!checkoutUrl) {
-            throw new Error("Paymob checkout URL was not returned.");
+            throw new Error(t("Paymob checkout URL was not returned."));
         }
 
         window.location.href = checkoutUrl;
@@ -898,7 +898,7 @@ const handleRenewRental = async () => {
         setRentalError(
             err?.response?.data?.message ||
             err?.message ||
-            "Failed to start rental renewal."
+            t("Failed to start rental renewal.")
         );
     } finally {
         setRenewalLoading(false);
@@ -987,7 +987,7 @@ setSelectedPlacementId(null);
 
             setError(
                 err?.response?.data?.message ||
-                    "Failed to load store layout"
+                    t("Failed to load store layout")
             );
         } finally {
             setLoading(false);
@@ -1039,7 +1039,7 @@ setSelectedPlacementId(null);
 
         setReviewsError(
             err?.response?.data?.message ||
-            "Failed to load store reviews"
+            t("Failed to load store reviews")
         );
     } finally {
         setReviewsLoading(false);
@@ -1059,7 +1059,7 @@ const loadRentalInfo = async () => {
         const rentals = response?.data?.data;
 
         if (!Array.isArray(rentals)) {
-            throw new Error("Invalid rentals response");
+            throw new Error(t("Invalid rentals response"));
         }
 
         const currentRental = rentals.find(
@@ -1125,7 +1125,7 @@ if (!hasActiveSubscription) {
         setRentalError(
             err?.response?.data?.message ||
             err?.message ||
-            "Failed to load rental information"
+            t("Failed to load rental information")
         );
     } finally {
         setRentalLoading(false);
@@ -1134,7 +1134,7 @@ if (!hasActiveSubscription) {
 
 const handleAdSubscribe = () => {
     if (!rentalInfo?.rental_id || !storeId) {
-        setRentalError("بيانات عقد الإيجار أو المحل غير متاحة.");
+        setRentalError(t("بيانات عقد الإيجار أو المحل غير متاحة."));
         return;
     }
 
@@ -1228,7 +1228,7 @@ useEffect(() => {
 const createdItem = response?.data || response?.item || response;
 
 if (createdItem?.id == null) {
-  throw new Error("لم يرجع السيرفر ID صالحًا للعنصر الجديد");
+  throw new Error(t("لم يرجع السيرفر ID صالحًا للعنصر الجديد"));
 }
             setItems((prev) => [
                 ...prev,
@@ -1244,7 +1244,7 @@ if (createdItem?.id == null) {
 
             setError(
                 err?.response?.data?.message ||
-                    "Failed to create layout item"
+                    t("Failed to create layout item")
             );
         } finally {
             setSaving(false);
@@ -1262,7 +1262,7 @@ if (createdItem?.id == null) {
 
         const confirmed =
             window.confirm(
-                "هل أنت متأكد من حذف هذا العنصر؟"
+                t("هل أنت متأكد من حذف هذا العنصر؟")
             );
 
         if (!confirmed) return;
@@ -1298,7 +1298,7 @@ if (createdItem?.id == null) {
 
             setError(
                 err?.response?.data?.message ||
-                    "Failed to delete layout item"
+                    t("Failed to delete layout item")
             );
         } finally {
             setSaving(false);
@@ -1393,7 +1393,7 @@ if (createdItem?.id == null) {
 
         setError(
             error?.response?.data?.message ||
-            "Failed to save layout item"
+            t("Failed to save layout item")
         );
     } finally {
         setSaving(false);
@@ -1434,7 +1434,7 @@ const handleProductTransformEnd = async (placement, transform) => {
         console.error("Failed to save product placement:", err);
         setError(
             err?.response?.data?.message ||
-            "Failed to save product position"
+            t("Failed to save product position")
         );
     } finally {
         setSaving(false);
@@ -1454,7 +1454,7 @@ const handleAddProductPlacement = async () => {
     );
 
     if (alreadyPlaced) {
-        setError("المنتج ده موجود بالفعل داخل المحل.");
+        setError(t("المنتج ده موجود بالفعل داخل المحل."));
         return;
     }
 
@@ -1493,7 +1493,7 @@ const handleAddProductPlacement = async () => {
         setError(
             err?.response?.data?.message ||
             err?.message ||
-            "Failed to place product"
+            t("Failed to place product")
         );
     } finally {
         setSaving(false);
@@ -1590,7 +1590,7 @@ const loadMusicTracks = async () => {
 
         setMusicError(
             err?.response?.data?.message ||
-            "Failed to load store music"
+            t("Failed to load store music")
         );
     } finally {
         setMusicLoading(false);
@@ -1601,7 +1601,7 @@ const handleUploadMusic = async (e) => {
     e.preventDefault();
 
     if (!musicFile || musicSaving) {
-        setMusicError("اختار ملف MP3 الأول.");
+        setMusicError(t("اختار ملف MP3 الأول."));
         return;
     }
 
@@ -1611,12 +1611,12 @@ const handleUploadMusic = async (e) => {
         .toLowerCase();
 
     if (extension !== "mp3") {
-        setMusicError("المسموح به ملفات MP3 فقط.");
+        setMusicError(t("المسموح به ملفات MP3 فقط."));
         return;
     }
 
     if (musicFile.size > 20 * 1024 * 1024) {
-        setMusicError("حجم الملف يجب ألا يتجاوز 20MB.");
+        setMusicError(t("حجم الملف يجب ألا يتجاوز 20MB."));
         return;
     }
 
@@ -1675,7 +1675,7 @@ for (const [key, value] of formData.entries()) {
 
         setMusicTitle("");
         setMusicFile(null);
-        setMusicSuccess("تم رفع الأغنية بنجاح.");
+        setMusicSuccess(t("تم رفع الأغنية بنجاح."));
 
         const fileInput = document.getElementById("storeMusicFile");
 
@@ -1690,7 +1690,7 @@ for (const [key, value] of formData.entries()) {
 
         setMusicError(
             err?.response?.data?.message ||
-            "حدث خطأ أثناء رفع الأغنية."
+            t("حدث خطأ أثناء رفع الأغنية.")
         );
     } finally {
         setMusicSaving(false);
@@ -1710,7 +1710,7 @@ const handleUpdateMusic = async (track) => {
             is_active: Number(track.is_active) === 1 ? 1 : 0,
         });
 
-        setMusicSuccess("تم تحديث الأغنية.");
+        setMusicSuccess(t("تم تحديث الأغنية."));
         await loadMusicTracks();
 
     } catch (err) {
@@ -1718,7 +1718,7 @@ const handleUpdateMusic = async (track) => {
 
         setMusicError(
             err?.response?.data?.message ||
-            "فشل تحديث الأغنية."
+            t("فشل تحديث الأغنية.")
         );
     } finally {
         setMusicSaving(false);
@@ -1727,7 +1727,7 @@ const handleUpdateMusic = async (track) => {
 
 const handleDeleteMusic = async (trackId) => {
     const confirmed = window.confirm(
-        "هل أنت متأكد من حذف الأغنية؟"
+        t("هل أنت متأكد من حذف الأغنية؟")
     );
 
     if (!confirmed) return;
@@ -1741,7 +1741,7 @@ const handleDeleteMusic = async (trackId) => {
             track_id: trackId,
         });
 
-        setMusicSuccess("تم حذف الأغنية.");
+        setMusicSuccess(t("تم حذف الأغنية."));
         await loadMusicTracks();
 
     } catch (err) {
@@ -1749,7 +1749,7 @@ const handleDeleteMusic = async (trackId) => {
 
         setMusicError(
             err?.response?.data?.message ||
-            "فشل حذف الأغنية."
+            t("فشل حذف الأغنية.")
         );
     } finally {
         setMusicSaving(false);
@@ -1792,7 +1792,7 @@ const handleDeleteMusic = async (trackId) => {
                 color: "#fff",
             }}
         >
-            Store Editor
+            {t("Store Editor")}
         </h1>
 
         <p
@@ -1801,9 +1801,7 @@ const handleDeleteMusic = async (trackId) => {
                 marginBottom: 0,
                 color: "#9ca3af",
             }}
-        >
-            Store ID: {storeId}
-        </p>
+        >{t("Store ID: {0}", storeId)}</p>
     </div>
 
     {/* Navigation Links + Refresh */}
@@ -1832,7 +1830,7 @@ const handleDeleteMusic = async (trackId) => {
                 transition: "0.2s",
             }}
         >
-            إدارة المنتجات
+            {t("إدارة المنتجات")}
         </Link>
 
         <Link
@@ -1852,7 +1850,7 @@ const handleDeleteMusic = async (trackId) => {
         transition: "0.2s",
     }}
 >
-    إدارة الطلبات
+    {t("إدارة الطلبات")}
 </Link>
 
         <Link
@@ -1872,7 +1870,7 @@ const handleDeleteMusic = async (trackId) => {
                 transition: "0.2s",
             }}
         >
-            لوحة تحكم البائع
+            {t("لوحة تحكم البائع")}
         </Link>
 
         <button
@@ -1895,7 +1893,7 @@ const handleDeleteMusic = async (trackId) => {
                 fontWeight: "600",
             }}
         >
-            {loading ? "Loading..." : "Refresh"}
+            {loading ? t("Loading...") : t("Refresh")}
         </button>
         
 {hasActiveAdSubscription && (
@@ -1939,7 +1937,7 @@ const handleDeleteMusic = async (trackId) => {
         }}
     >
         <span style={{ fontSize: "18px" }}>📢</span>
-        <span>إضافة إعلان جديد</span>
+        <span>{t("إضافة إعلان جديد")}</span>
         <span
             style={{
                 background: "rgba(255,255,255,0.18)",
@@ -1948,7 +1946,7 @@ const handleDeleteMusic = async (trackId) => {
                 fontSize: "10px",
             }}
         >
-            ACTIVE
+            {t("ACTIVE")}
         </span>
     </button>
 )}
@@ -1996,7 +1994,7 @@ const handleDeleteMusic = async (trackId) => {
             color: "#9ca3af",
             fontSize: "12px",
         }}>
-            Your rental renewal period is now open.
+            {t("Your rental renewal period is now open.")}
         </span>
 
         <button
@@ -2014,8 +2012,8 @@ const handleDeleteMusic = async (trackId) => {
             }}
         >
             {renewalLoading
-                ? "Redirecting to Paymob..."
-                : "Request Rental Renewal"}
+                ? t("Redirecting to Paymob...")
+                : t("Request Rental Renewal")}
         </button>
     </div>
 )}
@@ -2034,7 +2032,7 @@ const handleDeleteMusic = async (trackId) => {
 
     {rentalLoading && !rentalInfo ? (
         <p style={{ color: "#9ca3af" }}>
-            Loading rental information...
+            {t("Loading rental information...")}
         </p>
     ) : !rentalInfo ? (
         <div style={{
@@ -2044,7 +2042,7 @@ const handleDeleteMusic = async (trackId) => {
             borderRadius: "8px",
             color: "#9ca3af",
         }}>
-            No rental contract found for this store.
+            {t("No rental contract found for this store.")}
         </div>
     ) : (
         <>
@@ -2068,38 +2066,38 @@ const handleDeleteMusic = async (trackId) => {
 
                 const details = [
                     {
-                        label: "Rental ID",
+                        label: t("Rental ID"),
                         value: rentalInfo.rental_id,
                     },
                     {
-                        label: "Store ID",
+                        label: t("Store ID"),
                         value: rentalInfo.store_id,
                     },
                     {
-                        label: "Monthly Rent",
+                        label: t("Monthly Rent"),
                         value: Number(
                             rentalInfo.monthly_rent
-                        ).toLocaleString(),
+                        ).toLocaleString(locale()),
                     },
                    {
-    label: "Currency",
+    label: t("Currency"),
     value:
         // rentalInfo.currency_type_name ||
         rentalInfo.currency_abbre ||
         "—",
 },
                     {
-                        label: "Billing Cycle",
-                        value: rentalInfo.billing_cycle,
+                        label: t("Billing Cycle"),
+                        value: t(rentalInfo.billing_cycle),
                     },
                     {
-                        label: "Start Date",
+                        label: t("Start Date"),
                         // before the first payment there is no lease yet
-                        value: (rentalInfo.end_date && rentalInfo.start_date) || "Starts on the payment date",
+                        value: (rentalInfo.end_date && rentalInfo.start_date) || t("Starts on the payment date"),
                     },
                     {
-                        label: "End Date",
-                        value: rentalInfo.end_date || "Not specified",
+                        label: t("End Date"),
+                        value: rentalInfo.end_date || t("Not specified"),
                     },
                 ];
 
@@ -2113,7 +2111,7 @@ const handleDeleteMusic = async (trackId) => {
                             flexWrap: "wrap",
                         }}>
                             <span style={{ color: "#9ca3af" }}>
-                                Contract Status:
+                                {t("Contract Status:")}
                             </span>
 
                             <strong style={{
@@ -2122,7 +2120,7 @@ const handleDeleteMusic = async (trackId) => {
                                 padding: "7px 13px",
                                 borderRadius: "7px",
                             }}>
-                                {status || "UNKNOWN"}
+                                {t(status || "UNKNOWN")}
                             </strong>
                         </div>
 
@@ -2173,7 +2171,7 @@ const handleDeleteMusic = async (trackId) => {
                                 fontSize: "13px",
                                 marginBottom: "7px",
                             }}>
-                                Contract Duration
+                                {t("Contract Duration")}
                             </div>
 
                             <strong style={{
@@ -2190,8 +2188,7 @@ const handleDeleteMusic = async (trackId) => {
                                     margin: "8px 0 0",
                                     lineHeight: 1.6,
                                 }}>
-                                    The lease starts on the day the rent is
-                                    paid. Each payment covers one month.
+                                    {t("The lease starts on the day the rent is paid. Each payment covers one month.")}
                                 </p>
                             )}
                         </div>
@@ -2269,7 +2266,7 @@ const handleDeleteMusic = async (trackId) => {
     >
         <div>
             <h2 style={{ margin: 0, fontSize: "21px" }}>
-                Store Reviews
+                {t("Store Reviews")}
             </h2>
 
             <p
@@ -2279,7 +2276,7 @@ const handleDeleteMusic = async (trackId) => {
                     fontSize: "13px",
                 }}
             >
-                Customer feedback and store rating
+                {t("Customer feedback and store rating")}
             </p>
         </div>
 
@@ -2295,7 +2292,7 @@ const handleDeleteMusic = async (trackId) => {
                 cursor: reviewsLoading ? "not-allowed" : "pointer",
             }}
         >
-            {reviewsLoading ? "Loading..." : "Refresh Reviews"}
+            {reviewsLoading ? t("Loading...") : t("Refresh Reviews")}
         </button>
     </div>
 
@@ -2316,7 +2313,7 @@ const handleDeleteMusic = async (trackId) => {
 
     {reviewsLoading && storeReviews.length === 0 ? (
         <p style={{ color: "#9ca3af" }}>
-            Loading store reviews...
+            {t("Loading store reviews...")}
         </p>
     ) : (
         <>
@@ -2370,9 +2367,7 @@ const handleDeleteMusic = async (trackId) => {
                             margin: "8px 0 0",
                             fontSize: "13px",
                         }}
-                    >
-                        {storeRating.reviews_count} customer reviews
-                    </p>
+                    >{t("{0} customer reviews", storeRating.reviews_count)}</p>
                 </div>
 
                 {/* Rating Breakdown */}
@@ -2448,7 +2443,7 @@ const handleDeleteMusic = async (trackId) => {
                 }}
             >
                 <h3 style={{ marginTop: 0, marginBottom: "15px" }}>
-                    Customer Feedback
+                    {t("Customer Feedback")}
                 </h3>
 
                 {storeReviews.length === 0 ? (
@@ -2461,7 +2456,7 @@ const handleDeleteMusic = async (trackId) => {
                             color: "#9ca3af",
                         }}
                     >
-                        No reviews yet for this store.
+                        {t("No reviews yet for this store.")}
                     </div>
                 ) : (
                     <div
@@ -2497,7 +2492,7 @@ const handleDeleteMusic = async (trackId) => {
                                         }}
                                     >
                                         {review.reviewer_label ||
-                                            "Verified Customer"}
+                                            t("Verified Customer")}
                                     </strong>
 
                                     <span
@@ -2509,7 +2504,7 @@ const handleDeleteMusic = async (trackId) => {
                                         {review.created_at
                                             ? new Date(
                                                 review.created_at
-                                            ).toLocaleDateString()
+                                            ).toLocaleDateString(locale())
                                             : ""}
                                     </span>
                                 </div>
@@ -2552,7 +2547,7 @@ const handleDeleteMusic = async (trackId) => {
                                     }}
                                 >
                                     {review.review_text ||
-                                        "No written feedback."}
+                                        t("No written feedback.")}
                                 </p>
                             </div>
                         ))}
@@ -2589,7 +2584,7 @@ const handleDeleteMusic = async (trackId) => {
     >
         <div>
             <h2 style={{ margin: 0, fontSize: "21px" }}>
-                Store Music
+                {t("Store Music")}
             </h2>
 
             <p style={{
@@ -2597,7 +2592,7 @@ const handleDeleteMusic = async (trackId) => {
                 margin: "6px 0 0",
                 fontSize: "13px",
             }}>
-                Manage the music playlist for this store
+                {t("Manage the music playlist for this store")}
             </p>
         </div>
 
@@ -2613,7 +2608,7 @@ const handleDeleteMusic = async (trackId) => {
                 cursor: "pointer",
             }}
         >
-            {musicLoading ? "Loading..." : "Refresh Playlist"}
+            {musicLoading ? t("Loading...") : t("Refresh Playlist")}
         </button>
     </div>
 
@@ -2655,7 +2650,7 @@ const handleDeleteMusic = async (trackId) => {
         }}
     >
         <h3 style={{ marginTop: 0 }}>
-            Upload New Song
+            {t("Upload New Song")}
         </h3>
 
         <div style={{
@@ -2670,14 +2665,14 @@ const handleDeleteMusic = async (trackId) => {
                     marginBottom: "7px",
                     fontSize: "13px",
                 }}>
-                    Song Title
+                    {t("Song Title")}
                 </label>
 
                 <input
                     type="text"
                     value={musicTitle}
                     onChange={(e) => setMusicTitle(e.target.value)}
-                    placeholder="Enter song title"
+                    placeholder={t("Enter song title")}
                     required
                     style={{
                         width: "100%",
@@ -2698,7 +2693,7 @@ const handleDeleteMusic = async (trackId) => {
                     marginBottom: "7px",
                     fontSize: "13px",
                 }}>
-                    Playlist Order
+                    {t("Playlist Order")}
                 </label>
 
                 <input
@@ -2726,7 +2721,7 @@ const handleDeleteMusic = async (trackId) => {
                 marginBottom: "7px",
                 fontSize: "13px",
             }}>
-                MP3 File (Max 20MB)
+                {t("MP3 File (Max 20MB)")}
             </label>
 
             <input
@@ -2763,18 +2758,16 @@ const handleDeleteMusic = async (trackId) => {
                 opacity: musicSaving ? 0.6 : 1,
             }}
         >
-            {musicSaving ? "Uploading..." : "+ Upload Song"}
+            {musicSaving ? t("Uploading...") : t("+ Upload Song")}
         </button>
     </form>
 
     {/* Playlist */}
-    <h3 style={{ marginBottom: "14px" }}>
-        Store Playlist ({musicTracks.length})
-    </h3>
+    <h3 style={{ marginBottom: "14px" }}>{t("Store Playlist ({0})", musicTracks.length)}</h3>
 
     {musicLoading && musicTracks.length === 0 ? (
         <p style={{ color: "#9ca3af" }}>
-            Loading playlist...
+            {t("Loading playlist...")}
         </p>
     ) : musicTracks.length === 0 ? (
         <div style={{
@@ -2784,7 +2777,7 @@ const handleDeleteMusic = async (trackId) => {
             borderRadius: "8px",
             color: "#9ca3af",
         }}>
-            No songs uploaded for this store yet.
+            {t("No songs uploaded for this store yet.")}
         </div>
     ) : (
         <div style={{
@@ -2832,15 +2825,13 @@ const handleDeleteMusic = async (trackId) => {
                                 color: "#fff",
                                 marginBottom: "5px",
                             }}>
-                                {track.title || `Song ${index + 1}`}
+                                {track.title || t("Song {0}", index + 1)}
                             </strong>
 
                             <span style={{
                                 color: "#9ca3af",
                                 fontSize: "12px",
-                            }}>
-                                Order: {track.sort_order} · ID: {track.track_id}
-                            </span>
+                            }}>{t("Order: {0} · ID: {1}", track.sort_order, track.track_id)}</span>
                         </div>
                     </div>
 
@@ -2870,7 +2861,7 @@ const handleDeleteMusic = async (trackId) => {
                                 cursor: "pointer",
                             }}
                         >
-                            {Number(track.is_active) === 1 ? "Active" : "Disabled"}
+                            {Number(track.is_active) === 1 ? t("Active") : t("Disabled")}
                         </button>
 
                         <button
@@ -2878,14 +2869,14 @@ const handleDeleteMusic = async (trackId) => {
                             disabled={musicSaving}
                             onClick={() => {
                                 const title = window.prompt(
-                                    "Enter song title:",
+                                    t("Enter song title:"),
                                     track.title || ""
                                 );
 
                                 if (title === null || !title.trim()) return;
 
                                 const order = window.prompt(
-                                    "Enter playlist order:",
+                                    t("Enter playlist order:"),
                                     String(track.sort_order ?? 0)
                                 );
 
@@ -2906,7 +2897,7 @@ const handleDeleteMusic = async (trackId) => {
                                 cursor: "pointer",
                             }}
                         >
-                            Edit
+                            {t("Edit")}
                         </button>
 
                         <button
@@ -2922,7 +2913,7 @@ const handleDeleteMusic = async (trackId) => {
                                 cursor: "pointer",
                             }}
                         >
-                            Delete
+                            {t("Delete")}
                         </button>
                     </div>
                 </div>
@@ -2988,7 +2979,7 @@ const handleDeleteMusic = async (trackId) => {
                                 "18px",
                         }}
                     >
-                        Add Item
+                        {t("Add Item")}
                     </h3>
 
 
@@ -3025,8 +3016,7 @@ const handleDeleteMusic = async (trackId) => {
                                         saving
                                             ? "not-allowed"
                                             : "pointer",
-                                    textAlign:
-                                        "left",
+                                    textAlign: "start",
                                 }}
                             >
                                 +{" "}
@@ -3040,22 +3030,21 @@ const handleDeleteMusic = async (trackId) => {
 
                     
 <div style={{ marginTop: 16, padding: 12, background: "#20202c", borderRadius: 8 }}>
-  <h4>Place Product</h4>
+  <h4>{t("Place Product")}</h4>
 
   <select
     value={selectedProductId}
     onChange={(e) => setSelectedProductId(e.target.value)}
     style={{ width: "100%", padding: 8, marginBottom: 10 }}
   >
-    <option value="">Select a product</option>
+    <option value="">{t("Select a product")}</option>
     {products.map((product) => (
       <option
         key={product.product_id}
         value={product.product_id}
       >
-        {product.product_name_en ||
-          product.product_name_ar ||
-          `Product ${product.product_id}`}
+        {pick(product.product_name_ar, product.product_name_en) ||
+          t("Product {0}", product.product_id)}
       </option>
     ))}
   </select>
@@ -3065,7 +3054,7 @@ const handleDeleteMusic = async (trackId) => {
     disabled={!selectedProductId || saving}
     style={{ width: "100%", padding: 10, cursor: "pointer" }}
   >
-    Place Product
+    {t("Place Product")}
   </button>
 </div>
 
@@ -3082,7 +3071,7 @@ const handleDeleteMusic = async (trackId) => {
                         }}
                     >
                         <h3>
-                            Transform
+                            {t("Transform")}
                         </h3>
 
 
@@ -3114,7 +3103,7 @@ const handleDeleteMusic = async (trackId) => {
                                     "pointer",
                             }}
                         >
-                            Move
+                            {t("Move")}
                         </button>
 
 
@@ -3144,7 +3133,7 @@ const handleDeleteMusic = async (trackId) => {
                                     "pointer",
                             }}
                         >
-                            Rotate
+                            {t("Rotate")}
                         </button>
                     </div>
                 </div>
@@ -3229,7 +3218,7 @@ handleProductTransformEnd={handleProductTransformEnd}
                                 "20px",
                         }}
                     >
-                        Properties
+                        {t("Properties")}
                     </h3>
 
 
@@ -3242,10 +3231,7 @@ handleProductTransformEnd={handleProductTransformEnd}
                                     1.6,
                             }}
                         >
-                            اختر عنصر من
-                            المحل لعرض
-                            خصائصه
-                            والتحكم فيه.
+                            {t("اختر عنصر من المحل لعرض خصائصه والتحكم فيه.")}
                         </p>
                     ) : (
                         <>
@@ -3265,7 +3251,7 @@ handleProductTransformEnd={handleProductTransformEnd}
                                             "5px",
                                     }}
                                 >
-                                    Type
+                                    {t("Type")}
                                 </div>
 
                                 <strong>
@@ -3294,7 +3280,7 @@ handleProductTransformEnd={handleProductTransformEnd}
                                                     "7px",
                                             }}
                                         >
-                                            Position
+                                            {t("Position")}
                                         </div>
 
                                         <div>
@@ -3332,7 +3318,7 @@ handleProductTransformEnd={handleProductTransformEnd}
                                                     "7px",
                                             }}
                                         >
-                                            Rotation
+                                            {t("Rotation")}
                                         </div>
 
                                         <div>
@@ -3370,7 +3356,7 @@ handleProductTransformEnd={handleProductTransformEnd}
                                                     "7px",
                                             }}
                                         >
-                                            Size
+                                            {t("Size")}
                                         </div>
 
                                         <div>
@@ -3418,7 +3404,7 @@ handleProductTransformEnd={handleProductTransformEnd}
                                         "pointer",
                                 }}
                             >
-                                Delete Item
+                                {t("Delete Item")}
                             </button>
                         </>
                     )}
@@ -3439,7 +3425,7 @@ handleProductTransformEnd={handleProductTransformEnd}
                 }}
             >
                 {loading
-                    ? "Loading store layout..."
+                    ? t("Loading store layout...")
                     : `${items.length} layout item(s)`}
             </div>
 
@@ -3474,7 +3460,7 @@ handleProductTransformEnd={handleProductTransformEnd}
                     color: "#d8b4fe",
                     fontSize: "19px",
                 }}>
-                    🚀 زوّد ظهور محلك في XCity Mall!
+                    {t("🚀 زوّد ظهور محلك في XCity Mall!")}
                 </h3>
 
                 <p style={{
@@ -3483,8 +3469,7 @@ handleProductTransformEnd={handleProductTransformEnd}
                     fontSize: "14px",
                     lineHeight: 1.7,
                 }}>
-                    اشترك في باقة الإعلانات وخلي محلك يظهر
-                    لعدد أكبر من الزوار والعملاء داخل المول.
+                    {t("اشترك في باقة الإعلانات وخلي محلك يظهر لعدد أكبر من الزوار والعملاء داخل المول.")}
                 </p>
             </div>
         </div>
@@ -3510,7 +3495,7 @@ handleProductTransformEnd={handleProductTransformEnd}
                     cursor: "pointer",
                 }}
             >
-                اشتراك
+                {t("اشتراك")}
             </button>
 
             <button
@@ -3527,7 +3512,7 @@ handleProductTransformEnd={handleProductTransformEnd}
                     cursor: "pointer",
                 }}
             >
-                إلغاء
+                {t("إلغاء")}
             </button>
 
             <button
@@ -3544,7 +3529,7 @@ handleProductTransformEnd={handleProductTransformEnd}
                     cursor: "pointer",
                 }}
             >
-                ليس الآن
+                {t("ليس الآن")}
             </button>
         </div>
     </div>

@@ -14,7 +14,7 @@
     height: 100%;
     overflow-y: auto;
     background: #151525;
-    border-left: 1px solid rgba(124, 60, 255, 0.4);
+    border-inline-start: 1px solid rgba(124, 60, 255, 0.4);
     color: #fff;
     padding: 22px;
     display: flex;
@@ -348,7 +348,7 @@
     background: rgba(255, 255, 255, 0.04);
     border: 1px solid rgba(168, 85, 247, 0.2);
     border-radius: 12px;
-    text-align: right;
+    text-align: start;
 }
 
 .checkout-orders h3 {

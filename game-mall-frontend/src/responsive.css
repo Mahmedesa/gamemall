@@ -62,3 +62,11 @@ html[dir="rtl"] .button-arrow { display: inline-block; transform: scaleX(-1); }
 @media (max-width: 600px) {
   .lang-switch.floating { top: 8px; inset-inline-end: 8px; padding: 6px 10px; font-size: 12px; }
 }
+
+/* Buttons and fields do not take the page font by themselves; the Arabic letters need it. */
+html[lang="ar"] button,
+html[lang="ar"] input,
+html[lang="ar"] select,
+html[lang="ar"] textarea {
+    font-family: inherit;
+}

@@ -1,6 +1,7 @@
 import  { useMemo } from "react";
 import { Text } from "@react-three/drei";
 import * as THREE from "three";
+import { t } from "../../i18n";
 
 /* =========================================================================
    CURVED GLASS PANEL (Instanced optimization or combined logic)
@@ -187,7 +188,7 @@ function EntranceCanopy() {
                 outlineWidth={0.045}
                 outlineColor="#7c3cff"
             >
-                XCity Mall
+                {t("XCity Mall")}
             </Text>
 
             {/* Support columns */}

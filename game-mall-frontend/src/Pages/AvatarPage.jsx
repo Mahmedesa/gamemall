@@ -6,6 +6,7 @@ import { defaultProfile, loadProfile, saveProfile } from "../avatar/avatarApi";
 import { isAvatarSetup, signUpBodyType } from "../avatar/avatarSetup";
 import { withoutTryOn } from "../avatar/wardrobe";
 import { useAuth } from "../context/AuthContext";
+import { t } from "../i18n";
 
 /*
 |--------------------------------------------------------------------------
@@ -46,9 +47,9 @@ class ScreenBoundary extends Component {
         if (!this.state.failed) return this.props.children;
         return (
             <div style={{ height: "100vh", display: "flex", flexDirection: "column", gap: 14, alignItems: "center", justifyContent: "center", background: "#0a0c12", color: "#fff", fontFamily: "sans-serif" }}>
-                <div>حصلت مشكلة في شاشة الأفاتار</div>
+                <div>{t("حصلت مشكلة في شاشة الأفاتار")}</div>
                 <button type="button" onClick={leave} style={{ padding: "10px 22px", borderRadius: 10, border: "none", background: "#7c3cff", color: "#fff", cursor: "pointer" }}>
-                    رجوع للمول
+                    {t("رجوع للمول")}
                 </button>
             </div>
         );
@@ -115,7 +116,7 @@ function AvatarScreen() {
 
             {profile === null ? (
                 <div style={{ color: "#9ca3af", display: "flex", alignItems: "center", justifyContent: "center", height: "100%", fontFamily: "sans-serif" }}>
-                    Loading...
+                    {t("Loading...")}
                 </div>
             ) : (
                 <AvatarCustomizer
@@ -124,12 +125,12 @@ function AvatarScreen() {
                     onConfirm={save}
                     onCancel={setup ? skip : backToMall}
                     {...(setup && {
-                        title: "حسابك جاهز، اعمل شخصيتك",
-                        subtitle: "آخر خطوة قبل المول. تقدر تغيّر شكلها بعدين من المول في أي وقت.",
-                        cancelLabel: saveFailed ? "المتابعة إلى المول" : "تخطي الآن",
-                        confirmLabel: saveFailed ? "حاول مرة أخرى" : "حفظ ودخول المول",
+                        title: t("حسابك جاهز، اعمل شخصيتك"),
+                        subtitle: t("آخر خطوة قبل المول. تقدر تغيّر شكلها بعدين من المول في أي وقت."),
+                        cancelLabel: saveFailed ? t("المتابعة إلى المول") : t("تخطي الآن"),
+                        confirmLabel: saveFailed ? t("حاول مرة أخرى") : t("حفظ ودخول المول"),
                         notice: saveFailed
-                            ? "حسابك سليم، لكن تعذر حفظ الشخصية على السيرفر. هي محفوظة في هذا المتصفح وهتتبعت بعدين. حاول مرة أخرى أو كمّل للمول."
+                            ? t("حسابك سليم، لكن تعذر حفظ الشخصية على السيرفر. هي محفوظة في هذا المتصفح وهتتبعت بعدين. حاول مرة أخرى أو كمّل للمول.")
                             : "",
                     })}
                 />

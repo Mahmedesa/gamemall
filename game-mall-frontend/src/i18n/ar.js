@@ -291,4 +291,7 @@ export default {
     "Product image {0}": "صورة المنتج {0}",
     "Reload": "إعادة التحميل",
     "Your vendor account works right away. An admin approves each store rental and each advert.": "حساب التاجر يعمل فورًا. توافق الإدارة على كل طلب إيجار محل وعلى كل إعلان.",
+    "MONTHLY": "شهري",
+    "YEARLY": "سنوي",
+    "QUARTERLY": "كل 3 أشهر",
 };

@@ -1,4 +1,5 @@
 import { Text } from "@react-three/drei";
+import { t } from "../../i18n";
 
 /*
 |--------------------------------------------------------------------------
@@ -213,7 +214,7 @@ export default function MainEntrance() {
                 outlineWidth={0.025}
                 outlineColor="#7c3cff"
             >
-                MAIN ENTRANCE
+                {t("MAIN ENTRANCE")}
             </Text>
 
             {/* Entrance Canopy */}

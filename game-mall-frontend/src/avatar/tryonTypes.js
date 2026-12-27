@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 /*
  * Try-on types and the name → type rule, the same words as the backend
  * (TryOnService::classify), tools/tryon3d/product3d.py and the app.
@@ -42,11 +43,11 @@ export function classifyTryOn(name) {
 }
 
 export const TRYON_STATUS = {
-    none: { text: "بدون 3D", color: "#a1a1aa" },
-    queued: { text: "3D في الانتظار", color: "#fbbf24" },
-    running: { text: "جاري بناء الـ 3D", color: "#60a5fa" },
-    review: { text: "3D محتاج مراجعة", color: "#c084fc" },
-    ready: { text: "3D جاهز للتجربة", color: "#34d399" },
-    failed: { text: "فشل بناء الـ 3D", color: "#f87171" },
-    no_type: { text: "مش قطعة لبس", color: "#a1a1aa" },
+    none: { get text() { return t("بدون 3D"); }, color: "#a1a1aa" },
+    queued: { get text() { return t("3D في الانتظار"); }, color: "#fbbf24" },
+    running: { get text() { return t("جاري بناء الـ 3D"); }, color: "#60a5fa" },
+    review: { get text() { return t("3D محتاج مراجعة"); }, color: "#c084fc" },
+    ready: { get text() { return t("3D جاهز للتجربة"); }, color: "#34d399" },
+    failed: { get text() { return t("فشل بناء الـ 3D"); }, color: "#f87171" },
+    no_type: { get text() { return t("مش قطعة لبس"); }, color: "#a1a1aa" },
 };

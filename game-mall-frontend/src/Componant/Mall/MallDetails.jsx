@@ -2,6 +2,7 @@ import { Text } from "@react-three/drei";
 import { Instances, Instance } from "@react-three/drei";
 import MallTrees from "./MallTrees";
 import { BENCHES, COLUMNS } from "./mallPlan";
+import { t } from "../../i18n";
 
 /*
 |--------------------------------------------------------------------------
@@ -168,7 +169,7 @@ export default function MallDetails() {
                 anchorX="center"
                 anchorY="middle"
             >
-                XCity Mall
+                {t("XCity Mall")}
             </Text>
 
         </group>
