@@ -11,6 +11,9 @@ export const AVATAR_R = 0.45;
 
 export const WALK_SPEED = 2.2;           // no running
 export const RIDE_SPEED = 2.2;           // along the escalator
+export const RUN_SPEED = 4.4;            // app visitors can run
+export const RUN_ABOVE = 3;              // faster than this is running
+export const PEOPLE_GAP = 0.8;           // between the middles of two avatars
 
 // how far the walking floor reaches from the centre
 export const GROUND_WALK_R = 48.3;
@@ -19,6 +22,10 @@ export const UPPER_WALK_R = 45.2;
 // the walk from the main doors to the centre
 export const ENTRANCE_HALF_WIDTH = 5.8;
 const ENTRANCE_MIN_Z = -56.8;            // the glass doors are at -58
+
+export const INSIDE_DOOR = [0, 0, -51];
+/** Is this the way out of the mall (just inside the main doors)? */
+export const atMainDoor = ([x, y, z]) => y < 3 && Math.abs(x) <= ENTRANCE_HALF_WIDTH && z < -55.5;
 
 export const ATRIUM_HOLE = { x: 21, z: 15 };    // opening in the second floor
 export const ATRIUM_RAILING = { x: 22, z: 16 };
@@ -166,6 +173,20 @@ export function isWalkable(point, stores) {
     }
 
     return !stores.some((store) => (store.position[1] >= 3) === upper && inBox(point, store));
+}
+
+/** The closest place to `point` where `free` says yes; the point itself when there is none near. */
+export function nearestFree(point, free, reach = 8) {
+    if (free(point)) return point;
+    const [x, y, z] = point;
+    for (let r = 0.25; r <= reach; r += 0.25) {
+        for (let i = 0; i < 24; i += 1) {
+            const a = (i / 24) * Math.PI * 2;
+            const next = [x + r * Math.sin(a), y, z + r * Math.cos(a)];
+            if (free(next)) return next;
+        }
+    }
+    return point;
 }
 
 /**

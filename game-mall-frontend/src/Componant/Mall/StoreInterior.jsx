@@ -665,7 +665,8 @@ const productPlacements = savedLayout?.placements || [];
             rotation={[0, store.rotation || 0, 0]}
         >
             {/* FLOOR */}
-            <mesh position={[0, 0.05, 0]}>
+            {/* its top is level with the mall floor, where the avatar's feet are */}
+            <mesh position={[0, -0.02, 0]}>
                 <boxGeometry args={[width, 0.1, depth]} />
                 <meshStandardMaterial color="#181b25" roughness={0.65} />
             </mesh>

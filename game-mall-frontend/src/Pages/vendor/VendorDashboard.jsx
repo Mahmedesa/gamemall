@@ -4,14 +4,16 @@ import api from "../../Api/axios";
 import { SERVER_ROOT } from "../../Api/serverBase";
 import { useAuth } from "../../context/AuthContext";
 import { getVendorRentals } from "../../Api/rentalApi";
+import { forgetPlace } from "../../Componant/Mall/savedPlace";
 import { vendorStatus } from "../../Componant/Vendor/vendorStatus";
 import VendorApprovalCard from "../../Componant/Vendor/VendorApprovalCard";
 import VendorRentPanel from "../../Componant/Vendor/VendorRentPanel";
 function VendorDashboard() {
   const navigate = useNavigate();
-  const { user, refreshUser } = useAuth();
+  const { user, refreshUser, logout } = useAuth();
   const approved = vendorStatus(user) === "active";
   const [showRent, setShowRent] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [stores, setStores] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -331,6 +333,13 @@ const toggleNotifications = async () => {
     return () => window.removeEventListener("focus", check);
   }, [refreshUser]);
 
+  const signOut = async () => {
+    setSigningOut(true);
+    forgetPlace(user);
+    await logout();
+    navigate("/login", { replace: true });
+  };
+
   const openStoreEditor = (storeId) => {
     navigate(`/vendor/store/${storeId}`);
   };
@@ -357,6 +366,9 @@ const toggleNotifications = async () => {
 
   
 <div style={styles.headerActions}>
+  <button type="button" style={{ ...styles.notificationBell, width: "auto", padding: "0 16px", fontSize: "14px", fontWeight: "bold" }} onClick={signOut} disabled={signingOut}>
+    {signingOut ? "جاري الخروج..." : "تسجيل الخروج"}
+  </button>
   <div style={styles.notificationWrapper}>
     <button
       style={styles.notificationBell}

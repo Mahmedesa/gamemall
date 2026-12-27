@@ -9,7 +9,7 @@ use Throwable;
 
 class PresenceController
 {
-    /** POST /api/mall/presence  {scene, x, y, z, rot_y, state, client} or {leave: true} */
+    /** POST /api/mall/presence  {scene, x, y, z, rot_y, state, client, device, input} or {leave: true, device} */
     public function update(): void
     {
         try {
@@ -18,6 +18,16 @@ class PresenceController
                 (new PresenceService())->update(Auth::user(), is_array($body) ? $body : []),
                 'Players nearby'
             );
+        } catch (Throwable $e) {
+            $this->fail($e);
+        }
+    }
+
+    /** GET /api/mall/position  where this customer stood last (or stands now on another device) */
+    public function position(): void
+    {
+        try {
+            Response::success((new PresenceService())->position(Auth::user()), 'Position');
         } catch (Throwable $e) {
             $this->fail($e);
         }

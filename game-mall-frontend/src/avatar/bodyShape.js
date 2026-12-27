@@ -3,7 +3,8 @@
  * Same maths as the app's BodyShape.cs (Unity), so a profile gives the same
  * body on the web and the phone:
  *   height → uniform scale; BMI → Weight / Belly keys; manual sliders;
- *   then the chest / waist / hips gap is closed with the dedicated keys.
+ *   then the chest / waist / hips gap is closed with the dedicated keys, to the
+ *   customer's own centimetres or else the usual ones for the height and weight.
  * Shape-key weights are 0..1.6 (glTF morph weight 1 = full delta).
  */
 
@@ -69,6 +70,19 @@ function fit(w, measure, part, targetCm, scale, predicted, stem) {
     }
 }
 
+// Usual body measurements as a part of the height, at the average adult BMI, and what one
+// more BMI point adds. Without them the Weight key alone moves the chest by 5 cm at most,
+// so a man of 105 kg was shown, and advised, a size M.
+const USUAL = {
+    male: { bmi: 27.7, chest: [0.603, 0.0127], waist: [0.536, 0.0167], hips: [0.582, 0.0115] },
+    female: { bmi: 25.6, chest: [0.582, 0.0135], waist: [0.529, 0.015], hips: [0.627, 0.0125] },
+};
+
+function usualCm(part, female, heightCm, bmi) {
+    const u = USUAL[female ? "female" : "male"];
+    return heightCm * (u[part][0] + u[part][1] * (clamp(bmi, 16, 42) - u.bmi));
+}
+
 /**
  * Shape-key weights and uniform scale for a profile.
  * measure = the body's *_measure.json ({base, perKey}); may be null.
@@ -122,9 +136,11 @@ export function solveBody(profile, measure) {
 
     if (measure?.base) {
         const pred = predict(measure, w);
-        fit(w, measure, "chest", p.chestCm, scale, pred.chest, "Bust");
-        fit(w, measure, "waist", p.waistCm, scale, pred.waist, "Waist");
-        fit(w, measure, "hips", p.hipsCm, scale, pred.hips, "Hips");
+        // the customer's own centimetres, else the usual ones for this height and weight
+        const cm = (part, own) => (own > 0 || !(bmi > 0) ? own : usualCm(part, female, baseH * scale, bmi));
+        fit(w, measure, "chest", cm("chest", p.chestCm), scale, pred.chest, "Bust");
+        fit(w, measure, "waist", cm("waist", p.waistCm), scale, pred.waist, "Waist");
+        fit(w, measure, "hips", cm("hips", p.hipsCm), scale, pred.hips, "Hips");
     }
 
     return { weights: w, scale };
