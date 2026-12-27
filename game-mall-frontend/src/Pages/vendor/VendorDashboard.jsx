@@ -8,6 +8,8 @@ import { forgetPlace } from "../../Componant/Mall/savedPlace";
 import { vendorStatus } from "../../Componant/Vendor/vendorStatus";
 import VendorApprovalCard from "../../Componant/Vendor/VendorApprovalCard";
 import VendorRentPanel from "../../Componant/Vendor/VendorRentPanel";
+import { dir, t } from "../../i18n";
+import LangSwitch from "../../i18n/LangSwitch";
 function VendorDashboard() {
   const navigate = useNavigate();
   const { user, refreshUser, logout } = useAuth();
@@ -82,13 +84,13 @@ const handleLogoChange = (event) => {
   ];
 
   if (!allowedTypes.includes(file.type)) {
-    setEditStoreError("اختر صورة JPG أو PNG أو WEBP فقط.");
+    setEditStoreError(t("اختر صورة JPG أو PNG أو WEBP فقط."));
     event.target.value = "";
     return;
   }
 
   if (file.size > 5 * 1024 * 1024) {
-    setEditStoreError("حجم الصورة يجب ألا يتجاوز 5 MB.");
+    setEditStoreError(t("حجم الصورة يجب ألا يتجاوز 5 MB."));
     event.target.value = "";
     return;
   }
@@ -105,7 +107,7 @@ const saveStoreChanges = async () => {
   const trimmedName = editShopName.trim();
 
   if (!trimmedName) {
-    setEditStoreError("اسم المحل مطلوب.");
+    setEditStoreError(t("اسم المحل مطلوب."));
     return;
   }
 
@@ -135,7 +137,7 @@ const saveStoreChanges = async () => {
 const updatedStore = response.data?.data;
 
     if (!updatedStore) {
-      throw new Error("لم يتم استلام بيانات المحل بعد التحديث.");
+      throw new Error(t("لم يتم استلام بيانات المحل بعد التحديث."));
     }
 
     setStores((previousStores) =>
@@ -154,7 +156,7 @@ const updatedStore = response.data?.data;
     setEditStoreError(
       err.response?.data?.message ||
       err.message ||
-      "حدث خطأ أثناء تحديث بيانات المحل."
+      t("حدث خطأ أثناء تحديث بيانات المحل.")
     );
   } finally {
     setSavingStore(false);
@@ -181,7 +183,7 @@ const loadRentals = async () => {
 
     setRentalError(
       err.response?.data?.message ||
-      "حدث خطأ أثناء تحميل طلبات الإيجار"
+      t("حدث خطأ أثناء تحميل طلبات الإيجار")
     );
   } finally {
     setRentalsLoading(false);
@@ -210,7 +212,7 @@ const loadNotifications = async () => {
 
     setNotificationError(
       err.response?.data?.message ||
-      "تعذر تحميل الإشعارات"
+      t("تعذر تحميل الإشعارات")
     );
 
     return [];
@@ -236,7 +238,7 @@ const startRentalPayment = async (rentalId) => {
       response.data?.data?.checkout_url;
 
     if (!checkoutUrl) {
-      throw new Error("رابط الدفع غير موجود في استجابة الخادم");
+      throw new Error(t("رابط الدفع غير موجود في استجابة الخادم"));
     }
 
     window.location.href = checkoutUrl;
@@ -247,7 +249,7 @@ const startRentalPayment = async (rentalId) => {
     setRentalError(
       err.response?.data?.message ||
       err.message ||
-      "تعذر بدء عملية الدفع"
+      t("تعذر بدء عملية الدفع")
     );
 
     setPayingRentalId(null);
@@ -312,7 +314,7 @@ const toggleNotifications = async () => {
     } catch (err) {
       console.error("Failed to load vendor stores:", err);
       const message =
-        err.response?.data?.message || "حدث خطأ أثناء تحميل المحلات";
+        err.response?.data?.message || t("حدث خطأ أثناء تحميل المحلات");
       setError(message);
     } finally {
       setLoading(false);
@@ -347,7 +349,7 @@ const toggleNotifications = async () => {
     return (
       <div style={styles.page}>
         {" "}
-        <div style={styles.loading}> جاري تحميل المحلات... </div>{" "}
+        <div style={styles.loading}> {t("جاري تحميل المحلات...")} </div>{" "}
       </div>
     );
   }
@@ -358,22 +360,23 @@ const toggleNotifications = async () => {
         {" "}
         <div style={styles.header} className="xcity-vendor-header">
   <div>
-    <h1 style={styles.title}>Vendor Dashboard</h1>
+    <h1 style={styles.title}>{t("Vendor Dashboard")}</h1>
     <p style={styles.subtitle}>
-      إدارة محلاتك وتصميم الـ Virtual Store
+      {t("إدارة محلاتك وتصميم المحل الافتراضي")}
     </p>
   </div>
 
   
 <div style={styles.headerActions}>
+  <LangSwitch style={{ height: "48px" }} />
   <button type="button" style={{ ...styles.notificationBell, width: "auto", padding: "0 16px", fontSize: "14px", fontWeight: "bold" }} onClick={signOut} disabled={signingOut}>
-    {signingOut ? "جاري الخروج..." : "تسجيل الخروج"}
+    {signingOut ? t("جاري الخروج...") : t("تسجيل الخروج")}
   </button>
   <div style={styles.notificationWrapper}>
     <button
       style={styles.notificationBell}
       onClick={toggleNotifications}
-      aria-label="الإشعارات"
+      aria-label={t("الإشعارات")}
     >
       🔔
 
@@ -388,10 +391,8 @@ const toggleNotifications = async () => {
       <div style={styles.notificationDropdown}>
         <div style={styles.dropdownHeader}>
           <div>
-            <h3 style={styles.dropdownTitle}>الإشعارات</h3>
-            <span style={styles.dropdownSubtitle}>
-              لديك {unreadCount} إشعار غير مقروء
-            </span>
+            <h3 style={styles.dropdownTitle}>{t("الإشعارات")}</h3>
+            <span style={styles.dropdownSubtitle}>{t("لديك {0} إشعار غير مقروء", unreadCount)}</span>
           </div>
 
           <button
@@ -411,12 +412,12 @@ const toggleNotifications = async () => {
         <div style={styles.notificationList}>
           {notificationsLoading ? (
             <div style={styles.dropdownEmpty}>
-              جاري تحميل الإشعارات...
+              {t("جاري تحميل الإشعارات...")}
             </div>
           ) : notifications.length === 0 ? (
             <div style={styles.dropdownEmpty}>
               <span style={{ fontSize: "30px" }}>🔕</span>
-              <p>لا توجد إشعارات حتى الآن</p>
+              <p>{t("لا توجد إشعارات حتى الآن")}</p>
             </div>
           ) : (
             notifications.map((notification) => {
@@ -469,8 +470,8 @@ const toggleNotifications = async () => {
       }
     >
       {payingRentalId === Number(notification.related_id)
-        ? "جاري تحويلك إلى Paymob..."
-        : "💳 ادفع الإيجار الآن"}
+        ? t("جاري تحويلك إلى Paymob...")
+        : t("💳 ادفع الإيجار الآن")}
     </button>
   )}
                     
@@ -486,7 +487,7 @@ const toggleNotifications = async () => {
           onClick={loadNotifications}
           disabled={notificationsLoading}
         >
-          تحديث الإشعارات
+          {t("تحديث الإشعارات")}
         </button>
       </div>
     )}
@@ -497,7 +498,7 @@ const toggleNotifications = async () => {
     onClick={() => setShowRent(!showRent)}
     disabled={!approved}
   >
-    {showRent ? "إغلاق" : "+ محل جديد"}
+    {showRent ? t("إغلاق") : t("+ محل جديد")}
   </button>
 
   <button
@@ -508,7 +509,7 @@ const toggleNotifications = async () => {
       loadRentals();
     }}
   >
-    تحديث
+    {t("تحديث")}
   </button>
 </div>
 
@@ -528,10 +529,10 @@ const toggleNotifications = async () => {
           />
         )}
         {!error && stores.length === 0 && !approved && (
-          <div style={styles.empty} dir="rtl">
+          <div style={styles.empty} dir={dir()}>
             {" "}
-            <h2>لا توجد محلات</h2>{" "}
-            <p> لا يوجد أي محل مرتبط بحساب الـVendor الحالي. </p>{" "}
+            <h2>{t("لا توجد محلات")}</h2>{" "}
+            <p> {t("لا يوجد أي محل مرتبط بحساب الـVendor الحالي.")} </p>{" "}
           </div>
         )}{" "}
         {stores.length > 0 && (
@@ -546,7 +547,7 @@ const toggleNotifications = async () => {
     cursor: "pointer",
   }}
   onClick={() => openStoreEdit(store)}
-  title="اضغط لتعديل اسم المحل واللوجو"
+  title={t("اضغط لتعديل اسم المحل واللوجو")}
 >
                   {" "}
                   {store.shop_logo ? (
@@ -567,7 +568,7 @@ const toggleNotifications = async () => {
     cursor: "pointer",
   }}
   onClick={() => openStoreEdit(store)}
-  title="اضغط لتعديل اسم المحل"
+  title={t("اضغط لتعديل اسم المحل")}
 >
   {store.shop_name}
 </h2>{" "}
@@ -575,12 +576,12 @@ const toggleNotifications = async () => {
                     {" "}
                     <div>
                       {" "}
-                      <span style={styles.label}> Store ID </span>{" "}
-                      <span style={styles.value}> #{store.store_id} </span>{" "}
+                      <span style={styles.label}> {t("Store ID")} </span>{" "}
+                      <span style={styles.value}> <bdi dir="ltr">#{store.store_id}</bdi> </span>{" "}
                     </div>{" "}
                     <div>
                       {" "}
-                      <span style={styles.label}> Floor </span>{" "}
+                      <span style={styles.label}> {t("Floor")} </span>{" "}
                       <span style={styles.value}>
                         {" "}
                         {store.floor_num ?? "-"}{" "}
@@ -588,7 +589,7 @@ const toggleNotifications = async () => {
                     </div>{" "}
                     <div>
                       {" "}
-                      <span style={styles.label}> Status </span>{" "}
+                      <span style={styles.label}> {t("Status")} </span>{" "}
                       <span
                         style={{
                           ...styles.status,
@@ -604,8 +605,8 @@ const toggleNotifications = async () => {
                       >
                         {" "}
                         {Number(store.is_active) === 1
-                          ? "ACTIVE"
-                          : "INACTIVE"}{" "}
+                          ? t("ACTIVE")
+                          : t("INACTIVE")}{" "}
                       </span>{" "}
                     </div>{" "}
                   </div>{" "}
@@ -619,10 +620,7 @@ const toggleNotifications = async () => {
                     style={{ ...styles.editorButton, opacity: approved ? 1 : 0.5 }}
                     disabled={!approved}
                     onClick={() => openStoreEditor(store.store_id)}
-                  >
-                    {" "}
-                    فتح محرر المحل{" "}
-                  </button>{" "}
+                  >{t("فتح محرر المحل")}</button>{" "}
                 </div>{" "}
               </div>
             ))}{" "}
@@ -642,7 +640,7 @@ const toggleNotifications = async () => {
       </button>
 
       <h2 style={styles.modalTitle}>
-        تعديل بيانات المحل
+        {t("تعديل بيانات المحل")}
       </h2>
 
       <p style={styles.modalSubtitle}>
@@ -650,27 +648,27 @@ const toggleNotifications = async () => {
       </p>
 
       <label style={styles.modalLabel}>
-        اسم المحل
+        {t("اسم المحل")}
       </label>
 
       <input
         type="text"
         value={editShopName}
         onChange={(e) => setEditShopName(e.target.value)}
-        placeholder="أدخل اسم المحل"
+        placeholder={t("أدخل اسم المحل")}
         style={styles.modalInput}
         maxLength={500}
       />
 
       <label style={styles.modalLabel}>
-        لوجو المحل
+        {t("لوجو المحل")}
       </label>
 
       <div style={styles.logoPreviewContainer}>
         {logoPreview ? (
           <img
             src={logoPreview}
-            alt="Store logo preview"
+            alt={t("Store logo preview")}
             style={styles.modalLogoPreview}
           />
         ) : (
@@ -699,7 +697,7 @@ const toggleNotifications = async () => {
           onClick={closeStoreEdit}
           disabled={savingStore}
         >
-          إلغاء
+          {t("إلغاء")}
         </button>
 
         <button
@@ -707,7 +705,7 @@ const toggleNotifications = async () => {
           onClick={saveStoreChanges}
           disabled={savingStore}
         >
-          {savingStore ? "جاري الحفظ..." : "حفظ التعديلات"}
+          {savingStore ? t("جاري الحفظ...") : t("حفظ التعديلات")}
         </button>
       </div>
 
@@ -826,7 +824,7 @@ const styles = {
     gap: "10px",
     marginBottom: "15px",
   },
-  label: { color: "#777", marginRight: "10px", fontSize: "13px" },
+  label: { color: "#777", marginInlineEnd: "10px", fontSize: "13px" },
   value: { color: "#ddd", fontSize: "14px" },
   status: {
     display: "inline-block",
@@ -960,6 +958,7 @@ loadingText: {
 headerActions: {
   display: "flex",
   alignItems: "center",
+  flexWrap: "wrap",
   gap: "15px",
 },
 
@@ -978,7 +977,7 @@ notificationBell: {
 notificationBadge: {
   position: "absolute",
   top: "-7px",
-  right: "-7px",
+  insetInlineEnd: "-7px",
   minWidth: "19px",
   height: "19px",
   padding: "0 4px",
@@ -998,7 +997,7 @@ notificationWrapper: {
 notificationDropdown: {
   position: "absolute",
   top: "58px",
-  right: 0,
+  insetInlineEnd: 0,
   width: "370px",
   maxWidth: "calc(100vw - 40px)",
   background: "#160d27",
@@ -1129,7 +1128,7 @@ editModal: {
 modalClose: {
   position: "absolute",
   top: "15px",
-  right: "15px",
+  insetInlineEnd: "15px",
   background: "transparent",
   border: "none",
   color: "#aaa",

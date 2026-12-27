@@ -2,7 +2,7 @@
 export default {
     "تعذر الاتصال بالسيرفر. حاول مرة أخرى.": "Could not reach the server. Please try again.",
     "حدث خطأ. حاول مرة أخرى.": "Something went wrong. Please try again.",
-    "الدفع بالبطاقة غير متاح حاليًا، لذلك لا يمكن إرسال طلب الإيجار.": "Card payment is not available right now, so the rent request cannot be sent.",
+    "الدفع بالبطاقة غير متاح حاليًا، لذلك لا يمكن إرسال طلب الإيجار.": "Card payment is not available now, so the rental request can't be sent.",
     "قصير 1": "Short 1",
     "قصير 2": "Short 2",
     "ديل حصان": "Ponytail",
@@ -516,7 +516,7 @@ export default {
     "تعذر بدء عملية الدفع": "Could not start the payment",
     "حدث خطأ أثناء تحميل المحلات": "Something went wrong while loading the stores",
     "جاري تحميل المحلات...": "Loading the stores...",
-    "إدارة محلاتك وتصميم الـ Virtual Store": "Manage your stores and design your virtual store",
+    "إدارة محلاتك وتصميم المحل الافتراضي": "Manage your stores and design your virtual store",
     "الإشعارات": "Notifications",
     "لديك {0} إشعار غير مقروء": "You have {0} unread notifications",
     "جاري تحميل الإشعارات...": "Loading notifications...",
@@ -648,4 +648,5 @@ export default {
     "خروج": "Leave",
     "جاري الخروج...": "Leaving...",
     "البقاء في المول": "Stay in the mall",
+    "ج.م": "EGP",
 };

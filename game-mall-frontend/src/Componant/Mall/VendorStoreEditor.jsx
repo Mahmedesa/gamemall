@@ -179,7 +179,7 @@ function getRentalTimeInfo(endDate) {
 
     if (difference > 0) {
         return {
-            label: `${difference} day(s) remaining`,
+            label: t("Days remaining: {0}", difference),
             color: difference <= 30 ? "#fbbf24" : "#86efac",
             remainingDays: difference,
         };
@@ -198,7 +198,7 @@ function getRentalTimeInfo(endDate) {
 
     if (graceRemaining > 0) {
         return {
-            label: `Grace period: ${graceRemaining} day(s) remaining`,
+            label: t("Grace period, days remaining: {0}", graceRemaining),
             color: "#fb923c",
             remainingDays: graceRemaining,
         };
@@ -3426,7 +3426,7 @@ handleProductTransformEnd={handleProductTransformEnd}
             >
                 {loading
                     ? t("Loading store layout...")
-                    : `${items.length} layout item(s)`}
+                    : t("Items in the store: {0}", items.length)}
             </div>
 
 {/* Advertisement Subscription Popup */}

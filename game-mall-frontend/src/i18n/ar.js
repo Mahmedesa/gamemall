@@ -300,4 +300,12 @@ export default {
     "TERMINATED": "تم إنهاؤه",
     "REJECTED": "مرفوض",
     "CANCELLED": "ملغي",
+    "customer": "عميل",
+    "vendor": "بائع",
+    "user": "إدارة المول",
+    "Product #{0}": "منتج #{0}",
+    "Days remaining: {0}": "الأيام المتبقية: {0}",
+    "Grace period, days remaining: {0}": "فترة السماح، الأيام المتبقية: {0}",
+    "Items in the store: {0}": "عدد العناصر في المحل: {0}",
+    "Request failed ({0})": "تعذر تنفيذ الطلب ({0})",
 };

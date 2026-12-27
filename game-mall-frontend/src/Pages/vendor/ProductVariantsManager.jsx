@@ -16,7 +16,7 @@ async function apiRequest(url, token, options = {}) {
     const result = await response.json().catch(() => ({}));
 
     if (!response.ok || result.success === false) {
-        throw new Error(result.message || `Request failed (${response.status})`);
+        throw new Error(result.message || t("Request failed ({0})", response.status));
     }
 
     return result;

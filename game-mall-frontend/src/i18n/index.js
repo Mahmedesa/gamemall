@@ -58,7 +58,10 @@ export function t(text, ...values) {
     if (typeof text !== "string") return text;
     const own = ARABIC.test(text) ? "ar" : "en";
     const out = own === lang ? text : ((lang === "ar" ? ar : en)[text] ?? text);
-    return values.length ? out.replace(/\{(\d+)\}/g, (all, i) => (i in values ? values[i] ?? "" : all)) : out;
+    if (!values.length) return out;
+    const filled = out.replace(/\{(\d+)\}/g, (all, i) => (i in values ? values[i] ?? "" : all));
+    // "#12" after Arabic letters would be drawn as "12#"
+    return lang === "ar" ? filled.replace(/#(?=\d)/g, "\u200e#") : filled;
 }
 
 // another tab of the site changed the language

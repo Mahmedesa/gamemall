@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Text, Html } from "@react-three/drei";
 import ProductDisplay from "./ProductDisplay";
 import { API_ROOT, SERVER_ROOT } from "../../Api/serverBase";
+import { pick, t } from "../../i18n";
 
 const API_BASE_URL = `${API_ROOT}/api`;
 const SERVER_BASE_URL = SERVER_ROOT;
@@ -17,11 +18,10 @@ function getProductsFromResponse(response) {
 
 function getProductName(product) {
     return (
-        product?.product_name_en ||
-        product?.product_name_ar ||
+        pick(product?.product_name_ar, product?.product_name_en) ||
         product?.name ||
         product?.title ||
-        "Product"
+        t("Product")
     );
 }
 
@@ -458,7 +458,7 @@ const [layoutError, setLayoutError] = useState("");
     useEffect(() => {
         if (!storeId) {
             setProducts([]);
-            setProductsError("معرّف المحل غير موجود، لذلك لا يمكن تحميل المنتجات.");
+            setProductsError(t("معرّف المحل غير موجود، لذلك لا يمكن تحميل المنتجات."));
             return;
         }
 
@@ -484,7 +484,7 @@ const [layoutError, setLayoutError] = useState("");
                     throw new Error(
                         responseData?.message ||
                         responseData?.error ||
-                        `فشل تحميل المنتجات (HTTP ${response.status}).`
+                        t("فشل تحميل المنتجات (HTTP {0}).", response.status)
                     );
                 }
 
@@ -493,14 +493,14 @@ const [layoutError, setLayoutError] = useState("");
                 onProductsLoaded?.(productList);
 
                 if (productList.length === 0) {
-                    setProductsError("لا توجد منتجات متاحة للعرض في هذا المحل حاليًا.");
+                    setProductsError(t("لا توجد منتجات متاحة للعرض في هذا المحل حاليًا."));
                 }
             } catch (error) {
                 if (error.name !== "AbortError") {
                     console.error("Failed to load store products:", error);
                     setProducts([]);
                     setProductsError(
-                        error.message || "حدث خطأ أثناء تحميل منتجات المحل."
+                        error.message || t("حدث خطأ أثناء تحميل منتجات المحل.")
                     );
                 }
             } finally {
@@ -519,7 +519,7 @@ const [layoutError, setLayoutError] = useState("");
 useEffect(() => {
     if (!storeId) {
         setSavedLayout(null);
-        setLayoutError("معرّف المحل غير موجود.");
+        setLayoutError(t("معرّف المحل غير موجود."));
         return;
     }
 
@@ -544,7 +544,7 @@ useEffect(() => {
             if (!response.ok || !responseData?.success) {
                 throw new Error(
                     responseData?.message ||
-                    `فشل تحميل تصميم المحل (HTTP ${response.status}).`
+                    t("فشل تحميل تصميم المحل (HTTP {0}).", response.status)
                 );
             }
 
@@ -555,7 +555,7 @@ useEffect(() => {
                 console.error("Failed to load store layout:", error);
                 setSavedLayout(null);
                 setLayoutError(
-                    error.message || "حدث خطأ أثناء تحميل تصميم المحل."
+                    error.message || t("حدث خطأ أثناء تحميل تصميم المحل.")
                 );
             }
         } finally {
@@ -597,7 +597,7 @@ useEffect(() => {
 
             if (!response.ok || !result.success) {
                 throw new Error(
-                    result.message || "فشل تحميل خيارات المنتج"
+                    result.message || t("فشل تحميل خيارات المنتج")
                 );
             }
 
@@ -719,7 +719,7 @@ const productPlacements = savedLayout?.placements || [];
                     {layoutStore?.shop_name ||
     store.storeName ||
     store.storeCode ||
-    "STORE"}
+    t("STORE")}
                 </Text>
             </group>
 
@@ -733,7 +733,7 @@ const productPlacements = savedLayout?.placements || [];
             >
                 {layoutStore?.shop_specializes ||
     store.shopSpecializes ||
-    "Gaming Store"}
+    t("Gaming Store")}
             </Text>
 
             

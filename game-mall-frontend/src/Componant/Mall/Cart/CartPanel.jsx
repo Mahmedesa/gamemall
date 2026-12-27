@@ -404,7 +404,7 @@ const handleCheckout = async () => {
             {createdOrders.map((order, index) => (
                 <div className="checkout-order-item" key={order.order_id || index}>
                     <span>{t("رقم الطلب")}</span>
-                    <strong>#{order.order_id}</strong>
+                    <strong dir="ltr">#{order.order_id}</strong>
                 </div>
             ))}
         </div>

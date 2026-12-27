@@ -582,7 +582,7 @@ const updateShipping = async () => {
                         <div className="details-product-info">
                             <strong>
                                 {pick(item.product_name_ar, item.product_name_en) ||
-                                    `Product #${item.product_id}`}
+                                    t("Product #{0}", item.product_id)}
                             </strong>
 
                             {item.product_name_ar &&

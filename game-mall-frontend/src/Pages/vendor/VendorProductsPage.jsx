@@ -51,7 +51,7 @@ async function apiRequest(url, token, options = {}) {
 
         throw new Error(
 
-            result.message || `Request failed (${response.status})`
+            result.message || t("Request failed ({0})", response.status)
 
         );
 

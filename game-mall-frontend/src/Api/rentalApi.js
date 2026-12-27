@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import api from "./axios";
 
 export const getVendorRentals = () => {
@@ -21,7 +22,7 @@ export async function requestRental(storeId) {
     );
 
     if (!card) {
-        throw new Error("الدفع بالبطاقة غير متاح حاليًا، لذلك لا يمكن إرسال طلب الإيجار.");
+        throw new Error(t("الدفع بالبطاقة غير متاح حاليًا، لذلك لا يمكن إرسال طلب الإيجار."));
     }
 
     return api.post("/api/vendor/rentals", {

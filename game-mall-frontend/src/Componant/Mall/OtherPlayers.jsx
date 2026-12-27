@@ -6,6 +6,7 @@ import XCityAvatarModel from "../../avatar/XCityAvatarModel";
 import useAvatarAssets from "../../avatar/useAvatarAssets";
 import { API_ROOT } from "../../Api/serverBase";
 import { PEOPLE_GAP, RUN_ABOVE, RUN_SPEED, WALK_SPEED } from "./mallPlan";
+import { t } from "../../i18n";
 
 /*
 |--------------------------------------------------------------------------
@@ -243,8 +244,8 @@ function RemotePlayer({ player }) {
             <Suspense fallback={null}>
             <Billboard position={[0, 2.15, 0]}>
                 <Text fontSize={0.22} color="#ffffff" outlineWidth={0.02} outlineColor="#1e1b4b" anchorY="bottom">
-                    {player.name || "Customer"}
-                    {player.client === "app" ? " (app)" : ""}
+                    {player.name || t("Customer")}
+                    {player.client === "app" ? t(" (app)") : ""}
                 </Text>
             </Billboard>
             </Suspense>

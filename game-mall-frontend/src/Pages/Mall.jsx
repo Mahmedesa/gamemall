@@ -38,6 +38,8 @@ import VoiceChat from "../Componant/Mall/VoiceChat";
 import useMallSound from "../Componant/Mall/useMallSound";
 import MallAdvertisements from "../Componant/Mall/MallAdvertisements";
 import OtherPlayers, { isPlayerAt, useMallPresence } from "../Componant/Mall/OtherPlayers";
+import { dir, locale, pick, t } from "../i18n";
+import LangSwitch from "../i18n/LangSwitch";
 
 
 
@@ -977,7 +979,7 @@ function MiniMap({ stores, avatarPos }) {
                     textAlign: "center",
                 }}
             >
-                {isGroundFloor ? "الدور الأرضي" : "الدور الثاني"}
+                {isGroundFloor ? t("الدور الأرضي") : t("الدور الثاني")}
             </div>
 
             <div
@@ -1088,10 +1090,10 @@ function MiniMap({ stores, avatarPos }) {
                             height: "8px",
                             borderRadius: "2px",
                             background: "#10b981",
-                            marginLeft: "4px",
+                            marginInlineEnd: "4px",
                         }}
                     />
-                    متاح
+                    {t("متاح")}
                 </span>
                 <span>
                     <span
@@ -1101,10 +1103,10 @@ function MiniMap({ stores, avatarPos }) {
                             height: "8px",
                             borderRadius: "2px",
                             background: "#ef4444",
-                            marginLeft: "4px",
+                            marginInlineEnd: "4px",
                         }}
                     />
-                    محجوز
+                    {t("محجوز")}
                 </span>
             </div>
         </div>
@@ -1120,7 +1122,7 @@ const playerButtonStyle = {
     color: "#fff",
     fontSize: "13px",
     fontWeight: "bold",
-    textAlign: "right",
+    textAlign: "start",
     cursor: "pointer",
 };
 
@@ -1584,7 +1586,7 @@ const { audioRef, isMusicEnabled, setIsMusicEnabled } = useMallSound(
 
             if (!response.ok || !result.success) {
                 throw new Error(
-                    result.message || "تعذر تحميل منتجات المتجر"
+                    result.message || t("تعذر تحميل منتجات المتجر")
                 );
             }
 
@@ -1738,7 +1740,7 @@ const checkStoreAccess = async (store) => {
     if (!token) {
         setActiveStore({
             ...store,
-            accessError: "يجب تسجيل الدخول أولاً",
+            accessError: t("يجب تسجيل الدخول أولاً"),
             canEnter: false,
         });
         return;
@@ -1763,7 +1765,7 @@ const checkStoreAccess = async (store) => {
                 ...store,
                 canEnter: false,
                 accessError:
-                    result.message || "حدث خطأ أثناء التحقق من صلاحية الدخول",
+                    result.message || t("حدث خطأ أثناء التحقق من صلاحية الدخول"),
             });
             return;
         }
@@ -1785,20 +1787,20 @@ const checkStoreAccess = async (store) => {
         setActiveStore({
             ...store,
             canEnter: false,
-            accessError: "تعذر الاتصال بالسيرفر",
+            accessError: t("تعذر الاتصال بالسيرفر"),
         });
     }
 };
 
 const handleCreateRental = async () => {
     if (!token) {
-        setRentalMessage("يجب تسجيل الدخول أولاً");
+        setRentalMessage(t("يجب تسجيل الدخول أولاً"));
         setRentalMessageType("error");
         return;
     }
 
     if (!activeStore?.storeId) {
-        setRentalMessage("لم يتم تحديد المحل");
+        setRentalMessage(t("لم يتم تحديد المحل"));
         setRentalMessageType("error");
         return;
     }
@@ -1815,7 +1817,7 @@ const handleCreateRental = async () => {
         setRentalRequest(result.data?.rental || result.data);
 
         setRentalMessage(
-            "تم إرسال طلب حجز المحل بنجاح، وهو الآن في انتظار موافقة الإدارة"
+            t("تم إرسال طلب حجز المحل بنجاح، وهو الآن في انتظار موافقة الإدارة")
         );
 
         setRentalMessageType("success");
@@ -1824,7 +1826,7 @@ const handleCreateRental = async () => {
         console.error("Create rental error:", error);
 
         setRentalMessage(
-            error.response ? readApiError(error, "ar").message : error.message || "حدث خطأ أثناء إرسال طلب الحجز"
+            error.response ? readApiError(error).message : error.message || t("حدث خطأ أثناء إرسال طلب الحجز")
         );
         setRentalMessageType("error");
 
@@ -1853,7 +1855,7 @@ const loadStoreReviews = async (storeId) => {
 
         if (!response.ok || !result.success) {
             throw new Error(
-                result.message || "تعذر تحميل تقييمات المتجر"
+                result.message || t("تعذر تحميل تقييمات المتجر")
             );
         }
 
@@ -1948,7 +1950,7 @@ const exitStore = () => {
 
     const handleAddToCart = async () => {
     if (!token) {
-        setCartMessage("يجب تسجيل الدخول أولاً لإضافة المنتج للسلة");
+        setCartMessage(t("يجب تسجيل الدخول أولاً لإضافة المنتج للسلة"));
         setCartMessageType("error");
         return;
     }
@@ -1958,7 +1960,7 @@ const exitStore = () => {
     const quantity = Number(cartQuantity);
 
     if (!Number.isInteger(quantity) || quantity < 1) {
-        setCartMessage("من فضلك أدخل كمية صحيحة");
+        setCartMessage(t("من فضلك أدخل كمية صحيحة"));
         setCartMessageType("error");
         return;
     }
@@ -1968,7 +1970,7 @@ const exitStore = () => {
         selectedProductVariants.length > 0 &&
         !selectedVariant
     ) {
-        setCartMessage("من فضلك اختر مواصفات المنتج أولاً");
+        setCartMessage(t("من فضلك اختر مواصفات المنتج أولاً"));
         setCartMessageType("error");
         return;
     }
@@ -1978,7 +1980,7 @@ const exitStore = () => {
         : Number(selectedProduct.stock_quantity);
 
     if (quantity > availableStock) {
-        setCartMessage(`الكمية المطلوبة أكبر من المخزون المتاح (${availableStock})`);
+        setCartMessage(t("الكمية المطلوبة أكبر من المخزون المتاح ({0})", availableStock));
         setCartMessageType("error");
         return;
     }
@@ -2010,16 +2012,16 @@ const exitStore = () => {
         const result = await response.json();
 
         if (!response.ok || !result.success) {
-            throw new Error(result.message || "فشل إضافة المنتج للسلة");
+            throw new Error(result.message || t("فشل إضافة المنتج للسلة"));
         }
 
-        setCartMessage(result.message || "تمت إضافة المنتج للسلة بنجاح");
+        setCartMessage(result.message || t("تمت إضافة المنتج للسلة بنجاح"));
         setCartMessageType("success");
         setCartQuantity(1);
 
     } catch (error) {
         console.error("Add to cart error:", error);
-        setCartMessage(error.message || "حدث خطأ أثناء إضافة المنتج");
+        setCartMessage(error.message || t("حدث خطأ أثناء إضافة المنتج"));
         setCartMessageType("error");
     } finally {
         setCartLoading(false);
@@ -2063,7 +2065,7 @@ const exitStore = () => {
             border: "1px solid rgba(124, 60, 255, 0.8)",
             boxShadow: "0 8px 30px rgba(0,0,0,0.5)",
             color: "#fff",
-            direction: "rtl",
+            direction: dir(),
             animation: "notificationSlideIn 0.4s ease",
         }}
     >
@@ -2078,7 +2080,7 @@ const exitStore = () => {
             <span style={{ fontSize: "25px" }}>🔔</span>
 
             <strong style={{ color: "#c4b5fd", fontSize: "16px" }}>
-                {toastNotification.title || "إشعار جديد"}
+                {toastNotification.title || t("إشعار جديد")}
             </strong>
 
         </div>
@@ -2092,7 +2094,7 @@ const exitStore = () => {
                 overflowWrap: "anywhere",
             }}
         >
-            {toastNotification.message || "لديك إشعار جديد"}
+            {toastNotification.message || t("لديك إشعار جديد")}
         </p>
 
         <div
@@ -2136,7 +2138,7 @@ const exitStore = () => {
             width: showPlayerPanel
                 ? (narrow ? "min(280px, calc(100vw - 20px))" : "280px")
                 : "auto",
-            direction: "rtl",
+            direction: dir(),
             color: "#fff",
             fontFamily: "Arial, sans-serif",
         }}
@@ -2157,7 +2159,7 @@ const exitStore = () => {
                 boxShadow: "0 4px 15px rgba(0,0,0,0.4)",
             }}
         >
-            {showPlayerPanel ? "✕ إغلاق لوحة اللاعب" : "👤"}
+            {showPlayerPanel ? t("✕ إغلاق لوحة اللاعب") : "👤"}
         </button>
 
         {/* a muted mall is silent without a visible reason, so say it and offer the way back */}
@@ -2181,7 +2183,7 @@ const exitStore = () => {
                     boxShadow: "0 4px 15px rgba(0,0,0,0.4)",
                 }}
             >
-                🔇 الصوت مقفول، اضغط لتشغيله
+                {t("🔇 الصوت مقفول، اضغط لتشغيله")}
             </button>
         )}
 
@@ -2237,11 +2239,11 @@ const exitStore = () => {
                                 textOverflow: "ellipsis",
                             }}
                         >
-                            {user?.username || user?.name || user?.email || "Player"}
+                            {user?.username || user?.name || user?.email || t("Player")}
                         </strong>
 
                         <small style={{ color: "#c084fc" }}>
-                            {user?.account_type || user?.role || "Customer"}
+                            {t(user?.account_type || user?.role || "Customer")}
                         </small>
                     </div>
                 </div>
@@ -2259,14 +2261,14 @@ const exitStore = () => {
                         onClick={() => setShowCustomizer(true)}
                         style={playerButtonStyle}
                     >
-                        🧑 تخصيص شكل الأفاتار
+                        {t("🧑 تخصيص شكل الأفاتار")}
                     </button>
 
                     <button
                         onClick={() => { window.location.href = "/avatar"; }}
                         style={playerButtonStyle}
                     >
-                        🪞 شاشة الأفاتار
+                        {t("🪞 شاشة الأفاتار")}
                     </button>
 
 
@@ -2287,9 +2289,11 @@ const exitStore = () => {
     }}
 >
     {isMusicEnabled
-        ? "🔊 إيقاف الموسيقى"
-        : "🔇 تشغيل الموسيقى"}
+        ? t("🔊 إيقاف الموسيقى")
+        : t("🔇 تشغيل الموسيقى")}
 </button>
+
+                    <LangSwitch style={playerButtonStyle} />
 
                     {VOICE_CHAT_ON && (
                         <VoiceChat
@@ -2308,7 +2312,7 @@ const exitStore = () => {
     }}
     style={playerButtonStyle}
 >
-    🛒 السلة
+    {t("🛒 السلة")}
 </button>
                     <button
     type="button"
@@ -2318,7 +2322,7 @@ const exitStore = () => {
     }}
     style={playerButtonStyle}
 >
-    📦 طلباتي
+    {t("📦 طلباتي")}
 </button>
                 </div>
 
@@ -2334,9 +2338,9 @@ const exitStore = () => {
                         color: "#c4b5fd",
                     }}
                 >
-                    🏬 XCity Mall ONLINE
+                    {t("🏬 XCity Mall ONLINE")}
                     <div style={{ marginTop: "5px", color: "#aaa" }}>
-                        {avatarPos[1] < 3 ? "الدور الأرضي" : "الدور الثاني"}
+                        {avatarPos[1] < 3 ? t("الدور الأرضي") : t("الدور الثاني")}
                     </div>
                 </div>
             </div>
@@ -2425,13 +2429,13 @@ const exitStore = () => {
                         fontWeight: "bold",
                     }}
                 >
-                    اضغط{" "}
+                    {t("اضغط")}{" "}
                     <span style={{ color: "#10b981", fontSize: narrow ? "19px" : "22px" }}>
                         [ E ]
                     </span>{" "}
                     {nearEscalator.direction === "UP"
-                        ? "للصعود للدور الثاني ⬆️"
-                        : "للنزول للدور الأرضي ⬇️"}
+                        ? t("للصعود للدور الثاني ⬆️")
+                        : t("للنزول للدور الأرضي ⬇️")}
                 </div>
             )}
 
@@ -2456,11 +2460,11 @@ const exitStore = () => {
                         fontWeight: "bold",
                     }}
                 >
-                    اضغط{" "}
+                    {t("اضغط")}{" "}
                     <span style={{ color: "#7c3cff", fontSize: narrow ? "19px" : "22px" }}>
                         [ E ]
                     </span>{" "}
-                    للدخول إلى {nearbyStore.storeName || nearbyStore.id}
+                    {t("للدخول إلى")} {nearbyStore.storeName || nearbyStore.id}
                 </div>
             )}
 
@@ -2492,7 +2496,7 @@ const exitStore = () => {
                         {activeStore.shopLogo && (
                             <img
                                src={getStoreLogoUrl(activeStore.shopLogo)}
-                                alt="Store Logo"
+                                alt={t("Store Logo")}
                                 style={{
                                     width: "90px",
                                     height: "90px",
@@ -2509,7 +2513,7 @@ const exitStore = () => {
 
                         <p style={{ color: "#7c3cff", fontWeight: "bold" }}>
                             {activeStore.shopSpecializes ||
-                                "متجر متعدّد الأغراض"}
+                                t("متجر متعدّد الأغراض")}
                         </p>
 {/* Store Rating */}
 <div
@@ -2519,7 +2523,7 @@ const exitStore = () => {
         borderRadius: "12px",
         background: "rgba(124,60,255,0.12)",
         border: "1px solid rgba(124,60,255,0.3)",
-        direction: "rtl",
+        direction: dir(),
     }}
 >
     <div
@@ -2560,8 +2564,8 @@ const exitStore = () => {
         }}
     >
         {reviewsLoading
-            ? "جاري تحميل التقييمات..."
-            : `${storeReviewsSummary.reviews_count} تقييم من العملاء`}
+            ? t("جاري تحميل التقييمات...")
+            : t("{0} تقييم من العملاء", storeReviewsSummary.reviews_count)}
     </p>
 
     <button
@@ -2578,7 +2582,7 @@ const exitStore = () => {
             fontWeight: "bold",
         }}
     >
-        ⭐ مشاهدة آراء العملاء
+        {t("⭐ مشاهدة آراء العملاء")}
     </button>
 </div>
                         <div
@@ -2587,27 +2591,27 @@ const exitStore = () => {
                                 padding: "12px",
                                 borderRadius: "10px",
                                 margin: "15px 0",
-                                textAlign: "right",
+                                textAlign: "start",
                             }}
                         >
                             
                             {activeStore.canOpenRental && (
                                 <>
                             <p style={{ margin: "4px 0", color: "#ccc" }}>
-                                رمز المحل: <b>{activeStore.storeCode}</b>
+                                {t("رمز المحل:")} <b>{activeStore.storeCode}</b>
                             </p>
                             <p style={{ margin: "4px 0", color: "#ccc" }}>
-    الإيجار الشهري:{" "}
+    {t("الإيجار الشهري:")}{" "}
     <b style={{ color: "#4ade80" }}>
-        {activeStore.monthlyRent?.toLocaleString("ar-EG", {
+        {activeStore.monthlyRent?.toLocaleString(locale(), {
             minimumFractionDigits: 0,
             maximumFractionDigits: 2,
         })}{" "}
-        ج.م
+        {t("ج.م")}
     </b>
 </p></>)}
                             <p style={{ margin: "4px 0", color: "#ccc" }}>
-                                الحالة:{" "}
+                                {t("الحالة:")}{" "}
                                 <b
                                     style={{
                                         color:
@@ -2619,8 +2623,8 @@ const exitStore = () => {
                                 >
                                     {activeStore.storeStatus ===
                                     "AVAILABLE"
-                                        ? "متاح للحجز"
-                                        : "محجوز"}
+                                        ? t("متاح للحجز")
+                                        : t("محجوز")}
                                 </b>
                             </p>
                         </div>
@@ -2633,7 +2637,7 @@ const exitStore = () => {
             marginTop: "12px",
         }}
     >
-        ✓ يمكنك الدخول إلى هذا المحل
+        {t("✓ يمكنك الدخول إلى هذا المحل")}
     </p>
 )}
 
@@ -2671,15 +2675,15 @@ const exitStore = () => {
             cursor: "pointer",
         }}
     >
-        دخول المحل
+        {t("دخول المحل")}
     </button>
 )}
 
     {activeStore.canOpenRental && vendorBlocked && (
     <p style={{ color: "#fbbf24", fontSize: "13px", lineHeight: 1.7 }}>
         {vendorStatus(user) === "rejected"
-            ? "لم تتم الموافقة على حساب البائع، لذلك لا يمكنك حجز محل."
-            : "حسابك في انتظار موافقة الإدارة. يمكنك حجز محل بعد الموافقة."}
+            ? t("لم تتم الموافقة على حساب البائع، لذلك لا يمكنك حجز محل.")
+            : t("حسابك في انتظار موافقة الإدارة. يمكنك حجز محل بعد الموافقة.")}
     </p>
 )}
 
@@ -2699,7 +2703,7 @@ const exitStore = () => {
             opacity: rentalLoading ? 0.7 : 1,
         }}
     >
-        {rentalLoading ? "جاري إرسال الطلب..." : "حجز المحل"}
+        {rentalLoading ? t("جاري إرسال الطلب...") : t("حجز المحل")}
     </button>
 )}
 
@@ -2740,7 +2744,7 @@ const exitStore = () => {
             cursor: "pointer",
         }}
     >
-        إغلاق
+        {t("إغلاق")}
     </button>
 </div>
                     </div>
@@ -2770,7 +2774,7 @@ const exitStore = () => {
                     whiteSpace: "nowrap",
                 }}
             >
-                ← خروج من المحل (E)
+                {t("← خروج من المحل (E)")}
             </button>
         )}
 
@@ -2789,7 +2793,7 @@ const exitStore = () => {
                     background: "rgba(15, 23, 42, 0.94)",
                     border: "1px solid rgba(124, 60, 255, 0.6)",
                     color: "#fff",
-                    direction: "rtl",
+                    direction: dir(),
                     boxSizing: "border-box",
                 }}
             >
@@ -2804,16 +2808,16 @@ const exitStore = () => {
                         fontWeight: 700,
                         fontSize: "15px",
                         cursor: "pointer",
-                        textAlign: "right",
+                        textAlign: "start",
                     }}
                 >
-                    🛍️ منتجات المحل ({storeProducts.length}) {showStoreProducts ? "▾" : "▸"}
+                    {t("🛍️ منتجات المحل (")}{storeProducts.length}) {showStoreProducts ? "▾" : "▸"}
                 </button>
 
                 {showStoreProducts && (
                     <div style={{ padding: "0 10px 10px" }}>
                         {storeProducts.length === 0 && (
-                            <div style={{ padding: "8px", opacity: 0.7 }}>جاري التحميل...</div>
+                            <div style={{ padding: "8px", opacity: 0.7 }}>{t("جاري التحميل...")}</div>
                         )}
 
                         {storeProducts.map((product) => {
@@ -2847,7 +2851,7 @@ const exitStore = () => {
                                         border: "1px solid rgba(255,255,255,0.08)",
                                         color: "#fff",
                                         cursor: "pointer",
-                                        textAlign: "right",
+                                        textAlign: "start",
                                     }}
                                 >
                                     {image ? (
@@ -2861,11 +2865,11 @@ const exitStore = () => {
                                         <div style={{ width: "44px", height: "44px", borderRadius: "8px", background: "#252936", flexShrink: 0 }} />
                                     )}
                                     <span style={{ flex: 1 }}>
-                                        {product.product_name_ar || product.product_name_en || product.product_name || `#${product.product_id}`}
+                                        {pick(product.product_name_ar, product.product_name_en) || product.product_name || `#${product.product_id}`}
                                     </span>
                                     {tryOn && (
                                         <span style={{ fontSize: "11px", padding: "3px 7px", borderRadius: "999px", background: "#7c3cff" }}>
-                                            👕 تجربة
+                                            {t("👕 تجربة")}
                                         </span>
                                     )}
                                 </button>
@@ -2907,7 +2911,7 @@ const exitStore = () => {
     setCartMessageType("");
 }}
                     style={{
-                        float: "left",
+                        float: dir() === "rtl" ? "left" : "right",
                         background: "transparent",
                         border: "none",
                         color: "#fff",
@@ -2925,7 +2929,7 @@ const exitStore = () => {
                         marginBottom: "18px",
                     }}
                 >
-                    تفاصيل المنتج
+                    {t("تفاصيل المنتج")}
                 </h3>
 
                 {(() => {
@@ -2985,9 +2989,8 @@ const exitStore = () => {
                 <img
                     src={currentImage}
                     alt={
-                        selectedProduct.product_name_ar ||
-                        selectedProduct.product_name_en ||
-                        "Product"
+                        pick(selectedProduct.product_name_ar, selectedProduct.product_name_en) ||
+                        t("Product")
                     }
                     onError={(e) => {
                         console.error(
@@ -3017,7 +3020,7 @@ const exitStore = () => {
                         color: "#aaa",
                     }}
                 >
-                    لا توجد صورة للمنتج
+                    {t("لا توجد صورة للمنتج")}
                 </div>
             )}
 
@@ -3056,7 +3059,7 @@ const exitStore = () => {
                         >
                             <img
                                 src={image}
-                                alt={`صورة ${index + 1}`}
+                                alt={t("صورة {0}", index + 1)}
                                 style={{
                                     width: "100%",
                                     height: "100%",
@@ -3076,9 +3079,7 @@ const exitStore = () => {
                         color: "#a78bfa",
                         marginTop: "7px",
                     }}
-                >
-                    الصورة {selectedImageIndex + 1} من {galleryImages.length}
-                </small>
+                >{t("الصورة {0} من {1}", selectedImageIndex + 1, galleryImages.length)}</small>
             )}
         </div>
     );
@@ -3088,7 +3089,7 @@ const exitStore = () => {
     <div
         style={{
             marginTop: "22px",
-            direction: "rtl",
+            direction: dir(),
         }}
     >
         <h3
@@ -3098,7 +3099,7 @@ const exitStore = () => {
                 marginBottom: "14px",
             }}
         >
-            اختار المواصفات
+            {t("اختار المواصفات")}
         </h3>
 
         <div
@@ -3122,7 +3123,7 @@ const exitStore = () => {
                             width: "100%",
                             boxSizing: "border-box",
                             padding: "13px",
-                            textAlign: "right",
+                            textAlign: "start",
                             borderRadius: "11px",
                             cursor: "pointer",
                             color: "#fff",
@@ -3165,7 +3166,7 @@ const exitStore = () => {
                                             fontSize: "11px",
                                         }}
                                     >
-                                        {attribute.attribute_name_ar}
+                                        {pick(attribute.attribute_name_ar, attribute.attribute_name_en)}
                                     </small>
 
                                     <strong
@@ -3174,8 +3175,7 @@ const exitStore = () => {
                                             overflowWrap: "anywhere",
                                         }}
                                     >
-                                        {attribute.value_name_ar ||
-                                            attribute.value_name_en}
+                                        {pick(attribute.value_name_ar, attribute.value_name_en)}
                                     </strong>
                                 </span>
                             ))}
@@ -3208,10 +3208,10 @@ const exitStore = () => {
                     fontSize: "16px",
                 }}
             >
-                {price.finalPrice.toLocaleString("ar-EG", {
+                {price.finalPrice.toLocaleString(locale(), {
                     maximumFractionDigits: 2,
                 })}{" "}
-                ج.م
+                {t("ج.م")}
             </strong>
 
             {price.hasDiscount && (
@@ -3223,7 +3223,7 @@ const exitStore = () => {
                             fontSize: "12px",
                         }}
                     >
-                        {price.originalPrice.toLocaleString("ar-EG")} ج.م
+                        {price.originalPrice.toLocaleString(locale())} {t("ج.م")}
                     </span>
 
                     <span
@@ -3232,22 +3232,16 @@ const exitStore = () => {
                             fontSize: "11px",
                             fontWeight: "bold",
                         }}
-                    >
-                        توفير{" "}
-                        {price.discountAmount.toLocaleString("ar-EG", {
+                    >{t("توفير {0} ج.م", price.discountAmount.toLocaleString(locale(), {
                             maximumFractionDigits: 2,
-                        })}{" "}
-                        ج.م
-                    </span>
+                        }))}</span>
                 </>
             )}
         </div>
     );
 })()}
 
-                            <small style={{ color: "#cbd5e1" }}>
-                                المتاح: {Number(variant.stock_quantity)}
-                            </small>
+                            <small style={{ color: "#cbd5e1" }}>{t("المتاح: {0}", Number(variant.stock_quantity))}</small>
                         </div>
 
                         {isSelected && (
@@ -3258,7 +3252,7 @@ const exitStore = () => {
                                     marginTop: "9px",
                                 }}
                             >
-                                ✓ تم اختيار هذه المواصفات
+                                {t("✓ تم اختيار هذه المواصفات")}
                             </div>
                         )}
                     </button>
@@ -3276,7 +3270,7 @@ const exitStore = () => {
             borderRadius: "12px",
             background: "rgba(30,38,58,0.85)",
             border: "1px solid rgba(255,255,255,0.12)",
-            direction: "rtl",
+            direction: dir(),
         }}
     >
         <h3
@@ -3287,7 +3281,7 @@ const exitStore = () => {
                 marginBottom: "12px",
             }}
         >
-            بيانات المنتج
+            {t("بيانات المنتج")}
         </h3>
 
         <div
@@ -3298,7 +3292,7 @@ const exitStore = () => {
                 marginBottom: "10px",
             }}
         >
-            <span style={{ color: "#cbd5e1" }}>السعر</span>
+            <span style={{ color: "#cbd5e1" }}>{t("السعر")}</span>
 
             {(() => {
     const price = getCustomerPrice(selectedProduct);
@@ -3318,10 +3312,10 @@ const exitStore = () => {
                     fontSize: "17px",
                 }}
             >
-                {price.finalPrice.toLocaleString("ar-EG", {
+                {price.finalPrice.toLocaleString(locale(), {
                     maximumFractionDigits: 2,
                 })}{" "}
-                ج.م
+                {t("ج.م")}
             </strong>
 
             {price.hasDiscount && (
@@ -3333,7 +3327,7 @@ const exitStore = () => {
                             fontSize: "12px",
                         }}
                     >
-                        {price.originalPrice.toLocaleString("ar-EG")} ج.م
+                        {price.originalPrice.toLocaleString(locale())} {t("ج.م")}
                     </span>
 
                     <span
@@ -3342,10 +3336,7 @@ const exitStore = () => {
                             fontSize: "12px",
                             fontWeight: "bold",
                         }}
-                    >
-                        توفير{" "}
-                        {price.discountAmount.toLocaleString("ar-EG")} ج.م
-                    </span>
+                    >{t("توفير {0} ج.م", price.discountAmount.toLocaleString(locale()))}</span>
                 </>
             )}
         </div>
@@ -3360,10 +3351,10 @@ const exitStore = () => {
                 gap: "10px",
             }}
         >
-            <span style={{ color: "#cbd5e1" }}>المخزون</span>
+            <span style={{ color: "#cbd5e1" }}>{t("المخزون")}</span>
 
             <strong>
-                {selectedProduct.stock_quantity ?? "غير محدد"}
+                {selectedProduct.stock_quantity ?? t("غير محدد")}
             </strong>
         </div>
     </div>
@@ -3373,7 +3364,7 @@ const exitStore = () => {
 <div
     style={{
         marginTop: "22px",
-        direction: "rtl",
+        direction: dir(),
         borderTop: "1px solid rgba(255,255,255,0.12)",
         paddingTop: "18px",
     }}
@@ -3386,7 +3377,7 @@ const exitStore = () => {
             fontWeight: "bold",
         }}
     >
-        الكمية
+        {t("الكمية")}
     </label>
 
     <input
@@ -3432,7 +3423,7 @@ const exitStore = () => {
                 cursor: "pointer",
             }}
         >
-            👕 جرّبه على شخصيتك
+            {t("👕 جرّبه على شخصيتك")}
         </button>
     )}
 
@@ -3453,7 +3444,7 @@ const exitStore = () => {
             boxShadow: "0 0 15px rgba(124,60,255,0.3)",
         }}
     >
-        {cartLoading ? "جاري الإضافة..." : "🛒 أضف إلى السلة"}
+        {cartLoading ? t("جاري الإضافة...") : t("🛒 أضف إلى السلة")}
     </button>
 
     {cartMessage && (
@@ -3503,16 +3494,15 @@ const exitStore = () => {
                 cursor: "pointer",
             }}
         >
-            الخروج من المتجر
+            {t("الخروج من المتجر")}
         </button>
         )}
     </>
 )}
             {is3DLost && (
                 <div role="alert" dir="auto" style={{ position: "absolute", inset: 0, zIndex: 250, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "14px", padding: "20px", textAlign: "center", background: "#0b0f1a", color: "#fff", fontFamily: "Arial, sans-serif" }}>
-                    <p style={{ margin: 0 }}>توقف عرض المول ثلاثي الأبعاد. أعد تحميل الصفحة.</p>
-                    <p style={{ margin: 0 }}>The 3D view stopped. Please reload the page.</p>
-                    <button type="button" onClick={() => window.location.reload()} style={{ padding: "12px 24px", borderRadius: "10px", border: 0, background: "#7c3cff", color: "#fff", fontWeight: "bold", cursor: "pointer" }}>إعادة التحميل / Reload</button>
+                    <p style={{ margin: 0 }}>{t("توقف عرض المول ثلاثي الأبعاد. أعد تحميل الصفحة.")}</p>
+                    <button type="button" onClick={() => window.location.reload()} style={{ padding: "12px 24px", borderRadius: "10px", border: 0, background: "#7c3cff", color: "#fff", fontWeight: "bold", cursor: "pointer" }}>{t("Reload")}</button>
                 </div>
             )}
             <Canvas
@@ -3609,7 +3599,7 @@ const exitStore = () => {
                 borderRadius: "18px",
                 padding: "22px",
                 color: "#fff",
-                direction: "rtl",
+                direction: dir(),
                 boxSizing: "border-box",
             }}
         >
@@ -3622,7 +3612,7 @@ const exitStore = () => {
                 }}
             >
                 <h2 style={{ margin: 0, color: "#c4b5fd" }}>
-                    آراء العملاء
+                    {t("آراء العملاء")}
                 </h2>
 
                 <button
@@ -3671,14 +3661,12 @@ const exitStore = () => {
                     )}
                 </div>
 
-                <small style={{ color: "#cbd5e1" }}>
-                    {storeReviewsSummary.reviews_count} تقييم
-                </small>
+                <small style={{ color: "#cbd5e1" }}>{t("{0} تقييم", storeReviewsSummary.reviews_count)}</small>
             </div>
 
             {reviewsLoading ? (
                 <p style={{ textAlign: "center", color: "#c4b5fd" }}>
-                    جاري تحميل التقييمات...
+                    {t("جاري تحميل التقييمات...")}
                 </p>
             ) : reviewsError ? (
                 <div style={{ textAlign: "center", color: "#f87171" }}>
@@ -3687,7 +3675,7 @@ const exitStore = () => {
                         onClick={() => loadStoreReviews(activeStore.storeId)}
                         style={playerButtonStyle}
                     >
-                        إعادة المحاولة
+                        {t("إعادة المحاولة")}
                     </button>
                 </div>
             ) : storeReviews.length === 0 ? (
@@ -3698,7 +3686,7 @@ const exitStore = () => {
                         padding: "25px",
                     }}
                 >
-                    لا توجد تقييمات لهذا المتجر حتى الآن.
+                    {t("لا توجد تقييمات لهذا المتجر حتى الآن.")}
                 </p>
             ) : (
                 <div
@@ -3728,14 +3716,14 @@ const exitStore = () => {
                             >
                                 <strong style={{ color: "#c4b5fd" }}>
                                     {review.reviewer_label ||
-                                        "عميل موثّق"}
+                                        t("عميل موثّق")}
                                 </strong>
 
                                 <span style={{ color: "#999", fontSize: "11px" }}>
                                     {review.created_at
                                         ? new Date(
                                             review.created_at
-                                        ).toLocaleDateString("ar-EG")
+                                        ).toLocaleDateString(locale())
                                         : ""}
                                 </span>
                             </div>
@@ -3771,7 +3759,7 @@ const exitStore = () => {
                                 }}
                             >
                                 {review.review_text ||
-                                    "لم يكتب العميل تعليقًا."}
+                                    t("لم يكتب العميل تعليقًا.")}
                             </p>
                         </div>
                     ))}
