@@ -4,6 +4,7 @@ import { Text, Html } from "@react-three/drei";
 import ProductDisplay from "./ProductDisplay";
 import { API_ROOT, SERVER_ROOT } from "../../Api/serverBase";
 import { pick, t } from "../../i18n";
+import { SHOP_LIGHTS } from "./shopLights";
 
 const API_BASE_URL = `${API_ROOT}/api`;
 const SERVER_BASE_URL = SERVER_ROOT;
@@ -730,14 +731,15 @@ product={pricedProduct}
             {(() => {
                 const count = Math.min(4, Math.max(2, Math.round(depth / 4)));
 
-                return Array.from({ length: count }).map((_, i) => {
-                    const z = -depth / 2 + (depth / (count + 1)) * (i + 1);
+                // always SHOP_LIGHTS lamps in total, the spare ones are dark (see shopLights.js)
+                return Array.from({ length: SHOP_LIGHTS - 2 }).map((_, i) => {
+                    const z = -depth / 2 + (depth / (count + 1)) * (Math.min(i, count - 1) + 1);
 
                     return (
                         <pointLight
                             key={i}
                             position={[0, height - 0.5, z]}
-                            intensity={12}
+                            intensity={i < count ? 12 : 0}
                             distance={Math.max(width, 8) * 1.6}
                             decay={1.6}
                             color="#ffffff"

@@ -147,7 +147,7 @@ function FountainJets() {
    النافورة، ومسافتهم مكبّرة شوية عشان يعوّضوا)
 ===================================================== */
 
-function FountainLights() {
+function FountainLights({ lit }) {
     const lights = [
         [0, 0.8, -2.5],
         [0, 0.8, 2.5],
@@ -158,6 +158,7 @@ function FountainLights() {
             {lights.map((position, index) => (
                 <pointLight
                     key={index}
+                    visible={lit}
                     position={position}
                     color="#63d8ff"
                     intensity={4}
@@ -198,7 +199,7 @@ function PlazaLightRing({ radius, tube, y, color = "#38bdf8" }) {
    من غير ما نثقّل حساب الإضاءة على باقي المشهد.
 ===================================================== */
 
-function PlazaLights() {
+function PlazaLights({ lit }) {
     const count = 8;
     const radiusX = 5.95;
     const radiusZ = 5.95;
@@ -245,6 +246,7 @@ function PlazaLights() {
               إحساس بإن المنطقة دي مضيئة من غير 8× التكلفة
             */}
             <pointLight
+                visible={lit}
                 position={[0, 0.5, 0]}
                 color="#63d8ff"
                 intensity={1.2}
@@ -312,7 +314,7 @@ function PlazaLines() {
    MAIN ATRIUM
 ===================================================== */
 
-export default function Atrium() {
+export default function Atrium({ lit = true }) {
     const radiusX = 21;
     const radiusZ = 15;
     const floorY = 0.004; // the avatar walks at height 0
@@ -411,12 +413,13 @@ export default function Atrium() {
             <FountainWater />
 
             <FountainJets />
-            <FountainLights />
-            <PlazaLights />
+            <FountainLights lit={lit} />
+            <PlazaLights lit={lit} />
             <PlazaLines />
 
             {/* الضوء المركزي الرئيسي - سيبناه، هو أهم ضوء في الأتريوم */}
             <pointLight
+                visible={lit}
                 position={[0, 2.5, 0]}
                 intensity={8}
                 distance={12}

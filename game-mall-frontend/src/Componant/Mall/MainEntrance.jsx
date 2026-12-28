@@ -16,7 +16,7 @@ import { t } from "../../i18n";
 |--------------------------------------------------------------------------
 */
 
-export default function MainEntrance() {
+export default function MainEntrance({ lit = true }) {
     return (
         <group position={[0, 0, -58]}>
 
@@ -311,6 +311,7 @@ export default function MainEntrance() {
 
             {/* Entrance Lighting - قللناها من 4 لـ 2 */}
             <pointLight
+                visible={lit}
                 position={[0, 5.5, -2]}
                 color="#8ddcff"
                 intensity={5}
@@ -318,6 +319,7 @@ export default function MainEntrance() {
             />
 
             <pointLight
+                visible={lit}
                 position={[0, 7, -4]}
                 color="#a855f7"
                 intensity={4}

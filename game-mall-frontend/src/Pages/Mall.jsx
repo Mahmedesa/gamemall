@@ -780,7 +780,7 @@ function MallScene({
             <MallFloor />
             <SecondFloorShell />
             <MallFacade />
-            <Atrium />
+            <Atrium lit={!isInsideStore} />
             <AtriumRailing />
             <WalkEdges groundStores={groundStores} secondStores={secondStores} />
 
@@ -798,7 +798,9 @@ function MallScene({
     />
 )}
 
-            <MainEntrance />
+            <MainEntrance lit={!isInsideStore} />
+            {/* stands in for the shop's sky light, so the number of lights never changes */}
+            <hemisphereLight visible={!isInsideStore} intensity={0} />
             <Escalators />
             <VerticalCores />
             <MallDetails />
