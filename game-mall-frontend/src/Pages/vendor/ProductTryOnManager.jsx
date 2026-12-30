@@ -42,13 +42,20 @@ const btn = (bg, border = bg) => ({
     fontWeight: "bold",
 });
 const cell = { width: "100%", boxSizing: "border-box", padding: 7, borderRadius: 6, border: "1px solid #34344a", background: "#0b0b14", color: "#fff" };
-const EMPTY_ROW = { size_label: "", chest_cm: "", waist_cm: "", hips_cm: "", length_cm: "" };
+const EMPTY_ROW = { size_label: "", chest_cm: "", waist_cm: "", hips_cm: "", length_cm: "", age_from: "", age_to: "", weight_from: "", weight_to: "" };
 const CM_FIELDS = [
     ["chest_cm", "الصدر"],
     ["waist_cm", "الوسط"],
     ["hips_cm", "الأرداف"],
     ["length_cm", "الطول"],
 ];
+const FIT_FIELDS = [
+    ["age_from", "العمر من", 0, 120, 1],
+    ["age_to", "العمر إلى", 0, 120, 1],
+    ["weight_from", "الوزن من", 1, 300, 0.5],
+    ["weight_to", "الوزن إلى", 1, 300, 0.5],
+];
+const number = (value) => (value === "" || value == null ? null : Number(value));
 
 export default function ProductTryOnManager({ product, token, onClose, onChanged }) {
     const productId = product.product_id;
@@ -131,10 +138,7 @@ export default function ProductTryOnManager({ product, token, onClose, onChanged
                 .map((r, i) => ({
                     size_label: String(r.size_label).trim(),
                     variant_id: r.variant_id === "" ? null : r.variant_id,
-                    chest_cm: r.chest_cm === "" ? null : Number(r.chest_cm),
-                    waist_cm: r.waist_cm === "" ? null : Number(r.waist_cm),
-                    hips_cm: r.hips_cm === "" ? null : Number(r.hips_cm),
-                    length_cm: r.length_cm === "" ? null : Number(r.length_cm),
+                    ...Object.fromEntries([...CM_FIELDS, ...FIT_FIELDS].map(([key]) => [key, number(r[key])])),
                     sort_order: i,
                 }));
             const saved = await call("/api/vendor/products/size-chart/save", token, {
@@ -233,20 +237,23 @@ export default function ProductTryOnManager({ product, token, onClose, onChanged
                 </section>
 
                 <section style={box}>
-                    <strong>{t("جدول المقاسات (اختياري، بالسنتيمتر)")}</strong>
+                    <strong>{t("جدول المقاسات (اختياري)")}</strong>
                     <p style={{ margin: "6px 0 12px", fontSize: 12, color: "#a1a1aa" }}>
-                        {t("مقاس جسم العميل اللي كل مقاس بيناسبه. لو سبته فاضي بنستخدم الجدول القياسي.")}
+                        {t("مين يناسبه كل مقاس: مقاسات الجسم بالسنتيمتر، والعمر بالسنين، والوزن بالكيلو. العمر والوزن بيظهروا للعميل تحت المقاس. اكتب اللي تعرفه بس، ولو سبت الجدول فاضي بنستخدم الجدول القياسي.")}
                     </p>
                     <div style={{ overflowX: "auto" }}>
-                        <div style={{ display: "grid", gridTemplateColumns: "90px repeat(4, 1fr) 36px", minWidth: 460, gap: 6, alignItems: "center", fontSize: 12 }}>
+                        <div style={{ display: "grid", gridTemplateColumns: "80px repeat(8, 1fr) 36px", minWidth: 760, gap: 6, alignItems: "center", fontSize: 12 }}>
                             <span>{t("المقاس")}</span>
-                            {CM_FIELDS.map(([, label]) => <span key={label}>{t(label)}</span>)}
+                            {[...CM_FIELDS, ...FIT_FIELDS].map(([, label]) => <span key={label}>{t(label)}</span>)}
                             <span />
                             {rows.map((row, i) => (
                                 <div key={row.id || `new-${i}`} style={{ display: "contents" }}>
                                     <input aria-label={t("size")} value={row.size_label} maxLength={16} onChange={(e) => setCell(i, "size_label", e.target.value)} style={cell} />
                                     {CM_FIELDS.map(([key]) => (
                                         <input key={key} aria-label={key} type="number" min={10} max={300} step="0.5" value={row[key] ?? ""} onChange={(e) => setCell(i, key, e.target.value)} style={cell} />
+                                    ))}
+                                    {FIT_FIELDS.map(([key, label, min, max, step]) => (
+                                        <input key={key} aria-label={t(label)} type="number" min={min} max={max} step={step} value={row[key] ?? ""} onChange={(e) => setCell(i, key, e.target.value)} style={cell} />
                                     ))}
                                     <button type="button" aria-label={t("remove size")} onClick={() => setRows((old) => old.filter((_, j) => j !== i))} style={btn("transparent", "#34344a")}>✕</button>
                                 </div>

@@ -400,7 +400,7 @@ class AuthService
     /**
      * Times are compared by the database, so PHP and MySQL time zones do not matter.
      */
-    private function assertNotLocked(int $authId): void
+    public function assertNotLocked(int $authId): void
     {
         $stmt = Database::connection()->prepare(
             'SELECT TIMESTAMPDIFF(SECOND, NOW(), locked_until)
@@ -421,7 +421,7 @@ class AuthService
         }
     }
 
-    private function countFailedLogin(int $authId): void
+    public function countFailedLogin(int $authId): void
     {
         // A lock that has ended starts a new count. MySQL applies the SET list in
         // order, so the second line sees the new counter.

@@ -118,6 +118,17 @@ class RegistrationValidator
         return $value === '' ? null : $value;
     }
 
+    /** @return array{string, string, string}|null code, Arabic and English text; null when the password is fine */
+    public static function passwordProblem(mixed $password): ?array
+    {
+        return match (true) {
+            !is_string($password) || $password === '' => ['REQUIRED', 'كلمة المرور مطلوبة', 'Password is required'],
+            mb_strlen($password) < self::PASSWORD_MIN => ['PASSWORD_TOO_SHORT', 'كلمة المرور يجب ألا تقل عن 8 أحرف', 'Password must be at least 8 characters'],
+            strlen($password) > self::PASSWORD_MAX || str_contains($password, "\0") => ['PASSWORD_TOO_LONG', 'كلمة المرور طويلة جدًا', 'Password is too long'],
+            default => null,
+        };
+    }
+
     private function account(int $emailMax, bool $emailRequired): array
     {
         $username = $this->value('username');
@@ -136,12 +147,8 @@ class RegistrationValidator
         // Not trimmed: spaces are allowed in a password.
         $password = $this->data['password'] ?? '';
 
-        if (!is_string($password) || $password === '') {
-            $this->add('password', 'REQUIRED', 'كلمة المرور مطلوبة', 'Password is required');
-        } elseif (mb_strlen($password) < self::PASSWORD_MIN) {
-            $this->add('password', 'PASSWORD_TOO_SHORT', 'كلمة المرور يجب ألا تقل عن 8 أحرف', 'Password must be at least 8 characters');
-        } elseif (strlen($password) > self::PASSWORD_MAX || str_contains($password, "\0")) {
-            $this->add('password', 'PASSWORD_TOO_LONG', 'كلمة المرور طويلة جدًا', 'Password is too long');
+        if ($problem = self::passwordProblem($password)) {
+            $this->add('password', ...$problem);
         }
 
         $email = $this->value('email');

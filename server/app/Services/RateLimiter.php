@@ -19,6 +19,8 @@ class RateLimiter
     private const LIMITS = [
         'login' => [30, 900],      // failed sign-ins only: a successful one is given back
         'register' => [20, 3600],  // every sign-up attempt
+        'forgot' => [10, 3600],    // every "forgotten password"
+        'reset' => [20, 3600],     // every use of a link from the email
     ];
 
     public function hit(string $action): void

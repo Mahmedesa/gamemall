@@ -137,7 +137,6 @@ export default function Register() {
 
     return (
         <div className="login-page register-page">
-            <LangSwitch floating />
             <div className="login-background-overlay"></div>
             <div className="login-background-glow glow-one"></div>
             <div className="login-background-glow glow-two"></div>
@@ -152,6 +151,7 @@ export default function Register() {
 
             <main className="login-container">
                 <div className="login-card">
+                    <LangSwitch both />
                     <div className="login-card-header">
                         <h2>{t("CREATE ACCOUNT")}</h2>
                         <p>{vendor ? t("Open your store in the Virtual Mall") : t("Join the Virtual Mall")}</p>

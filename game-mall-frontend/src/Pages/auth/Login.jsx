@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { readApiError } from "../../Api/apiError";
+import { passwordOptions } from "../../Api/authApi";
+import { ForgotPassword } from "../../Componant/Auth/PasswordForms";
 import AuthError from "../../Componant/Auth/AuthError";
 import "./Login.css";
 import LangSwitch from "../../i18n/LangSwitch";
@@ -24,6 +26,15 @@ function Login() {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
     const [enteringMall, setEnteringMall] = useState(false);
+    const [canReset, setCanReset] = useState(false);
+    const [forgot, setForgot] = useState(false);
+
+    // only offered when the server can send email
+    useEffect(() => {
+        passwordOptions()
+            .then((r) => setCanReset(r.data?.data?.reset_by_email === true))
+            .catch(() => {});
+    }, []);
 
     const handleChange = (e) => {
         setForm({
@@ -92,14 +103,6 @@ function Login() {
         }
     };
 
-    const handleForgotPassword = (e) => {
-        e.preventDefault();
-
-        alert(
-            t("Password recovery will be available soon.")
-        );
-    };
-
     const handleCreateAccount = (e) => {
         e.preventDefault();
 
@@ -108,8 +111,6 @@ function Login() {
 
     return (
         <div className={`login-page ${enteringMall ? "mall-entering" : ""}`}>
-
-            <LangSwitch floating />
 
             {/* Background overlays */}
             <div className="login-background-overlay"></div>
@@ -192,6 +193,8 @@ function Login() {
             <main className="login-container">
 
                 <div className="login-card">
+
+                    <LangSwitch both />
 
                     {/* Card Header */}
                     <div className="login-card-header">
@@ -315,15 +318,15 @@ function Login() {
 
                             </label>
 
-                            <button
-                                type="button"
-                                className="forgot-button"
-                                onClick={
-                                    handleForgotPassword
-                                }
-                            >
-                                {t("Forgot password?")}
-                            </button>
+                            {canReset && (
+                                <button
+                                    type="button"
+                                    className="forgot-button"
+                                    onClick={() => setForgot(true)}
+                                >
+                                    {t("Forgot password?")}
+                                </button>
+                            )}
 
                         </div>
 
@@ -373,6 +376,8 @@ function Login() {
                 </div>
 
             </main>
+
+            {forgot && <ForgotPassword onClose={() => setForgot(false)} />}
 
             {/* Bottom status */}
             <div className="mall-status">

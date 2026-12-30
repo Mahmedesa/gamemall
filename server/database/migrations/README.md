@@ -36,6 +36,8 @@ mysql -uroot gamemall < server/database/migrations/2026_12_27_02_vendor_auto_act
 | `2026_12_22_01_registration` | status `rejected`, table `auth_rate_limits` (and vendor `phone`, `audit_logs` where missing) | sign-up, sign-in limits, vendor approval. Run it before deploying the code |
 | `2026_12_27_02_vendor_auto_active` | nothing; vendors with status `pending` become `active`, with a log row each | sign-up without admin approval. Run it after deploying the code |
 | `2026_12_23_01_voice_chat` | tables `voice_presence`, `voice_signals` | voice chat (`/api/voice/*`), only when `VOICE_CHAT=1`; go-live steps: `deploy/VOICE_CHAT.md` |
+| `2026_12_31_01_password_reset` | table `auth_password_resets` | forgotten password by email, only when the `MAIL_*` settings are filled in |
+| `2026_12_31_02_size_age_weight` | `age_from`, `age_to`, `weight_from`, `weight_to` on `shop_product_size_chart` | age and weight under each size. Run it before deploying the code |
 | `2026_12_27_01_presence_device` | `device`, `view`, `present` on `mall_player_presence` | one account on two devices, and starting where the customer stood last. Run it before deploying the code |
 
 The code checks that each migration has run before it uses the new fields, so

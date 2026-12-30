@@ -5,6 +5,7 @@ import Home from "./Pages/home/Home";
 import NotFound from "./Pages/home/NotFound";
 import Login from "./Pages/auth/Login";
 import Register from "./Pages/auth/Register";
+import ResetPassword from "./Pages/auth/ResetPassword";
 import LoadingScreen from "./Componant/LoadingScreen";
 import ApprovedVendor from "./Componant/Vendor/ApprovedVendor";
 
@@ -42,6 +43,11 @@ function App() {
                 <Route
                     path="/register"
                     element={<Register />}
+                />
+
+                <Route
+                    path="/reset-password"
+                    element={<ResetPassword />}
                 />
 
                 {/* Mall admin */}

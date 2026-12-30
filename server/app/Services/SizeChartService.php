@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Core\ApiException;
 use App\Core\Database;
 use App\Core\Schema;
 use App\Models\Product;
@@ -20,6 +21,12 @@ class SizeChartService
     public const MAX_ROWS = 20;
 
     private const CM_FIELDS = ['chest_cm', 'waist_cm', 'hips_cm', 'length_cm'];
+
+    /** Whom a size fits: from => [to, least, most, name in Arabic, in English] */
+    private const RANGES = [
+        'age_from' => ['age_to', 0, 120, 'العمر', 'age'],
+        'weight_from' => ['weight_to', 1, 300, 'الوزن', 'weight'],
+    ];
 
     /**
      * GET /api/products/size-chart?product_id=  (public, active products only)
@@ -116,8 +123,39 @@ class SizeChartService
                 $hasMeasure = true;
             }
 
+            foreach (self::RANGES as $from => [$to, $least, $most, $ar, $en]) {
+                foreach ([$from, $to] as $field) {
+                    $value = $row[$field] ?? null;
+                    $item[$field] = null;
+
+                    if ($value === null || $value === '') {
+                        continue;
+                    }
+                    if (!is_numeric($value) || $value < $least || $value > $most) {
+                        throw new ApiException(
+                            'VALIDATION_ERROR',
+                            "المقاس {$label}: {$ar} يجب أن يكون بين {$least} و {$most}",
+                            "Size {$label}: {$en} must be between {$least} and {$most}",
+                            422
+                        );
+                    }
+
+                    $item[$field] = $en === 'age' ? (int) $value : round((float) $value, 1);
+                    $hasMeasure = true;
+                }
+
+                if ($item[$from] !== null && $item[$to] !== null && $item[$from] > $item[$to]) {
+                    throw new ApiException(
+                        'VALIDATION_ERROR',
+                        "المقاس {$label}: {$ar} «من» يجب ألا يزيد عن «إلى»",
+                        "Size {$label}: {$en} \"from\" must not be more than \"to\"",
+                        422
+                    );
+                }
+            }
+
             if (!$hasMeasure) {
-                throw new RuntimeException("rows[{$i}] needs at least one measurement in cm", 422);
+                throw new RuntimeException("rows[{$i}] needs at least one measurement in cm, an age or a weight", 422);
             }
 
             $clean[] = $item;
@@ -133,8 +171,8 @@ class SizeChartService
 
             $insert = $db->prepare(
                 'INSERT INTO shop_product_size_chart ' .
-                '(product_id, size_label, variant_id, chest_cm, waist_cm, hips_cm, length_cm, sort_order) ' .
-                'VALUES (:product_id, :size_label, :variant_id, :chest_cm, :waist_cm, :hips_cm, :length_cm, :sort_order)'
+                '(product_id, size_label, variant_id, chest_cm, waist_cm, hips_cm, length_cm, age_from, age_to, weight_from, weight_to, sort_order) ' .
+                'VALUES (:product_id, :size_label, :variant_id, :chest_cm, :waist_cm, :hips_cm, :length_cm, :age_from, :age_to, :weight_from, :weight_to, :sort_order)'
             );
 
             foreach ($clean as $item) {
@@ -156,7 +194,7 @@ class SizeChartService
     private function rows(int $productId): array
     {
         $stmt = Database::connection()->prepare(
-            'SELECT id, product_id, size_label, variant_id, chest_cm, waist_cm, hips_cm, length_cm, sort_order ' .
+            'SELECT id, product_id, size_label, variant_id, chest_cm, waist_cm, hips_cm, length_cm, age_from, age_to, weight_from, weight_to, sort_order ' .
             'FROM shop_product_size_chart WHERE product_id = ? ORDER BY sort_order ASC, id ASC'
         );
         $stmt->execute([$productId]);
@@ -166,6 +204,10 @@ class SizeChartService
         foreach ($rows as &$row) {
             foreach (self::CM_FIELDS as $field) {
                 $row[$field] = $row[$field] === null ? null : (float) $row[$field];
+            }
+            foreach (self::RANGES as $from => [$to]) {
+                $row[$from] = $row[$from] === null ? null : (float) $row[$from];
+                $row[$to] = $row[$to] === null ? null : (float) $row[$to];
             }
         }
         unset($row);

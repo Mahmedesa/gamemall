@@ -24,6 +24,7 @@ import MallLighting from "../Componant/Mall/MallLighting";
 import Avatar from "../Componant/Mall/Avatar";
 import StoreInterior from "../Componant/Mall/StoreInterior";
 import AvatarCustomizer from "../Componant/Mall/AvatarCustomizer";
+import { ChangePassword } from "../Componant/Auth/PasswordForms";
 import TryOnPanel from "../Componant/Mall/TryOnPanel";
 import { canTryOn, withoutTryOn } from "../avatar/wardrobe";
 import { loadProfile, saveProfile } from "../avatar/avatarApi";
@@ -1133,12 +1134,13 @@ function MiniMap({ stores, avatarPos }) {
 
 const playerButtonStyle = {
     width: "100%",
-    padding: "12px",
-    borderRadius: "9px",
+    minHeight: "50px",
+    padding: "14px 16px",
+    borderRadius: "11px",
     border: "1px solid rgba(124,60,255,0.35)",
     background: "rgba(30,38,58,0.9)",
     color: "#fff",
-    fontSize: "13px",
+    fontSize: "16px",
     fontWeight: "bold",
     textAlign: "start",
     cursor: "pointer",
@@ -1203,6 +1205,8 @@ const [productsLoading, setProductsLoading] = useState(false);
 // Player Dashboard
 const [showCart, setShowCart] = useState(false);
 const [showPlayerPanel, setShowPlayerPanel] = useState(false);
+const [changingPassword, setChangingPassword] = useState(false);
+const [clothesNote, setClothesNote] = useState(false);
 const [productsError, setProductsError] = useState("");
 const [selectedProduct, setSelectedProduct] = useState(null);
     const selectedProductRef = useRef(null);
@@ -1265,7 +1269,7 @@ const [rentalRequest, setRentalRequest] = useState(null);
             avatarMeshRef.current?.position.set(me.x, me.y, me.z);
             setNearbyStore(null);
             setNearEscalator(null);
-            if (!store) setAvatarCustomization((p) => withoutTryOn(p));
+            if (!store) takeOffTriedClothes();
             setActiveStore(store || null);
             setIsInsideStore(!!store);
         },
@@ -1921,11 +1925,25 @@ const loadStoreReviews = async (storeId) => {
     setNearEscalator(null);
 };
 
+// A tried-on product is worn for this store visit only, however the visitor leaves.
+const takeOffTriedClothes = () => {
+    setShowTryOn(false);
+    const own = withoutTryOn(avatarCustomization);
+    if (own === avatarCustomization) return;
+    setAvatarCustomization(own);
+    setClothesNote(true);
+};
+
+useEffect(() => {
+    if (!clothesNote) return undefined;
+    const timer = setTimeout(() => setClothesNote(false), 5000);
+    return () => clearTimeout(timer);
+}, [clothesNote]);
+
 const exitStore = () => {
     if (!activeStore) return;
 
-    // a tried-on product is worn for this store visit only
-    setAvatarCustomization((p) => withoutTryOn(p));
+    takeOffTriedClothes();
 
     placeAvatar(getStoreEntrancePosition(activeStore, false), activeStore.rotation);
 
@@ -1936,7 +1954,7 @@ const exitStore = () => {
 };
 
     const triggerAction = () => {
-        if (isTransitioning || atDoor) return;
+        if (isTransitioning || atDoor || showTryOn || changingPassword) return;
 
         // inside a store E leaves it (same as the "خروج من المحل" button)
         if (isInsideStore && activeStore) {
@@ -2158,7 +2176,7 @@ const exitStore = () => {
             left: narrow ? "10px" : "20px",
             zIndex: 260,
             width: showPlayerPanel
-                ? (narrow ? "min(280px, calc(100vw - 20px))" : "280px")
+                ? (narrow ? "min(320px, calc(100vw - 20px))" : "320px")
                 : "auto",
             direction: dir(),
             color: "#fff",
@@ -2220,8 +2238,8 @@ const exitStore = () => {
                     border: "1px solid rgba(124,60,255,0.6)",
                     boxShadow: "0 8px 30px rgba(0,0,0,0.5)",
                     backdropFilter: "blur(12px)",
-                    maxHeight: narrow ? "calc(100dvh - 92px)" : undefined,
-                    overflowY: narrow ? "auto" : undefined,
+                    maxHeight: narrow ? "calc(100dvh - 92px)" : "calc(100dvh - 102px)",
+                    overflowY: "auto",
                     boxSizing: "border-box",
                 }}
             >
@@ -2286,13 +2304,6 @@ const exitStore = () => {
                         {t("🧑 تخصيص شكل الأفاتار")}
                     </button>
 
-                    <button
-                        onClick={() => { window.location.href = "/avatar"; }}
-                        style={playerButtonStyle}
-                    >
-                        {t("🪞 شاشة الأفاتار")}
-                    </button>
-
 
                     <button
     type="button"
@@ -2316,6 +2327,19 @@ const exitStore = () => {
 </button>
 
                     <LangSwitch style={playerButtonStyle} />
+
+                    {token && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setChangingPassword(true);
+                                setShowPlayerPanel(false);
+                            }}
+                            style={playerButtonStyle}
+                        >
+                            🔑 {t("Change password")}
+                        </button>
+                    )}
 
                     {VOICE_CHAT_ON && (
                         <VoiceChat
@@ -2369,13 +2393,25 @@ const exitStore = () => {
     </div>
 
 
+            {changingPassword && <ChangePassword onClose={() => setChangingPassword(false)} />}
+
+            {clothesNote && (
+                <div
+                    role="status"
+                    dir={dir()}
+                    style={{ position: "absolute", top: "76px", left: "50%", transform: "translateX(-50%)", zIndex: 270, width: "max-content", maxWidth: "calc(100vw - 32px)", boxSizing: "border-box", padding: "13px 18px", borderRadius: "12px", background: "rgba(15,23,42,0.96)", border: "1px solid rgba(16,185,129,0.7)", color: "#fff", fontWeight: "bold", textAlign: "center", pointerEvents: "none" }}
+                >
+                    {t("👕 رجعت لهدومك. القطع اللي جربتها فضلت في المحل.")}
+                </div>
+            )}
+
             {showTryOn && selectedProduct && avatarCustomization && (
                 <TryOnPanel
                     product={selectedProduct}
                     profile={avatarCustomization}
                     user={user}
                     onClose={() => setShowTryOn(false)}
-                    onSaved={setAvatarCustomization}
+                    onSaved={(look) => isInsideStore && setAvatarCustomization(look)}
                 />
             )}
 

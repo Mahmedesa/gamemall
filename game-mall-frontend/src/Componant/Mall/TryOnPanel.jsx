@@ -13,6 +13,8 @@ import {
     kindOf,
     productGarmentId,
     recommendSize,
+    suitsLines,
+    suitsText,
     wearItem,
 } from "../../avatar/wardrobe";
 import { dir, pick, t } from "../../i18n";
@@ -23,8 +25,8 @@ import { dir, pick, t } from "../../i18n";
 |--------------------------------------------------------------------------
 | بيظهر لما الباك إند يكون عامل ملف 3D للمنتج ومتوافق عليه
 | (tryon_status = "ready") لنفس جسم الشخصية. الشخصية بتلبس القطعة،
-| بنقترح المقاس من مقاسات الجسم (أو جدول مقاسات البائع)، و"خليه عليا"
-| بيحفظه في البروفايل فيظهر كمان على تطبيق الموبايل.
+| بنقترح المقاس من مقاسات الجسم (أو جدول مقاسات البائع)، و"خليه عليا جوه
+| المحل" بيلبّسه في زيارة المحل دي بس، ومش بيتحفظ في البروفايل.
 |--------------------------------------------------------------------------
 */
 
@@ -83,10 +85,11 @@ export default function TryOnPanel({ product, profile, user, onClose, onSaved })
 
     const size = useMemo(() => {
         if (kind === "acc" || !measure) return null;
-        return recommendSize(measureBody(profile, measure), male, kind, chart);
+        return recommendSize({ ...measureBody(profile, measure), weight: Number(profile.weightKg) || 0 }, male, kind, chart);
     }, [kind, measure, profile, male, chart]);
 
     const picked = chosen ?? size?.index ?? 0;
+    const suits = suitsText(chart[picked]);
 
     const trial = useMemo(() => {
         const next = {
@@ -182,9 +185,15 @@ export default function TryOnPanel({ product, profile, user, onClose, onSaved })
                                 <button key={s} type="button" style={chip(i === picked)} onClick={() => setChosen(i)}>
                                     {s}
                                     {i === size.index ? " ✓" : ""}
+                                    {suitsText(chart[i]) && (
+                                        <small style={{ display: "block", marginTop: 3, fontSize: 11, fontWeight: "normal", color: "#d1d5db" }}>
+                                            {suitsLines(chart[i]).map((line) => <span key={line} style={{ display: "block" }}>{line}</span>)}
+                                        </small>
+                                    )}
                                 </button>
                             ))}
                         </div>
+                        {suits && <div style={{ fontSize: "14px" }}>{t("مقاس {0} مناسب لـ: {1}", size.sizes[picked], suits)}</div>}
                         <div style={{ fontSize: "13px", color: "#a7f3d0" }}>
                             {fitText(picked, size.index, size.basis)} {t("· المقترح")} {size.sizes[size.index]}
                             {chart.length > 0 ? t(" (جدول مقاسات المحل)") : ""}
@@ -207,7 +216,7 @@ export default function TryOnPanel({ product, profile, user, onClose, onSaved })
                     onClick={keepWearing}
                     style={{ flex: 2, padding: "13px", borderRadius: "10px", border: "none", background: "#7c3cff", color: "#fff", fontWeight: "bold", cursor: saving ? "wait" : "pointer" }}
                 >
-                    {saving ? t("جاري الحفظ...") : t("خليه عليا")}
+                    {saving ? t("جاري الحفظ...") : t("خليه عليا جوه المحل")}
                 </button>
             </div>
         </div>

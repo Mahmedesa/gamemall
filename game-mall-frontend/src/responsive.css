@@ -66,6 +66,10 @@ html[dir="rtl"] .button-arrow { display: inline-block; transform: scaleX(-1); }
   .lang-switch.floating { top: 8px; inset-inline-end: 8px; padding: 6px 10px; font-size: 12px; }
 }
 
+.lang-both { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0 auto 20px; font-size: 20px; }
+.lang-both button { flex: 0 1 130px; min-height: 44px; padding: 8px 14px; border: 1px solid rgba(167, 139, 250, 0.7); border-radius: 10px; background: rgba(15, 10, 30, 0.75); color: #fff; font: 700 16px system-ui, Arial, sans-serif; cursor: pointer; }
+.lang-both button[aria-pressed="true"] { border-color: #7c3cff; background: #7c3cff; }
+
 /* Buttons and fields do not take the page font by themselves; the Arabic letters need it. */
 html[lang="ar"] button,
 html[lang="ar"] input,

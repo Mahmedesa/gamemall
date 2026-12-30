@@ -10,10 +10,12 @@ import { vendorStatus } from "../../Componant/Vendor/vendorStatus";
 import VendorApprovalCard from "../../Componant/Vendor/VendorApprovalCard";
 import VendorRentPanel from "../../Componant/Vendor/VendorRentPanel";
 import { dir, t } from "../../i18n";
+import { ChangePassword } from "../../Componant/Auth/PasswordForms";
 import LangSwitch from "../../i18n/LangSwitch";
 function VendorDashboard() {
   const navigate = useNavigate();
   const { user, refreshUser, logout } = useAuth();
+  const [changingPassword, setChangingPassword] = useState(false);
   const approved = vendorStatus(user) === "active";
   const [showRent, setShowRent] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -363,6 +365,10 @@ const toggleNotifications = async () => {
   
 <div style={styles.headerActions}>
   <LangSwitch style={{ height: "48px" }} />
+  <button type="button" style={{ ...styles.notificationBell, width: "auto", padding: "0 16px", fontSize: "14px", fontWeight: "bold" }} onClick={() => setChangingPassword(true)}>
+    {t("Change password")}
+  </button>
+  {changingPassword && <ChangePassword onClose={() => setChangingPassword(false)} />}
   <button type="button" style={{ ...styles.notificationBell, width: "auto", padding: "0 16px", fontSize: "14px", fontWeight: "bold" }} onClick={signOut} disabled={signingOut}>
     {signingOut ? t("جاري الخروج...") : t("تسجيل الخروج")}
   </button>

@@ -28,6 +28,7 @@ use App\Controllers\AudioController;
 use App\Controllers\TryOnController;
 use App\Controllers\PresenceController;
 use App\Controllers\NotificationController;
+use App\Controllers\PasswordController;
 use App\Controllers\AdvertisementController;
 use App\Controllers\VoiceController;
 use App\Middleware\VoiceChatMiddleware;
@@ -58,6 +59,10 @@ $router->post(
     '/api/auth/logout',
     [AuthController::class, 'logout']
 );
+$router->post('/api/auth/password/change', [PasswordController::class, 'change']);
+$router->get('/api/auth/password/options', [PasswordController::class, 'options']);
+$router->post('/api/auth/password/forgot', [PasswordController::class, 'forgot']);
+$router->post('/api/auth/password/reset', [PasswordController::class, 'reset']);
 $router->get(
     '/api/test/customer',
     [AuthController::class, 'testCustomer'],

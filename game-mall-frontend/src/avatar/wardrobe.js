@@ -205,6 +205,17 @@ export function recommendSize(body, male, kind, vendorChart = []) {
 
     if (vendorChart.length > 0) {
         const labels = vendorChart.map((r) => r.size_label);
+        if (!vendorChart.some((r) => r.chest_cm != null || r.waist_cm != null || r.hips_cm != null)) {
+            // only ages and weights: the size for this weight, else the standard size of that name
+            const standard = recommendSize(body, male, kind);
+            const n = (v, none) => (v == null ? none : Number(v));
+            let index = body.weight
+                ? vendorChart.findIndex((r) => (r.weight_from != null || r.weight_to != null)
+                    && body.weight >= n(r.weight_from, 0) && body.weight <= n(r.weight_to, Infinity))
+                : -1;
+            if (index < 0) index = labels.findIndex((l) => l.trim().toUpperCase() === standard.sizes[standard.index]);
+            return { ...standard, sizes: labels, index: Math.max(index, 0) };
+        }
         const pick = (field, cm) => {
             const rows = vendorChart.filter((r) => r[`${field}_cm`] != null);
             if (rows.length === 0) return -1;
@@ -226,6 +237,18 @@ export function recommendSize(body, male, kind, vendorChart = []) {
     }
     return { sizes: SIZES, index: top, basis: "chest", cm: chest };
 }
+
+const range = (from, to) =>
+    from != null && to != null ? t("من {0} إلى {1}", from, to) : from != null ? t("من {0}", from) : to != null ? t("حتى {0}", to) : "";
+
+/** Whom a size fits, as the shop owner entered it: ["من 16 إلى 40 سنة", "من 60 إلى 75 كجم"]. */
+export function suitsLines(row) {
+    if (!row) return [];
+    const age = range(row.age_from, row.age_to);
+    const weight = range(row.weight_from, row.weight_to);
+    return [age && t("{0} سنة", age), weight && t("{0} كجم", weight)].filter(Boolean);
+}
+export const suitsText = (row) => suitsLines(row).join(t("، "));
 
 const BASIS_AR = { get chest() { return t("الصدر"); }, get waist() { return t("الوسط"); }, get hips() { return t("الأرداف"); } };
 
