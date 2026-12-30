@@ -677,4 +677,8 @@ export default {
     "الوزن إلى": "Weight to",
     "جدول المقاسات (اختياري)": "Size chart (optional)",
     "مين يناسبه كل مقاس: مقاسات الجسم بالسنتيمتر، والعمر بالسنين، والوزن بالكيلو. العمر والوزن بيظهروا للعميل تحت المقاس. اكتب اللي تعرفه بس، ولو سبت الجدول فاضي بنستخدم الجدول القياسي.": "Whom each size fits: body measurements in cm, age in years, weight in kg. Customers see the age and weight under the size. Fill in only what you know; with an empty chart the standard sizes are used.",
+    "رجال": "Men",
+    "سيدات": "Women",
+    "دورات المياه": "Toilets",
+    "بوابة الأمان": "Security gate",
 };

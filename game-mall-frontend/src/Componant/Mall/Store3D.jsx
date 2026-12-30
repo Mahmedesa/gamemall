@@ -1,6 +1,7 @@
 import { Text, useTexture } from "@react-three/drei";
 import SafeTexture from "./SafeTexture";
 import { mallMaterials } from "./MallMaterials";
+import { signLed } from "./signLights";
 
 
 
@@ -44,6 +45,7 @@ const getStatusTheme = (status) => {
 
 export default function Store3D({
     id,
+    storeId,
     storeName,
     shopLogo,
     storeStatus = "AVAILABLE",
@@ -55,6 +57,7 @@ export default function Store3D({
     height = 5.5,
 }) {
     const theme = getStatusTheme(storeStatus);
+    const group = (Number(storeId) || 0) % 3;
     const displayName = storeName || id; // استخدام اسم المحل إن وجد، وإلا رمز المحل
     const averageRating = Number(storeRating?.average_rating) || 0;
 const reviewsCount = Number(storeRating?.reviews_count) || 0;
@@ -123,9 +126,8 @@ const reviewsCount = Number(storeRating?.reviews_count) || 0;
             </mesh>
 
             {/* TOP LED */}
-            <mesh position={[0, height * 0.9 + 0.36, depth / 2 + 0.2]}>
+            <mesh position={[0, height * 0.9 + 0.36, depth / 2 + 0.2]} material={signLed(theme.signLed, 4, group)}>
                 <boxGeometry args={[signWidth + 0.08, 0.08, 0.08]} />
-                <meshStandardMaterial color={theme.signLed} emissive={theme.signLed} emissiveIntensity={4} />
             </mesh>
 
             {/* STORE NAME / NEON */}
@@ -175,14 +177,12 @@ const reviewsCount = Number(storeRating?.reviews_count) || 0;
             </mesh>
 
             {/* SIDE LED ACCENTS */}
-            <mesh position={[-(width * 0.41), height * 0.5, depth / 2 + 0.15]}>
+            <mesh position={[-(width * 0.41), height * 0.5, depth / 2 + 0.15]} material={signLed(theme.signLed, 2, group)}>
                 <boxGeometry args={[0.06, height * 0.68, 0.06]} />
-                <meshStandardMaterial color={theme.signLed} emissive={theme.signLed} emissiveIntensity={2} />
             </mesh>
 
-            <mesh position={[width * 0.41, height * 0.5, depth / 2 + 0.15]}>
+            <mesh position={[width * 0.41, height * 0.5, depth / 2 + 0.15]} material={signLed(theme.signLed, 2, group)}>
                 <boxGeometry args={[0.06, height * 0.68, 0.06]} />
-                <meshStandardMaterial color={theme.signLed} emissive={theme.signLed} emissiveIntensity={2} />
             </mesh>
 
             {/* STORE FLOOR */}

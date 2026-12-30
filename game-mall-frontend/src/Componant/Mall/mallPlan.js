@@ -129,6 +129,19 @@ export const CORES = [-1, 1].map((side) => {
     };
 });
 
+// toilets, in the open part of the ground ring; nobody walks in
+const WC_ANGLE = (122 * Math.PI) / 180;
+export const WC = {
+    position: [52.4 * Math.sin(WC_ANGLE), 0, 52.4 * Math.cos(WC_ANGLE)],
+    rotation: WC_ANGLE + Math.PI,
+    width: 10,
+    depth: 7,
+    height: 4.7,
+};
+
+// the security gate inside the main doors: only its posts stop the avatar
+export const GATE = { z: -53.2, posts: [-4.95, -1.65, 1.65, 4.95], hx: 0.15, hz: 0.4, height: 2.4 };
+
 const AD_SCREENS = [-9.5, 9.5].map((x) => ({ x, z: -44, hx: 1.75, hz: 0.1 }));
 
 /* ------------------------------- walking -------------------------------- */
@@ -165,6 +178,8 @@ export function isWalkable(point, stores) {
         if (COLUMNS.some(([cx, cz]) => Math.hypot(x - cx, z - cz) < 0.6 + AVATAR_R)) return false;
         // benches are 3.2 x 0.8 and stand turned by 90 degrees
         if (BENCHES.some((b) => Math.abs(x - b.x) < 0.55 + AVATAR_R && Math.abs(z - b.z) < 1.6 + AVATAR_R)) return false;
+        if (GATE.posts.some((gx) => Math.abs(x - gx) < GATE.hx + AVATAR_R && Math.abs(z - GATE.z) < GATE.hz + AVATAR_R)) return false;
+        if (inBox(point, WC)) return false;
         if (AD_SCREENS.some((s) => Math.abs(x - s.x) < s.hx + AVATAR_R && Math.abs(z - s.z) < s.hz + AVATAR_R)) return false;
     }
 

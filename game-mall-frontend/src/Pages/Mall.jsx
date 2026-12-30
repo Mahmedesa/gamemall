@@ -25,6 +25,8 @@ import Avatar from "../Componant/Mall/Avatar";
 import StoreInterior from "../Componant/Mall/StoreInterior";
 import AvatarCustomizer from "../Componant/Mall/AvatarCustomizer";
 import { ChangePassword } from "../Componant/Auth/PasswordForms";
+import { SecurityGate, Toilets } from "../Componant/Mall/MallExtras";
+import SignLights from "../Componant/Mall/signLights";
 import TryOnPanel from "../Componant/Mall/TryOnPanel";
 import { canTryOn, withoutTryOn } from "../avatar/wardrobe";
 import { loadProfile, saveProfile } from "../avatar/avatarApi";
@@ -773,6 +775,12 @@ function MallScene({
     onProductsLoaded,
     otherPlayers,
 }) { 
+    // the shop one is in has no front outside
+    const signStores = useMemo(
+        () => [...groundStores, ...secondStores].filter((s) => !isInsideStore || s.storeId !== activeStore?.storeId),
+        [groundStores, secondStores, isInsideStore, activeStore]
+    );
+
     return (
         <>
             <color attach="background" args={["#111722"]} />
@@ -784,6 +792,9 @@ function MallScene({
             <Atrium lit={!isInsideStore} />
             <AtriumRailing />
             <WalkEdges groundStores={groundStores} secondStores={secondStores} />
+            <Toilets />
+            <SecurityGate avatarMeshRef={avatarMeshRef} others={otherPlayers} />
+            <SignLights stores={signStores} />
 
             {/* the shop the visitor is in is drawn by StoreInterior, with an open front */}
             <GroundFloor stores={groundStores.filter((s) => !isInsideStore || s.storeId !== activeStore?.storeId)} />

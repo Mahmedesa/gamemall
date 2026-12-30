@@ -1,6 +1,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useLoader } from "@react-three/fiber";
+import { useFrame, useLoader } from "@react-three/fiber";
+import { signLed } from "./signLights";
 import SafeTexture from "./SafeTexture";
 import * as THREE from "three";
 import api from "../../Api/axios";
@@ -116,12 +117,37 @@ function AdvertisementRingMesh({ texture }) {
         return () => geometry.dispose();
     }, [geometry]);
 
+    // the ring moves slowly, one picture in 24 seconds; the entrance screens stand still
+    const moving = useMemo(() => {
+        const copy = texture.clone();
+        copy.colorSpace = THREE.SRGBColorSpace;
+        copy.wrapS = THREE.RepeatWrapping;
+        if (!copy.isVideoTexture) copy.needsUpdate = true;
+        return copy;
+    }, [texture]);
+    useEffect(() => () => moving.dispose(), [moving]);
+    useFrame(({ clock }) => {
+        moving.offset.x = (clock.elapsedTime / 24) % 1;
+    });
+
     return (
         <>
+            {/* إطار مضيء لشاشتي المدخل */}
+            {[-9.5, 9.5].flatMap((x) => [
+                [x, 4.98, 3.74, 0.1],
+                [x, 0.02, 3.74, 0.1],
+                [x - 1.82, 2.5, 0.1, 5.06],
+                [x + 1.82, 2.5, 0.1, 5.06],
+            ].map(([bx, by, w, h]) => (
+                <mesh key={`${bx}|${by}`} position={[bx, by, -44]} material={signLed("#a855f7", 3, x < 0 ? 0 : 1)}>
+                    <boxGeometry args={[w, h, 0.1]} />
+                </mesh>
+            )))}
+
             {/* حلقة الإعلانات حول النافورة */}
             <mesh geometry={geometry}>
                 <meshBasicMaterial
-                    map={texture}
+                    map={moving}
                     side={THREE.DoubleSide}
                     toneMapped={false}
                 />
