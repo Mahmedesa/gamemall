@@ -6,13 +6,9 @@ State on 2026-12-30:
 
 | Work | Commit | Live |
 | --- | --- | --- |
-| Everything up to `feature/round2-release` | `d04db8b` | yes, since 2026-12-28 |
-| `feature/shop-entry-speed`: no freeze when entering a shop | `7110e72` | not yet, website files only |
-| `feature/payments-to-check`: `/admin/payments` for admins | `e167ef3` | not yet, website and server files |
+| Everything on `main` up to this commit, with `feature/shop-entry-speed` and `feature/payments-to-check` | `a9a5543` | yes, since 2026-12-30 |
 
-Neither of the two open releases needs a database change.
-
-`payments-to-check` also needs its changed line of `deploy/nginx/xcitymall.conf` on the server
-(then `nginx -t` and a reload). Without it, opening or refreshing `/admin/payments` directly gives a 404.
+Building the website for the live site: set `VITE_VOICE_CHAT=1` and do not set `VITE_API_BASE_URL` or
+`VITE_SERVER_BASE_URL` at all. Set to empty, they replace the values of `.env.production` and the mall has no shops.
 
 Update this table with every release.
