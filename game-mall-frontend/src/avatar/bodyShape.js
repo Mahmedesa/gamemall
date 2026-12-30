@@ -2,10 +2,11 @@
  * Body sizing for the shared XCityBody_Male / XCityBody_Female bases.
  * Same maths as the app's BodyShape.cs (Unity), so a profile gives the same
  * body on the web and the phone:
- *   height → uniform scale; BMI → Weight / Belly keys; manual sliders;
- *   then the chest / waist / hips gap is closed with the dedicated keys, to the
- *   customer's own centimetres or else the usual ones for the height and weight.
- * Shape-key weights are 0..1.6 (glTF morph weight 1 = full delta).
+ *   height → uniform scale; BMI → the whole body (BUILD); manual sliders;
+ *   then, only for centimetres the customer typed, the chest / waist / hips gap is
+ *   closed with the dedicated keys.
+ * Shape-key weights are 0..1 (1 = the full shape the body was made with). Past 1 the
+ * belly turned into a cone and the back got lumps, so nothing goes further.
  */
 
 const FACE_STRENGTH = 0.6;
@@ -13,9 +14,12 @@ const FACE_CAP = 0.6;
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
+// these two push almost only forwards: at their full shape a body looks pregnant
+const MOST = { Waist_Up: 0.6, Belly_Up: 0.5 };
+
 function add(w, key, v) {
     if (!(v > 0)) return;
-    w[key] = Math.min((w[key] || 0) + v, 1.6);
+    w[key] = Math.min((w[key] || 0) + v, MOST[key] || 1);
 }
 
 function pair(w, stem, v) {
@@ -54,25 +58,31 @@ function predict(measure, w) {
     return m;
 }
 
-function fit(w, measure, part, targetCm, scale, predicted, stem) {
-    if (!(targetCm > 0)) return;
-    const gap = targetCm / scale - predicted;
-    const key = gap >= 0 ? `${stem}_Up` : `${stem}_Down`;
-    const d = measure.perKey?.[key];
-    if (!d) return;
-    const per = d[part] || 0;
-    if (Math.abs(per) < 0.1) return;
-    add(w, key, clamp(gap / per, 0, 1.5));
-    // waist beyond the key's range → belly takes the rest
-    const belly = measure.perKey?.Belly_Up;
-    if (part === "waist" && gap > 0 && gap / per > 1.5 && belly?.waist > 0.1) {
-        add(w, "Belly_Up", clamp((gap - per * 1.5) / belly.waist, 0, 1));
+function fit(w, measure, part, ownCm, scale, predicted, stem) {
+    if (!(ownCm > 0)) return;
+    let gap = ownCm / scale - predicted;
+    // first take back what the weight added, so that no key works against its opposite
+    const up = measure.perKey?.[`${stem}_Up`]?.[part] || 0;
+    if (gap < 0 && up > 0.1 && w[`${stem}_Up`] > 0) {
+        const back = Math.min(w[`${stem}_Up`], -gap / up);
+        w[`${stem}_Up`] -= back;
+        gap += back * up;
     }
+    const key = gap >= 0 ? `${stem}_Up` : `${stem}_Down`;
+    const per = measure.perKey?.[key]?.[part] || 0;
+    if (Math.abs(per) < 0.1) return;
+    add(w, key, clamp(gap / per, 0, 1));
 }
 
+// How a heavier body grows, from the reference BMI up to 16 points more: everywhere, not only
+// at the front. The waist and belly keys push mostly forwards, so they stay low.
+const BUILD = {
+    male: { Weight_Up: 1, Thigh_Up: 0.75, UpperArm_Up: 0.6, Buttocks_Up: 0.5, Hips_Up: 0.4, Bust_Up: 0.5, Waist_Up: 0.5, Belly_Up: 0.2 },
+    female: { Weight_Up: 1, Thigh_Up: 0.8, UpperArm_Up: 0.5, Buttocks_Up: 0.5, Hips_Up: 0.45, Bust_Up: 0.45, Waist_Up: 0.35, Belly_Up: 0.1 },
+};
+
 // Usual body measurements as a part of the height, at the average adult BMI, and what one
-// more BMI point adds. Without them the Weight key alone moves the chest by 5 cm at most,
-// so a man of 105 kg was shown, and advised, a size M.
+// more BMI point adds. For the size advice only: the body itself follows BUILD.
 const USUAL = {
     male: { bmi: 27.7, chest: [0.603, 0.0127], waist: [0.536, 0.0167], hips: [0.582, 0.0115] },
     female: { bmi: 25.6, chest: [0.582, 0.0135], waist: [0.529, 0.015], hips: [0.627, 0.0125] },
@@ -106,10 +116,10 @@ export function solveBody(profile, measure) {
     const refBmi = female ? 21 : 22;
     if (bmi > 0) {
         if (bmi >= refBmi) {
-            add(w, "Weight_Up", clamp((bmi - refBmi) / 8, 0, 1.5));
-            if (bmi > 27) add(w, "Belly_Up", clamp((bmi - 27) / 9, 0, 1.2));
+            const more = clamp((bmi - refBmi) / 16, 0, 1);
+            for (const [key, most] of Object.entries(BUILD[female ? "female" : "male"])) add(w, key, more * most);
         } else {
-            add(w, "Weight_Down", clamp((refBmi - bmi) / 4, 0, 1.2));
+            add(w, "Weight_Down", clamp((refBmi - bmi) / 5, 0, 1));
         }
     } else if (p.weight && Math.abs(p.weight - 1) > 0.01) {
         if (p.weight > 1) add(w, "Weight_Up", (p.weight - 1) / 0.25);
@@ -136,26 +146,29 @@ export function solveBody(profile, measure) {
 
     if (measure?.base) {
         const pred = predict(measure, w);
-        // the customer's own centimetres, else the usual ones for this height and weight
-        const cm = (part, own) => (own > 0 || !(bmi > 0) ? own : usualCm(part, female, baseH * scale, bmi));
-        fit(w, measure, "chest", cm("chest", p.chestCm), scale, pred.chest, "Bust");
-        fit(w, measure, "waist", cm("waist", p.waistCm), scale, pred.waist, "Waist");
-        fit(w, measure, "hips", cm("hips", p.hipsCm), scale, pred.hips, "Hips");
+        fit(w, measure, "chest", p.chestCm, scale, pred.chest, "Bust");
+        fit(w, measure, "waist", p.waistCm, scale, pred.waist, "Waist");
+        fit(w, measure, "hips", p.hipsCm, scale, pred.hips, "Hips");
     }
 
-    return { weights: w, scale };
+    return { weights: w, scale, bmi };
 }
 
-/** Predicted real measurements (cm) of the solved body, for size advice. */
+/**
+ * Measurements (cm) for size advice: the customer's own, else the usual ones for the height
+ * and weight, else those of the shown body.
+ */
 export function measureBody(profile, measure) {
     if (!measure?.base) return {};
-    const { weights, scale } = solveBody(profile, measure);
+    const { weights, scale, bmi } = solveBody(profile, measure);
     const m = predict(measure, weights);
+    const height = measure.base.height * scale;
+    const cm = (part, own) => (own > 0 ? own : bmi > 0 ? usualCm(part, isFemale(profile), height, bmi) : m[part] * scale);
     return {
-        height: measure.base.height * scale,
-        chest: m.chest * scale,
-        waist: m.waist * scale,
-        hips: m.hips * scale,
+        height,
+        chest: cm("chest", profile?.chestCm),
+        waist: cm("waist", profile?.waistCm),
+        hips: cm("hips", profile?.hipsCm),
         thigh: m.thigh * scale,
     };
 }
@@ -171,7 +184,7 @@ export function applyWeights(root, weights) {
         if (!dict || !infl) return;
         for (const [name, index] of Object.entries(dict)) {
             if (name.startsWith("XC_")) continue; // runtime face-fit shapes belong to the app
-            infl[index] = clamp(weights[name] || 0, 0, 1.6);
+            infl[index] = clamp(weights[name] || 0, 0, 1);
         }
     });
 }
