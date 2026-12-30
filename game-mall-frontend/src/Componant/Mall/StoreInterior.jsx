@@ -299,6 +299,44 @@ function SavedLayoutItem({
 }
 
 
+const DOOR_HEIGHT = 2.9;
+
+// The front, closed on both sides of the door and above it. Only seen from inside: the camera
+// behind the avatar is often outside and must look through. The app has the same (StoreInterior.cs).
+function FrontWall({ width, height, depth }) {
+    const door = Math.min(Math.max(width * 0.36, 1.6), 2.6) + 0.24;
+    const side = (width - door) / 2;
+    const parts = [
+        [-(door + side) / 2, height / 2, side, height],
+        [(door + side) / 2, height / 2, side, height],
+        [0, (height + DOOR_HEIGHT) / 2, door, height - DOOR_HEIGHT],
+    ];
+    return (
+        <group position={[0, 0, depth / 2 - 0.12]} rotation={[0, Math.PI, 0]}>
+            {parts.map(([x, y, w, h], i) => w > 0 && h > 0 && (
+                <mesh key={i} position={[x, y, 0]}>
+                    <planeGeometry args={[w, h]} />
+                    <meshStandardMaterial color="#2a2e3d" roughness={0.6} />
+                </mesh>
+            ))}
+            <mesh position={[0, DOOR_HEIGHT, 0.01]}>
+                <planeGeometry args={[door, 0.12]} />
+                <meshStandardMaterial color="#7c3cff" emissive="#7c3cff" emissiveIntensity={0.5} />
+            </mesh>
+        </group>
+    );
+}
+
+// Two long lamps under the ceiling: they glow, they are not lights (their number must not change).
+function CeilingLamps({ width, height, depth }) {
+    return [-0.25, 0.25].map((x) => (
+        <mesh key={x} position={[x * width, height - 0.1, 0]}>
+            <boxGeometry args={[0.35, 0.05, depth * 0.75]} />
+            <meshStandardMaterial color="#ffffff" emissive="#e9ecff" emissiveIntensity={0.9} />
+        </mesh>
+    ));
+}
+
 function EntranceFrame({ width, height, depth }) {
     const entranceWidth = Math.min(Math.max(width * 0.36, 1.6), 2.6);
 
@@ -612,8 +650,10 @@ const productPlacements = savedLayout?.placements || [];
             {/* CEILING */}
             <mesh position={[0, height, 0]}>
                 <boxGeometry args={[width, 0.15, depth]} />
-                <meshStandardMaterial color="#10121a" roughness={0.7} />
+                <meshStandardMaterial color="#474d60" emissive="#2b2f3d" emissiveIntensity={0.6} roughness={0.8} />
             </mesh>
+            <CeilingLamps width={width} height={height} depth={depth} />
+            <FrontWall width={width} height={height} depth={depth} />
 
             {/* ENTRANCE */}
             <EntranceFrame width={width} height={height} depth={depth} />
