@@ -1,7 +1,9 @@
+import { getProductPricing } from "./pricing";
 import { useEffect, useState } from "react";
 import { Text, Html } from "@react-three/drei";
 import ProductDisplay from "./ProductDisplay";
 import { API_ROOT, SERVER_ROOT } from "../../Api/serverBase";
+import { pick, t } from "../../i18n";
 
 const API_BASE_URL = `${API_ROOT}/api`;
 const SERVER_BASE_URL = SERVER_ROOT;
@@ -17,94 +19,11 @@ function getProductsFromResponse(response) {
 
 function getProductName(product) {
     return (
-        product?.product_name_en ||
-        product?.product_name_ar ||
+        pick(product?.product_name_ar, product?.product_name_en) ||
         product?.name ||
         product?.title ||
-        "Product"
+        t("Product")
     );
-}
-
-function getProductPricing(item, parentProduct = null) {
-    const originalPrice = Number(
-        item?.selling_price ??
-        item?.original_price ??
-        item?.product_price ??
-        item?.price ??
-        0
-    );
-
-    const discountEnabled =
-        Number(
-            item?.discount_enabled ??
-            parentProduct?.discount_enabled ??
-            0
-        ) === 1;
-
-    const apiFinalPrice = Number(item?.final_price);
-
-    if (
-        item?.final_price !== undefined &&
-        item?.final_price !== null &&
-        Number.isFinite(apiFinalPrice) &&
-        apiFinalPrice >= 0 &&
-        apiFinalPrice <= originalPrice
-    ) {
-        return {
-            ...item,
-            original_price: originalPrice,
-            final_price: apiFinalPrice,
-            discount_amount: Number(
-                item?.discount_amount ??
-                originalPrice - apiFinalPrice
-            ),
-            has_discount: apiFinalPrice < originalPrice,
-        };
-    }
-
-    if (!discountEnabled) {
-        return {
-            ...item,
-            original_price: originalPrice,
-            final_price: originalPrice,
-            discount_amount: 0,
-            has_discount: false,
-        };
-    }
-
-    const discountType =
-        item?.discount_type ??
-        parentProduct?.discount_type ??
-        "percentage";
-
-    const discountValue = Number(
-        item?.discount_value ??
-        parentProduct?.discount_value ??
-        0
-    );
-
-    let discountAmount = 0;
-
-    if (discountType === "percentage") {
-        discountAmount = originalPrice * discountValue / 100;
-    } else if (discountType === "fixed") {
-        discountAmount = discountValue;
-    }
-
-    discountAmount = Math.min(
-        Math.max(discountAmount, 0),
-        originalPrice
-    );
-
-    const finalPrice = originalPrice - discountAmount;
-
-    return {
-        ...item,
-        original_price: originalPrice,
-        final_price: finalPrice,
-        discount_amount: discountAmount,
-        has_discount: discountAmount > 0,
-    };
 }
 
 function getProductImageUrl(image) {
@@ -458,7 +377,7 @@ const [layoutError, setLayoutError] = useState("");
     useEffect(() => {
         if (!storeId) {
             setProducts([]);
-            setProductsError("معرّف المحل غير موجود، لذلك لا يمكن تحميل المنتجات.");
+            setProductsError(t("معرّف المحل غير موجود، لذلك لا يمكن تحميل المنتجات."));
             return;
         }
 
@@ -484,7 +403,7 @@ const [layoutError, setLayoutError] = useState("");
                     throw new Error(
                         responseData?.message ||
                         responseData?.error ||
-                        `فشل تحميل المنتجات (HTTP ${response.status}).`
+                        t("فشل تحميل المنتجات (HTTP {0}).", response.status)
                     );
                 }
 
@@ -493,14 +412,14 @@ const [layoutError, setLayoutError] = useState("");
                 onProductsLoaded?.(productList);
 
                 if (productList.length === 0) {
-                    setProductsError("لا توجد منتجات متاحة للعرض في هذا المحل حاليًا.");
+                    setProductsError(t("لا توجد منتجات متاحة للعرض في هذا المحل حاليًا."));
                 }
             } catch (error) {
                 if (error.name !== "AbortError") {
                     console.error("Failed to load store products:", error);
                     setProducts([]);
                     setProductsError(
-                        error.message || "حدث خطأ أثناء تحميل منتجات المحل."
+                        error.message || t("حدث خطأ أثناء تحميل منتجات المحل.")
                     );
                 }
             } finally {
@@ -519,7 +438,7 @@ const [layoutError, setLayoutError] = useState("");
 useEffect(() => {
     if (!storeId) {
         setSavedLayout(null);
-        setLayoutError("معرّف المحل غير موجود.");
+        setLayoutError(t("معرّف المحل غير موجود."));
         return;
     }
 
@@ -544,7 +463,7 @@ useEffect(() => {
             if (!response.ok || !responseData?.success) {
                 throw new Error(
                     responseData?.message ||
-                    `فشل تحميل تصميم المحل (HTTP ${response.status}).`
+                    t("فشل تحميل تصميم المحل (HTTP {0}).", response.status)
                 );
             }
 
@@ -555,7 +474,7 @@ useEffect(() => {
                 console.error("Failed to load store layout:", error);
                 setSavedLayout(null);
                 setLayoutError(
-                    error.message || "حدث خطأ أثناء تحميل تصميم المحل."
+                    error.message || t("حدث خطأ أثناء تحميل تصميم المحل.")
                 );
             }
         } finally {
@@ -597,7 +516,7 @@ useEffect(() => {
 
             if (!response.ok || !result.success) {
                 throw new Error(
-                    result.message || "فشل تحميل خيارات المنتج"
+                    result.message || t("فشل تحميل خيارات المنتج")
                 );
             }
 
@@ -665,7 +584,8 @@ const productPlacements = savedLayout?.placements || [];
             rotation={[0, store.rotation || 0, 0]}
         >
             {/* FLOOR */}
-            <mesh position={[0, 0.05, 0]}>
+            {/* its top is level with the mall floor, where the avatar's feet are */}
+            <mesh position={[0, -0.02, 0]}>
                 <boxGeometry args={[width, 0.1, depth]} />
                 <meshStandardMaterial color="#181b25" roughness={0.65} />
             </mesh>
@@ -718,7 +638,7 @@ const productPlacements = savedLayout?.placements || [];
                     {layoutStore?.shop_name ||
     store.storeName ||
     store.storeCode ||
-    "STORE"}
+    t("STORE")}
                 </Text>
             </group>
 
@@ -732,7 +652,7 @@ const productPlacements = savedLayout?.placements || [];
             >
                 {layoutStore?.shop_specializes ||
     store.shopSpecializes ||
-    "Gaming Store"}
+    t("Gaming Store")}
             </Text>
 
             

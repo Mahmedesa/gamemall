@@ -1,3 +1,4 @@
+import { pick, t } from "../i18n";
 /*
  * What the avatar wears, with the same ids and rules as the app's
  * Wardrobe.cs / SizeFit.cs, so a saved outfit shows the same on both.
@@ -12,7 +13,7 @@ const ALL = ["Torso", "Pelvis", "UpperArm", "ForeArm", "UpLeg", "Leg"];
 
 const CATALOG = {
     male_casualsuit01: { kind: "full", covers: ALL },
-    female_casualsuit01: { kind: "full", covers: ["Torso", "Pelvis", "UpperArm", "UpLeg", "Leg"] },
+    female_casualsuit01: { kind: "full", covers: ["Torso", "Pelvis", "UpLeg", "Leg"] }, // short sleeves: the arm stays
     shoes01: { kind: "shoes", covers: ["Foot"] },
     shoes02: { kind: "shoes", covers: ["Foot"] },
     short02: { kind: "hair", covers: [] },
@@ -20,7 +21,7 @@ const CATALOG = {
     ponytail01: { kind: "hair", covers: [] },
     long01: { kind: "hair", covers: [] },
     bob01: { kind: "hair", covers: [] },
-    f_dress: { kind: "full", covers: ["Torso", "Pelvis", "UpLeg"] },
+    f_dress: { kind: "full", covers: ["Torso", "Sleeveless", "Pelvis", "UpLeg"] },
     f_abaya: { kind: "full", covers: ALL },
     f_skirt: { kind: "bottom", covers: ["Pelvis", "UpLeg"] },
     m_galabeya: { kind: "full", covers: ALL },
@@ -115,7 +116,8 @@ export function wornItems(profile) {
     return items.filter((w) => findItem(w.id));
 }
 
-/** Skin regions hidden under what is worn (body materials XC_Skin<Region>). */
+/** Skin regions hidden under what is worn (body materials XC_Skin<Region>).
+ * "Sleeveless" is no region: it keeps the skin round the armpits, which goes with the torso. */
 export function coveredRegions(items) {
     const set = new Set();
     for (const w of items) for (const r of findItem(w.id)?.covers || []) set.add(r);
@@ -225,15 +227,15 @@ export function recommendSize(body, male, kind, vendorChart = []) {
     return { sizes: SIZES, index: top, basis: "chest", cm: chest };
 }
 
-const BASIS_AR = { chest: "الصدر", waist: "الوسط", hips: "الأرداف" };
+const BASIS_AR = { get chest() { return t("الصدر"); }, get waist() { return t("الوسط"); }, get hips() { return t("الأرداف"); } };
 
 export function fitText(chosen, recommended, basis) {
     const d = chosen - recommended;
-    if (d === 0) return "مقاسك مظبوط";
-    if (d === 1) return "واسع شوية";
-    if (d >= 2) return "واسع / أوفر سايز";
-    if (d === -1) return `ضيق عند ${BASIS_AR[basis] || basis}`;
-    return "أصغر من مقاسك";
+    if (d === 0) return t("مقاسك مظبوط");
+    if (d === 1) return t("واسع شوية");
+    if (d >= 2) return t("واسع / أوفر سايز");
+    if (d === -1) return t("ضيق عند {0}", BASIS_AR[basis] || basis);
+    return t("أصغر من مقاسك");
 }
 
 /** Garment ease ("Loose" shape key) for a size choice. */

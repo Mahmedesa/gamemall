@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import api from "../../Api/axios";
 import "./AddAdvertisement.css";
+import { dir, t } from "../../i18n";
 
 export default function AddAdvertisement() {
     const navigate = useNavigate();
@@ -49,12 +50,12 @@ const handleMediaChange = (e) => {
         setSuccess("");
 
         if (!storeId || !subscriptionId) {
-            setError("بيانات المحل أو الاشتراك غير موجودة.");
+            setError(t("بيانات المحل أو الاشتراك غير موجودة."));
             return;
         }
 
         if (!media) {
-            setError("من فضلك اختر صورة أو فيديو للإعلان.");
+            setError(t("من فضلك اختر صورة أو فيديو للإعلان."));
             return;
         }
 
@@ -74,15 +75,15 @@ const handleMediaChange = (e) => {
                 data
             );
 
-            setSuccess("تم إرسال الإعلان للمراجعة بنجاح.");
+            setSuccess(t("تم إرسال الإعلان للمراجعة. سيظهر في المول بعد موافقة الإدارة."));
 
             setTimeout(() => {
-                navigate("/vendor/dashboard");
+                navigate("/vendor");
             }, 1500);
         } catch (err) {
             setError(
                 err.response?.data?.message ||
-                "حصل خطأ أثناء إرسال الإعلان."
+                t("حصل خطأ أثناء إرسال الإعلان.")
             );
         } finally {
             setLoading(false);
@@ -90,18 +91,18 @@ const handleMediaChange = (e) => {
     };
 
     return (
-        <div className="add-ad-page" dir="rtl">
+        <div className="add-ad-page" dir={dir()}>
             <div className="add-ad-card">
-                <h2>إضافة إعلان جديد</h2>
+                <h2>{t("إضافة إعلان جديد")}</h2>
                 <p className="add-ad-subtitle">
-                    أضف محتوى إعلانك وسيتم إرساله للإدارة للمراجعة.
+                    {t("أضف محتوى إعلانك وأرسله للمراجعة. لا يظهر الإعلان في المول إلا بعد موافقة الإدارة عليه.")}
                 </p>
 
                 {error && <div className="add-ad-message error">{error}</div>}
                 {success && <div className="add-ad-message success">{success}</div>}
 
                 <form onSubmit={handleSubmit}>
-                    <label>عنوان الإعلان</label>
+                    <label>{t("عنوان الإعلان")}</label>
                     <input
                         type="text"
                         name="title"
@@ -109,20 +110,20 @@ const handleMediaChange = (e) => {
                         onChange={handleChange}
                         maxLength={200}
                         required
-                        placeholder="اكتب عنوان الإعلان"
+                        placeholder={t("اكتب عنوان الإعلان")}
                     />
 
-                    <label>وصف الإعلان</label>
+                    <label>{t("وصف الإعلان")}</label>
                     <textarea
                         name="description"
                         value={form.description}
                         onChange={handleChange}
                         maxLength={5000}
                         rows={5}
-                        placeholder="اكتب وصف الإعلان"
+                        placeholder={t("اكتب وصف الإعلان")}
                     />
 
-                    <label>نوع الوسائط</label>
+                    <label>{t("نوع الوسائط")}</label>
                     <select
                         name="media_type"
                         value={form.media_type}
@@ -135,12 +136,12 @@ const handleMediaChange = (e) => {
                             setPreview("");
                         }}
                     >
-                        <option value="IMAGE">صورة</option>
-                        <option value="VIDEO">فيديو</option>
+                        <option value="IMAGE">{t("صورة")}</option>
+                        <option value="VIDEO">{t("فيديو")}</option>
                     </select>
 
                     <label>
-                        {form.media_type === "IMAGE" ? "صورة الإعلان" : "فيديو الإعلان"}
+                        {form.media_type === "IMAGE" ? t("صورة الإعلان") : t("فيديو الإعلان")}
                     </label>
 
                     <input
@@ -157,7 +158,7 @@ const handleMediaChange = (e) => {
                     {preview && (
                         <div className="add-ad-preview">
                             {form.media_type === "IMAGE" ? (
-                                <img src={preview} alt="معاينة الإعلان" />
+                                <img src={preview} alt={t("معاينة الإعلان")} />
                             ) : (
                                 <video src={preview} controls />
                             )}
@@ -165,7 +166,7 @@ const handleMediaChange = (e) => {
                     )}
 
                     <button type="submit" disabled={loading}>
-                        {loading ? "جاري الإرسال..." : "إرسال الإعلان للمراجعة"}
+                        {loading ? t("جاري الإرسال...") : t("إرسال الإعلان للمراجعة")}
                     </button>
                 </form>
             </div>

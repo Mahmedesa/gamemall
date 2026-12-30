@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getVendorStores } from "../../Api/vendorApi";
+import { t } from "../../i18n";
 
 function VendorTest() {
     const [stores, setStores] = useState([]);
@@ -24,7 +25,7 @@ function VendorTest() {
 
                 setError(
                     error.response?.data?.message ||
-                    "Failed to load stores"
+                    t("Failed to load stores")
                 );
             } finally {
                 setLoading(false);
@@ -35,19 +36,19 @@ function VendorTest() {
     }, []);
 
     if (loading) {
-        return <h2>Loading stores...</h2>;
+        return <h2>{t("Loading stores...")}</h2>;
     }
 
     return (
         <div>
-            <h1>Vendor Stores</h1>
+            <h1>{t("Vendor Stores")}</h1>
 
             {error && (
                 <p>{error}</p>
             )}
 
             {stores.length === 0 && !error && (
-                <p>No stores found.</p>
+                <p>{t("No stores found.")}</p>
             )}
 
             {stores.map((store) => (

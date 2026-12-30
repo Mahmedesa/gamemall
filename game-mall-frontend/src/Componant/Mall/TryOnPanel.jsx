@@ -15,6 +15,7 @@ import {
     recommendSize,
     wearItem,
 } from "../../avatar/wardrobe";
+import { dir, pick, t } from "../../i18n";
 
 /*
 |--------------------------------------------------------------------------
@@ -103,11 +104,11 @@ export default function TryOnPanel({ product, profile, user, onClose, onSaved })
         onClose();
     };
 
-    const name = product.product_name_ar || product.product_name_en || "";
+    const name = pick(product.product_name_ar, product.product_name_en) || "";
 
     return (
         <div
-            dir="rtl"
+            dir={dir()}
             style={{
                 position: "absolute",
                 inset: 0,
@@ -119,7 +120,7 @@ export default function TryOnPanel({ product, profile, user, onClose, onSaved })
             }}
         >
             <div style={{ textAlign: "center", padding: "14px 10px 4px" }}>
-                <h2 style={{ margin: 0, fontSize: "20px" }}>جرّب: {name}</h2>
+                <h2 style={{ margin: 0, fontSize: "20px" }}>{t("جرّب: {0}", name)}</h2>
             </div>
 
             <div
@@ -132,7 +133,7 @@ export default function TryOnPanel({ product, profile, user, onClose, onSaved })
                     background: "radial-gradient(ellipse at 50% 40%, #f6f7fb 0%, #dfe2ea 55%, #c4c8d4 100%)",
                 }}
             >
-                <Canvas camera={{ position: [0, 1.1, 3.2], fov: 35 }} shadows>
+                <Canvas camera={{ position: [0, 1.1, 3.7], fov: 35 }} shadows>
                     <hemisphereLight args={["#ffffff", "#b9bfcc", 0.9]} />
                     <directionalLight position={[1.5, 3, 4]} intensity={1.8} />
                     <directionalLight position={[-3, 2.5, 1]} intensity={0.7} />
@@ -156,7 +157,7 @@ export default function TryOnPanel({ product, profile, user, onClose, onSaved })
                         enablePan={false}
                         minDistance={1.2}
                         maxDistance={5}
-                        target={[0, 0.95, 0]}
+                        target={[0, 0.9, 0]}
                         minPolarAngle={0.35}
                         maxPolarAngle={Math.PI / 1.9}
                         autoRotate={idle.spin}
@@ -170,13 +171,13 @@ export default function TryOnPanel({ product, profile, user, onClose, onSaved })
             <div style={{ padding: "12px 20px", display: "flex", flexDirection: "column", gap: "10px" }}>
                 {status === "unavailable" && (
                     <p style={{ margin: 0, color: "#fbbf24", fontSize: "13px" }}>
-                        ملفات الشخصية مش منشورة على السيرفر لسه، التجربة مش متاحة.
+                        {t("ملفات الشخصية مش منشورة على السيرفر لسه، التجربة مش متاحة.")}
                     </p>
                 )}
                 {size && (
                     <>
                         <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
-                            <span style={{ fontSize: "13px", color: "#d1d5db" }}>المقاس:</span>
+                            <span style={{ fontSize: "13px", color: "#d1d5db" }}>{t("المقاس:")}</span>
                             {size.sizes.map((s, i) => (
                                 <button key={s} type="button" style={chip(i === picked)} onClick={() => setChosen(i)}>
                                     {s}
@@ -185,8 +186,8 @@ export default function TryOnPanel({ product, profile, user, onClose, onSaved })
                             ))}
                         </div>
                         <div style={{ fontSize: "13px", color: "#a7f3d0" }}>
-                            {fitText(picked, size.index, size.basis)} · المقترح {size.sizes[size.index]}
-                            {chart.length > 0 ? " (جدول مقاسات المحل)" : ""}
+                            {fitText(picked, size.index, size.basis)} {t("· المقترح")} {size.sizes[size.index]}
+                            {chart.length > 0 ? t(" (جدول مقاسات المحل)") : ""}
                         </div>
                     </>
                 )}
@@ -198,7 +199,7 @@ export default function TryOnPanel({ product, profile, user, onClose, onSaved })
                     onClick={onClose}
                     style={{ flex: 1, padding: "13px", borderRadius: "10px", border: "1px solid rgba(255,255,255,0.25)", background: "transparent", color: "#fff", fontWeight: "bold", cursor: "pointer" }}
                 >
-                    رجوع
+                    {t("رجوع")}
                 </button>
                 <button
                     type="button"
@@ -206,7 +207,7 @@ export default function TryOnPanel({ product, profile, user, onClose, onSaved })
                     onClick={keepWearing}
                     style={{ flex: 2, padding: "13px", borderRadius: "10px", border: "none", background: "#7c3cff", color: "#fff", fontWeight: "bold", cursor: saving ? "wait" : "pointer" }}
                 >
-                    {saving ? "جاري الحفظ..." : "خليه عليا"}
+                    {saving ? t("جاري الحفظ...") : t("خليه عليا")}
                 </button>
             </div>
         </div>

@@ -10,6 +10,8 @@ import { API_BASE_URL } from "./config";
 
 const PROFILE_CACHE_KEY = "xcity_avatar_profile";
 const LEGACY_KEY = "mall_avatar_customization";
+// customer_id whose avatar the browser copy is; missing = made while signed out
+const OWNER_KEY = "xcity_avatar_owner";
 
 const req = (config) => api.request({ baseURL: API_BASE_URL, ...config });
 
@@ -104,12 +106,23 @@ export function writeCachedProfile(profile) {
 
 const isCustomer = (user) => user?.account_type === "customer";
 
+/** False when the browser copy belongs to another customer, so it never moves between accounts. */
+function cacheIsMine(user) {
+    const owner = localStorage.getItem(OWNER_KEY);
+    return !isCustomer(user) || !owner || owner === String(user.customer_id);
+}
+
+function claimCache(user) {
+    if (isCustomer(user)) localStorage.setItem(OWNER_KEY, String(user.customer_id));
+    else localStorage.removeItem(OWNER_KEY);
+}
+
 /**
  * Loads the profile for this browser and account.
  * Returns {profile, isNew}. A newer browser copy is pushed to the server.
  */
 export async function loadProfile(user) {
-    const local = readCachedProfile();
+    const local = cacheIsMine(user) ? readCachedProfile() : null;
     let server = null;
 
     if (isCustomer(user)) {
@@ -124,7 +137,10 @@ export async function loadProfile(user) {
     let pick = local;
     if (server && (!local || (server.updatedAt || 0) >= (local.updatedAt || 0))) pick = server;
 
-    if (pick) writeCachedProfile(pick);
+    if (pick) {
+        writeCachedProfile(pick);
+        if (isCustomer(user)) claimCache(user);
+    }
     if (pick && pick === local && isCustomer(user) && (local.updatedAt || 0) > (server?.updatedAt || 0)) {
         saveProfile(local, user, { keepTime: true }).catch(() => {});
     }
@@ -135,11 +151,14 @@ export async function loadProfile(user) {
 /**
  * Saves locally and (for customers) on the server.
  * When the server holds a newer copy (409) that copy is returned instead.
+ * A failed server save is only logged, unless throwOnFail is set; the browser
+ * copy is kept either way and loadProfile sends it later.
  */
-export async function saveProfile(profile, user, { keepTime = false } = {}) {
+export async function saveProfile(profile, user, { keepTime = false, throwOnFail = false } = {}) {
     const doc = { ...profile, schema: profile.schema || 1 };
     if (!keepTime || !doc.updatedAt) doc.updatedAt = Date.now();
     writeCachedProfile(doc);
+    claimCache(user);
 
     if (!isCustomer(user)) return doc;
 
@@ -151,6 +170,7 @@ export async function saveProfile(profile, user, { keepTime = false } = {}) {
             writeCachedProfile(err.response.data.data);
             return err.response.data.data;
         }
+        if (throwOnFail) throw err;
         console.warn("Avatar save to server failed, kept in this browser:", err?.message || err);
         return doc;
     }

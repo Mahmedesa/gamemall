@@ -1,9 +1,17 @@
 import { useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
+import { readApiError } from "../../Api/apiError";
+import AuthError from "../../Componant/Auth/AuthError";
 import "./Login.css";
+import LangSwitch from "../../i18n/LangSwitch";
+import { t } from "../../i18n";
 
 function Login() {
     const { login } = useAuth();
+    const navigate = useNavigate();
+    // set by the sign-up page when the account was made but signing in failed
+    const justCreated = useLocation().state?.created === true;
 
     const [form, setForm] = useState({
         username: "",
@@ -37,8 +45,6 @@ function Login() {
         try {
             const user = await login(form);
 
-            console.log("Logged in:", user);
-
             /*
              * Remember me
              *
@@ -70,6 +76,9 @@ function Login() {
                     window.location.href = "/vendor";
                 } else if (user.account_type === "customer") {
                     window.location.href = "/mall";
+                } else if (user.account_type === "user") {
+                    // the page itself refuses accounts without an admin role
+                    window.location.href = "/admin/vendors";
                 } else {
                     window.location.href = "/";
                 }
@@ -77,11 +86,7 @@ function Login() {
         } catch (error) {
             console.error(error);
 
-            setError(
-                error.response?.data?.message ||
-                error.message ||
-                "Login failed"
-            );
+            setError(readApiError(error));
         } finally {
             setLoading(false);
         }
@@ -91,26 +96,20 @@ function Login() {
         e.preventDefault();
 
         alert(
-            "Password recovery will be available soon."
+            t("Password recovery will be available soon.")
         );
     };
 
     const handleCreateAccount = (e) => {
         e.preventDefault();
 
-        alert(
-            "Registration page will be available soon."
-        );
-    };
-
-    const handleSocialLogin = (provider) => {
-        alert(
-            `${provider} login will be available soon.`
-        );
+        navigate("/register");
     };
 
     return (
         <div className={`login-page ${enteringMall ? "mall-entering" : ""}`}>
+
+            <LangSwitch floating />
 
             {/* Background overlays */}
             <div className="login-background-overlay"></div>
@@ -138,7 +137,7 @@ function Login() {
                 <div className="mall-avatar">
                     <img
                         src="/images/avatar.webp"
-                        alt="Avatar"
+                        alt={t("Avatar")}
                     />
                 </div>
 
@@ -148,12 +147,12 @@ function Login() {
             <header className="login-brand">
 
                 <div className="brand-icon">
-                    G
+                    X
                 </div>
 
                 <div className="brand-text">
-                    <h1>GAMEMALL</h1>
-                    <span>VIRTUAL GAMING MALL</span>
+                    <h1>{t("XCity Mall")}</h1>
+                    <span>{t("VIRTUAL GAMING MALL")}</span>
                 </div>
 
             </header>
@@ -163,10 +162,10 @@ function Login() {
 
                 <div className="side-nav-line"></div>
 
-                <span>DISCOVER</span>
-                <span>SHOP</span>
-                <span>PLAY</span>
-                <span>CONNECT</span>
+                <span>{t("DISCOVER")}</span>
+                <span>{t("SHOP")}</span>
+                <span>{t("PLAY")}</span>
+                <span>{t("CONNECT")}</span>
 
                 <div className="side-game-icon">
                     🎮
@@ -178,10 +177,10 @@ function Login() {
 
                 <div className="side-nav-line"></div>
 
-                <span>YOUR</span>
-                <span>ULTIMATE</span>
-                <span>GAMING</span>
-                <span>DESTINATION</span>
+                <span>{t("YOUR")}</span>
+                <span>{t("ULTIMATE")}</span>
+                <span>{t("GAMING")}</span>
+                <span>{t("DESTINATION")}</span>
 
                 <div className="side-game-icon">
                     ◈
@@ -206,10 +205,12 @@ function Login() {
                             <span></span>
                         </div>
 
-                        <h2>WELCOME BACK</h2>
+                        <h2>{t("WELCOME BACK")}</h2>
 
                         <p>
-                            Enter the Virtual Mall
+                            {justCreated
+                                ? t("Your account is ready. Sign in to continue.")
+                                : t("Enter the Virtual Mall")}
                         </p>
 
                     </div>
@@ -230,7 +231,7 @@ function Login() {
                             <input
                                 type="text"
                                 name="username"
-                                placeholder="Username"
+                                placeholder={t("Username")}
                                 value={form.username}
                                 onChange={handleChange}
                                 autoComplete="username"
@@ -253,7 +254,7 @@ function Login() {
                                         : "password"
                                 }
                                 name="password"
-                                placeholder="Password"
+                                placeholder={t("Password")}
                                 value={form.password}
                                 onChange={handleChange}
                                 autoComplete="current-password"
@@ -270,8 +271,8 @@ function Login() {
                                 }
                                 aria-label={
                                     showPassword
-                                        ? "Hide password"
-                                        : "Show password"
+                                        ? t("Hide password")
+                                        : t("Show password")
                                 }
                             >
                                 {showPassword
@@ -283,10 +284,10 @@ function Login() {
 
                         {/* Error */}
                         {error && (
-                            <div className="login-error">
-                                <span>!</span>
-                                <p>{error}</p>
-                            </div>
+                            <AuthError
+                                key={error.message + error.retryAfter}
+                                error={error}
+                            />
                         )}
 
                         {/* Options */}
@@ -309,7 +310,7 @@ function Login() {
                                 </span>
 
                                 <span>
-                                    Remember me
+                                    {t("Remember me")}
                                 </span>
 
                             </label>
@@ -321,7 +322,7 @@ function Login() {
                                     handleForgotPassword
                                 }
                             >
-                                Forgot password?
+                                {t("Forgot password?")}
                             </button>
 
                         </div>
@@ -336,11 +337,11 @@ function Login() {
                             {loading ? (
                                 <>
                                     <span className="spinner"></span>
-                                    ENTERING MALL...
+                                    {t("ENTERING MALL...")}
                                 </>
                             ) : (
                                 <>
-                                    LOGIN
+                                    {t("LOGIN")}
                                     <span className="button-arrow">
                                         →
                                     </span>
@@ -355,7 +356,7 @@ function Login() {
                     <div className="register-section">
 
                         <span>
-                            Don't have an account?
+                            {t("Don't have an account?")}
                         </span>
 
                         <button
@@ -364,65 +365,7 @@ function Login() {
                                 handleCreateAccount
                             }
                         >
-                            Create one
-                        </button>
-
-                    </div>
-
-                    {/* Divider */}
-                    <div className="login-divider">
-
-                        <span></span>
-
-                        <p>OR</p>
-
-                        <span></span>
-
-                    </div>
-
-                    {/* Social Login */}
-                    <div className="social-login">
-
-                        <button
-                            type="button"
-                            onClick={() =>
-                                handleSocialLogin(
-                                    "Google"
-                                )
-                            }
-                            aria-label="Continue with Google"
-                        >
-                            <span className="google-icon">
-                                G
-                            </span>
-                        </button>
-
-                        <button
-                            type="button"
-                            onClick={() =>
-                                handleSocialLogin(
-                                    "Discord"
-                                )
-                            }
-                            aria-label="Continue with Discord"
-                        >
-                            <span>
-                                ◈
-                            </span>
-                        </button>
-
-                        <button
-                            type="button"
-                            onClick={() =>
-                                handleSocialLogin(
-                                    "Steam"
-                                )
-                            }
-                            aria-label="Continue with Steam"
-                        >
-                            <span>
-                                ◉
-                            </span>
+                            {t("Create one")}
                         </button>
 
                     </div>
@@ -437,7 +380,7 @@ function Login() {
                 <span className="status-dot"></span>
 
                 <span>
-                    VIRTUAL MALL ONLINE
+                    {t("VIRTUAL MALL ONLINE")}
                 </span>
 
             </div>

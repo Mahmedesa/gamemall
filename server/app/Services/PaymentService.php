@@ -2,8 +2,6 @@
 
 namespace App\Services;
 
-use App\Models\VendorStoreRentPayment;
-
 use App\Services\PaymobService;
 use App\Core\Database;
 use App\Models\PaymentMethod;
@@ -13,7 +11,6 @@ use App\Models\Order;
 use App\Models\Customer;
 use App\Models\Currency;
 use App\Models\Store;
-use App\Models\VendorStoreRentPaymentAttempt;
 use RuntimeException;
 
 class PaymentService
@@ -26,7 +23,6 @@ class PaymentService
     private Currency $currency;
     private Store $store;
     private ?PaymobService $paymob = null;
-    private ?RentalService $rentalService = null;
 
     public function __construct()
     {
@@ -52,15 +48,6 @@ class PaymentService
 
         return $this->paymob;
     }
-
-    private function rentalService(): RentalService
-{
-    if ($this->rentalService === null) {
-        $this->rentalService = new RentalService();
-    }
-
-    return $this->rentalService;
-}
 
     /**
      * Get active payment methods
@@ -126,20 +113,20 @@ class PaymentService
             );
         }
 
-        /*
-         * Get Payment Transaction
-         */
-        return $this->paymentTransaction
-            ->where(
-                'order_id',
-                '=',
-                $orderId
-            )
-            ->orderBy(
-                'payment_transactions_id',
-                'DESC'
-            )
-            ->first();
+        // The attempt that paid the order, else the latest one: a person can go back
+        // to an older Paymob page and pay there.
+        $attempts = $this->paymentTransaction
+            ->where('order_id', '=', $orderId)
+            ->orderBy('payment_transactions_id', 'DESC')
+            ->get();
+        $paidId = (int) $this->getPaymentStatusByCode('PAID')['payment_statuses_id'];
+        foreach ($attempts as $attempt) {
+            if ((int) $attempt['payment_statuses_id'] === $paidId) {
+                return $attempt;
+            }
+        }
+
+        return $attempts[0] ?? null;
     }
 
     /**
@@ -723,6 +710,9 @@ if ($hasPaymobReference && $latestStatusCode !== 'FAILED') {
     );
 }
 
+// Before a new attempt is saved: throws when payment is not set up.
+$this->paymob();
+
 // If the previous attempt failed, create a NEW transaction.
 // Never reuse or overwrite the failed attempt.
 if ($latestStatusCode === 'FAILED') {
@@ -1023,8 +1013,7 @@ $store = $this->store->find(
     (int) $order['store_id']
 );
         if (
-            !$store ||
-            (int) $store['Vendors_com_id'] !== $vendorId
+            !StoreAccess::managesOrder($store, $order, $vendorId)
         ) {
             throw new RuntimeException(
                 'You are not authorized to confirm this payment',
@@ -1275,300 +1264,14 @@ private function paymobBool($value): bool
 
 
     /**
-     * معالجة الـ Webhook القادم من Paymob بعد ما العميل يخلّص
-     * عملية الدفع (نجاح أو فشل). لازم يتحقق أولًا من الـ HMAC
-     * قبل ما يصدّق أي بيانات جواه.
-     *
-     * POST /api/payment/paymob/webhook
+     * Applies a transaction to the product order it pays. Called only by
+     * PaymobNotificationService, which has checked it with Paymob.
      */
-    public function handlePaymobWebhook(array $payload): void
-    {
-        /*
-         * Paymob بيبعت بيانات المعاملة جوه "obj"، والتوقيع في "hmac"
-         */
-        $obj = $payload['obj'] ?? null;
-        $receivedHmac = (string) ($payload['hmac'] ?? '');
-
-        if (!is_array($obj)) {
-            throw new RuntimeException(
-                'Invalid webhook payload',
-                422
-            );
-        }
-
-        /*
-         * التحقق من التوقيع - أهم خطوة أمان هنا، لو فشلت نرفض
-         * الطلب فورًا وميتحدّثش أي حاجة في قاعدة البيانات
-         */
-        if (!$this->paymob()->verifyHmac($obj, $receivedHmac)) {
-            throw new RuntimeException(
-                'Invalid webhook signature',
-                401
-            );
-        }
-
-        /*
-         * بس بنعالج TRANSACTION callbacks (مش TOKEN callbacks
-         * الخاصة بحفظ الكروت)
-         */
-        $callbackType = (string) ($payload['type'] ?? '');
-
-        if ($callbackType !== '' && $callbackType !== 'TRANSACTION') {
-            return;
-        }
-
-        /*
-         * special_reference اللي بعتناه وقت إنشاء الـ Intention
-         * هو order_code بتاعنا، وده بيرجع في order.merchant_order_id
-         * أو نستخدم order.id (Paymob's order id) اللي حفظناه إحنا
-         * كـ transaction_reference وقت startPaymobPayment
-         */
-        $paymobOrderId = trim(
-    (string) ($obj['order']['id'] ?? '')
-);
-
-$merchantOrderId = trim(
-    (string) ($obj['order']['merchant_order_id'] ?? '')
-);
-
-if ($paymobOrderId === '') {
-    throw new RuntimeException(
-        'Missing Paymob order ID',
-        422
-    );
-}
-
-// Check whether this Paymob transaction belongs to a store rental.
-$rentPaymentAttempt = null;
-
-if ($merchantOrderId !== '') {
-    $rentPaymentAttempt = (new VendorStoreRentPaymentAttempt())
-        ->where('transaction_reference', '=', $merchantOrderId)
-        ->where('gateway_name', '=', 'paymob')
-        ->first();
-}
-
-
-if ($rentPaymentAttempt) {
-    // 1. Validate Paymob transaction ID
-    $transactionId = trim(
-        (string) ($obj['id'] ?? '')
-    );
-
-    if ($transactionId === '') {
-        throw new RuntimeException(
-            'Missing Paymob transaction ID for rental payment',
-            422
-        );
-    }
-
-    // 2. Validate integration ID
-    $integrationId = (int) ($obj['integration_id'] ?? 0);
-
-    if (
-        $integrationId <= 0 ||
-        $integrationId !== (int) $this->paymob()->getIntegrationId()
-    ) {
-        throw new RuntimeException(
-            'Invalid Paymob integration ID for rental payment',
-            422
-        );
-    }
-
-    // 3. Get the original rent payment
-    $rentPayment = (new VendorStoreRentPayment())->find(
-        (int) $rentPaymentAttempt['rent_payment_id']
-    );
-
-    if (!$rentPayment) {
-        throw new RuntimeException(
-            'Rental payment record not found',
-            404
-        );
-    }
-
-    // 4. Validate amount
-    $expectedAmountCents = (int) round(
-        (float) $rentPayment['amount'] * 100
-    );
-
-    $receivedAmountCents = (int) (
-        $obj['amount_cents'] ?? 0
-    );
-
-    if (
-        $receivedAmountCents <= 0 ||
-        $receivedAmountCents !== $expectedAmountCents
-    ) {
-        throw new RuntimeException(
-            'Paymob amount does not match rental payment amount',
-            422
-        );
-    }
-
-    // 5. Validate currency
-    $receivedCurrency = strtoupper(
-        trim((string) ($obj['currency'] ?? ''))
-    );
-
-    if ($receivedCurrency !== 'EGP') {
-        throw new RuntimeException(
-            'Invalid currency for rental payment',
-            422
-        );
-    }
-    // Independently verify the transaction with Paymob.
-
-$verifiedTransaction = $this->paymob()->getTransaction(
-    (int) $transactionId
-);
-
-// Required fields must exist in Paymob's verified response.
-$requiredFields = [
-    'id',
-    'integration_id',
-    'amount_cents',
-    'currency',
-    'success',
-    'pending',
-    'is_refunded',
-    'is_voided',
-];
-
-foreach ($requiredFields as $field) {
-    if (!array_key_exists($field, $verifiedTransaction)) {
-        throw new RuntimeException(
-            'Missing field in verified Paymob transaction: ' . $field,
-            422
-        );
-    }
-}
-
-// Verify transaction identity.
-if (
-    (int) $verifiedTransaction['id']
-    !== (int) $transactionId
-) {
-    throw new RuntimeException(
-        'Paymob transaction ID verification failed',
-        422
-    );
-}
-
-// Verify merchant order reference independently with Paymob.
-$verifiedMerchantOrderId = trim(
-    (string) (
-        $verifiedTransaction['order']['merchant_order_id']
-        ?? ''
-    )
-);
-
-if (
-    $verifiedMerchantOrderId === '' ||
-    !hash_equals($merchantOrderId, $verifiedMerchantOrderId)
-) {
-    throw new RuntimeException(
-        'Paymob merchant order reference verification failed',
-        422
-    );
-}
-
-// Verify integration.
-if (
-    (int) $verifiedTransaction['integration_id']
-    !== (int) $this->paymob()->getIntegrationId()
-) {
-    throw new RuntimeException(
-        'Invalid verified Paymob integration ID',
-        422
-    );
-}
-
-// Verify amount.
-if (
-    (int) $verifiedTransaction['amount_cents']
-    !== $expectedAmountCents
-) {
-    throw new RuntimeException(
-        'Verified Paymob amount does not match rental payment',
-        422
-    );
-}
-
-// Verify currency.
-$verifiedCurrency = strtoupper(
-    trim((string) $verifiedTransaction['currency'])
-);
-
-if ($verifiedCurrency !== 'EGP') {
-    throw new RuntimeException(
-        'Verified Paymob currency is invalid',
-        422
-    );
-}
-
-// Read verified transaction state.
-$success = $this->paymobBool(
-    $verifiedTransaction['success']
-);
-
-$pending = $this->paymobBool(
-    $verifiedTransaction['pending']
-);
-
-$isRefunded = $this->paymobBool(
-    $verifiedTransaction['is_refunded']
-);
-
-$isVoided = $this->paymobBool(
-    $verifiedTransaction['is_voided']
-);
-// Do not accept a contradictory transaction state.
-if ($success && $pending) {
-    throw new RuntimeException(
-        'Invalid Paymob transaction state',
-        422
-    );
-}
-// A pending transaction must not change local payment status.
-if ($pending) {
-    return;
-}
-
-// A successful transaction cannot also be refunded or voided.
-if ($success && ($isRefunded || $isVoided)) {
-    throw new RuntimeException(
-        'Paymob transaction is refunded or voided',
-        422
-    );
-}
-
-if ($success) {
-    $this->rentalService()->markRentPaymentAsPaidByOrderId(
-    $merchantOrderId,
-    $transactionId
-);
-} else {
-    $this->rentalService()->markRentPaymentAsFailedByOrderId(
-        $merchantOrderId,
-        $transactionId
-    );
-}
-
-return;
-
-
-}
-
-/*
- * Not a rental payment.
- * Continue with the existing product-order payment flow.
- */
-
-/*
- * Product-order payment webhook.
- * Rental payments have already been handled above.
- */
+    public function applyOrderTransaction(
+        array $transaction,
+        string $paymobOrderId,
+        string $transactionId
+    ): void {
 
 // 1. Find the exact Paymob payment attempt.
 $payment = $this->paymentTransaction
@@ -1583,55 +1286,21 @@ if (!$payment) {
     );
 }
 
-// 2. Validate Paymob transaction ID.
-$transactionId = trim(
-    (string) ($obj['id'] ?? '')
-);
-
-if ($transactionId === '') {
-    throw new RuntimeException(
-        'Missing Paymob transaction ID',
-        422
-    );
-}
-
-// 3. Validate integration ID.
-$integrationId = (int) ($obj['integration_id'] ?? 0);
-
-if (
-    $integrationId <= 0 ||
-    $integrationId !== (int) $this->paymob()->getIntegrationId()
-) {
-    throw new RuntimeException(
-        'Invalid Paymob integration ID',
-        422
-    );
-}
-
-// 4. Read Paymob transaction state.
+// 2. Read Paymob transaction state.
 $success = $this->paymobBool(
-    $obj['success'] ?? false
+    $transaction['success'] ?? false
 );
 
 $pending = $this->paymobBool(
-    $obj['pending'] ?? false
+    $transaction['pending'] ?? false
 );
 
-$errorOccurred = $this->paymobBool(
-    $obj['error_occured'] ?? false
-);
-if ($success && $errorOccurred) {
-    throw new RuntimeException(
-        'Invalid Paymob transaction state',
-        422
-    );
-}
 // Ignore transactions that are still pending.
 if ($pending) {
     return;
 }
 
-// 5. Get order ID before opening the transaction.
+// 3. Get order ID before opening the transaction.
 $orderId = (int) ($payment['order_id'] ?? 0);
 
 $paymentId = (int) ($payment['payment_transactions_id'] ?? 0);
@@ -1669,6 +1338,12 @@ try {
             'Order not found',
             404
         );
+    }
+
+    // our own reference went to Paymob with the order and must come back the same
+    $reference = trim((string) ($transaction['order']['merchant_order_id'] ?? $transaction['merchant_order_id'] ?? ''));
+    if ($reference !== (string) $lockedOrder['order_code']) {
+        throw new RuntimeException('Paymob reference does not match the order', 422);
     }
 
     /*
@@ -1709,7 +1384,7 @@ try {
     );
 
     $receivedAmountCents = (int) (
-        $obj['amount_cents'] ?? 0
+        $transaction['amount_cents'] ?? 0
     );
 
     if (
@@ -1751,7 +1426,7 @@ try {
     );
 
     $receivedCurrency = strtoupper(
-        trim((string) ($obj['currency'] ?? ''))
+        trim((string) ($transaction['currency'] ?? ''))
     );
 
     if (
@@ -1783,33 +1458,24 @@ try {
     );
 
     /*
-     * Idempotency:
-     * A repeated callback for the same transaction is ignored.
-     * A different transaction ID cannot overwrite a final attempt.
+     * A refusal never undoes a success, and another refusal adds nothing.
+     * A FAILED attempt can still be paid: Paymob's page lets the payer try
+     * another card, and that is another transaction for the same reference.
      */
     if (
-        in_array(
-            $currentStatusCode,
-            ['PAID', 'FAILED'],
-            true
-        )
+        $currentStatusCode === 'PAID' ||
+        ($currentStatusCode === 'FAILED' && !$success)
     ) {
-        $savedTransactionId = trim(
-            (string) ($lockedPayment['gateway_transaction_id'] ?? '')
-        );
-
-        if (
-            $savedTransactionId === '' ||
-            $savedTransactionId !== $transactionId
-        ) {
-            throw new RuntimeException(
-                'Paymob transaction ID does not match the processed attempt',
-                409
-            );
+        if ($success && trim((string) $lockedPayment['gateway_transaction_id']) !== $transactionId) {
+            throw new RuntimeException('Another transaction has already paid this order', 409);
         }
 
         $db->commit();
         return;
+    }
+
+    if ($success && strtoupper(trim((string) $lockedOrder['order_status'])) === 'CANCELLED') {
+        throw new RuntimeException('The order was cancelled before it was paid', 409);
     }
 
     if (

@@ -227,6 +227,9 @@ function NightStars({ hour }) {
 }
 
 
+// The lights used to be mounted twice; one set at twice the strength looks the same at half the cost.
+const STRENGTH = 2;
+
 export default function MallLighting() {
     const { scene } = useThree();
 
@@ -268,7 +271,7 @@ return (
         <NightStars hour={hour} />
         {/* General Ambient Light */}
         <ambientLight
-            intensity={skySettings.intensity}
+            intensity={skySettings.intensity * STRENGTH}
             color={skySettings.ambient}
         />
 
@@ -276,7 +279,7 @@ return (
         <hemisphereLight
             skyColor={skySettings.sky}
             groundColor="#201035"
-            intensity={0.8 + skySettings.intensity * 0.35}
+            intensity={(0.8 + skySettings.intensity * 0.35) * STRENGTH}
         />
 
         {/* Dynamic Sun Light */}
@@ -286,14 +289,14 @@ return (
                 Math.max(8, Math.sin((hour / 24) * Math.PI * 2) * 45),
                 20
             ]}
-            intensity={skySettings.intensity * 1.3}
+            intensity={skySettings.intensity * 1.3 * STRENGTH}
             color={skySettings.ambient}
         />
 
         {/* 1. Entrance Lighting */}
         <pointLight
             position={[0, 8, -45]}
-            intensity={30}
+            intensity={30 * STRENGTH}
             distance={80}
             decay={2}
             color="#8ddcff"
@@ -302,7 +305,7 @@ return (
         {/* 2. Central Atrium & Fountain Glow */}
         <pointLight
             position={[0, 6, 0]}
-            intensity={25}
+            intensity={25 * STRENGTH}
             distance={50}
             decay={2}
             color="#38bdf8"
@@ -311,7 +314,7 @@ return (
         {/* 3. Left Wing Light */}
         <pointLight
             position={[-30, 8, 0]}
-            intensity={22}
+            intensity={22 * STRENGTH}
             distance={60}
             decay={2}
             color="#8ddcff"
@@ -320,7 +323,7 @@ return (
         {/* 4. Right Wing Light */}
         <pointLight
             position={[30, 8, 0]}
-            intensity={22}
+            intensity={22 * STRENGTH}
             distance={60}
             decay={2}
             color="#8ddcff"
@@ -329,7 +332,7 @@ return (
         {/* 5. Back Mall Ambient Light */}
         <pointLight
             position={[0, 8, 40]}
-            intensity={20}
+            intensity={20 * STRENGTH}
             distance={60}
             decay={2}
             color="#a855f7"

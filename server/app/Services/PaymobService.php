@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Core\ApiException;
 use RuntimeException;
 
 class PaymobService
@@ -24,29 +25,28 @@ class PaymobService
         $this->hmacSecret = $config['hmac_secret'] ?? '';
         $this->apiKey = $config['api_key'] ?? '';
 
-        if ($this->secretKey === '') {
-            throw new RuntimeException(
-                'Paymob secret key is not configured'
-            );
+        // All of them, before anybody pays: without the API key a payment could be
+        // made but never confirmed.
+        $missing = array_keys(array_filter($config, fn ($value) => empty($value)));
+        if ($missing !== []) {
+            throw self::unavailable('settings missing: ' . implode(', ', $missing));
         }
+    }
 
-        if ($this->publicKey === '') {
-            throw new RuntimeException(
-                'Paymob public key is not configured'
-            );
-        }
+    /**
+     * What a person sees when payment is not set up or Paymob does not answer.
+     * The reason is only for the server's log.
+     */
+    private static function unavailable(string $reason): ApiException
+    {
+        error_log('Paymob: ' . $reason);
 
-        if ($this->integrationId <= 0) {
-            throw new RuntimeException(
-                'Paymob integration ID is not configured'
-            );
-        }
-
-        if ($this->hmacSecret === '') {
-            throw new RuntimeException(
-                'Paymob HMAC secret is not configured'
-            );
-        }
+        return new ApiException(
+            'PAYMENT_UNAVAILABLE',
+            'الدفع غير متاح حاليًا. طلبك محفوظ، ويمكنك الدفع لاحقًا.',
+            'Payment is not available yet. Your request is saved, and you can pay later.',
+            503
+        );
     }
 
     public function getIntegrationId(): int
@@ -97,17 +97,6 @@ class PaymobService
 
         $config = require dirname(__DIR__, 2) . '/config/Paymob.php';
 
-        if (empty($config['notification_url'])) {
-            throw new RuntimeException(
-                'Paymob notification URL is not configured'
-            );
-        }
-
-        if (empty($config['redirection_url'])) {
-            throw new RuntimeException(
-                'Paymob redirection URL is not configured'
-            );
-        }
         if (trim($customerPhone) === '') {
     throw new RuntimeException(
         'Customer phone number is required by Paymob',
@@ -134,7 +123,7 @@ class PaymobService
 
             'items' => [
     [
-        'name' => 'GameMall Payment',
+        'name' => 'XCity Mall Payment',
         'amount' => $amountCents,
         'description' => 'Payment reference: ' . $merchantOrderId,
         'quantity' => 1
@@ -206,10 +195,7 @@ class PaymobService
 
             curl_close($ch);
 
-            throw new RuntimeException(
-                'Unable to connect to Paymob: ' . $error,
-                502
-            );
+            throw self::unavailable('no connection: ' . $error);
         }
 
         $httpCode = curl_getinfo(
@@ -225,18 +211,15 @@ class PaymobService
         );
 
         if (!is_array($result)) {
-            throw new RuntimeException(
-                'Invalid response received from Paymob',
-                502
-            );
+            throw self::unavailable('unreadable answer, HTTP ' . $httpCode);
         }
 
         if ($httpCode < 200 || $httpCode >= 300) {
 
-    throw new RuntimeException(
-        'Paymob API Error | HTTP ' . $httpCode .
-        ' | Response: ' . $response,
-        502
+    $detail = $result['detail'] ?? $result['message'] ?? '';
+    // not the whole answer: it can repeat the payer's name, email and phone
+    throw self::unavailable(
+        'HTTP ' . $httpCode . ' ' . (is_string($detail) ? mb_substr($detail, 0, 200) : '')
     );
 }
 $intentionId = trim(
@@ -251,25 +234,12 @@ $intentionOrderId = trim(
     (string) ($result['intention_order_id'] ?? '')
 );
 
-file_put_contents(
-    dirname(__DIR__, 2) . '/paymob_intention_debug.txt',
-    print_r([
-        'id' => $result['id'] ?? null,
-        'intention_order_id' => $result['intention_order_id'] ?? null,
-        'special_reference' => $result['special_reference'] ?? null,
-        'status' => $result['status'] ?? null,
-    ], true)
-);
-
 if (
     $intentionId === '' ||
     $clientSecret === '' ||
     $intentionOrderId === ''
 ) {
-    throw new RuntimeException(
-        'Paymob returned an incomplete intention response',
-        502
-    );
+    throw self::unavailable('incomplete answer');
 }
 
         return $result;
@@ -461,9 +431,7 @@ private function generateAuthToken(): string
         $error = curl_error($ch);
         curl_close($ch);
 
-        throw new RuntimeException(
-            'Paymob authentication failed: ' . $error
-        );
+        throw self::unavailable('no connection: ' . $error);
     }
 
     $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -477,9 +445,7 @@ private function generateAuthToken(): string
         !is_array($result) ||
         empty($result['token'])
     ) {
-        throw new RuntimeException(
-            'Unable to generate Paymob Auth Token. HTTP ' . $httpCode
-        );
+        throw self::unavailable('sign-in refused, HTTP ' . $httpCode);
     }
 
     return $result['token'];
@@ -607,9 +573,7 @@ if ($ch === false) {
         $error = curl_error($ch);
         curl_close($ch);
 
-        throw new RuntimeException(
-            'Paymob transaction inquiry failed: ' . $error
-        );
+        throw self::unavailable('no connection: ' . $error);
     }
 
     $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -618,9 +582,7 @@ if ($ch === false) {
    $result = json_decode($response, true);
 
 if ($httpCode < 200 || $httpCode >= 300) {
-    throw new RuntimeException(
-        'Paymob transaction inquiry returned HTTP ' . $httpCode
-    );
+    throw self::unavailable('transaction not found or not given, HTTP ' . $httpCode);
 }
 
 if (!is_array($result)) {

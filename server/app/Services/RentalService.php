@@ -2212,6 +2212,11 @@ public function startAdvertisementPaymobPayment(
 
         $amountCents = (int) round($amount * 100);
 
+        // before anything is reserved: throws when payment is not set up
+        if ($this->paymob === null) {
+            $this->paymob = new PaymobService();
+        }
+
         $merchantReference = sprintf(
             'AD-%06d-%06d-%s',
             $rentalId,
@@ -2282,10 +2287,6 @@ public function startAdvertisementPaymobPayment(
 
     // 2. Create Paymob intention outside the transaction.
     try {
-
-        if ($this->paymob === null) {
-            $this->paymob = new PaymobService();
-        }
 
         $email = trim((string) ($authUser['email'] ?? ''));
 
@@ -2461,6 +2462,17 @@ public function startAdvertisementPaymobPayment(
  * All operations run inside one database transaction.
  * Repeated successful webhooks can safely complete unfinished activation.
  */
+/**
+ * The lease starts on the day of payment as the calendar shows it in the mall
+ * (Cairo). The server clock is UTC, so just after midnight its date is a day behind.
+ */
+public static function leaseStartDate(string $paidAt): string
+{
+    return (new \DateTimeImmutable($paidAt))
+        ->setTimezone(new \DateTimeZone('Africa/Cairo'))
+        ->format('Y-m-d');
+}
+
 public function markRentPaymentAsPaidByOrderId(
     string $orderId,
     string $transactionId
@@ -2629,35 +2641,14 @@ if ($attemptStatus === 'PAID') {
 
 
 /*
- * Allow PENDING attempts, or FAILED attempts
- * only when Paymob confirms the exact same transaction.
+ * A FAILED attempt can still be paid: Paymob's page lets the payer try
+ * another card, and that is another transaction for the same reference.
  */
 if (!in_array($attemptStatus, ['PENDING', 'FAILED'], true)) {
     throw new RuntimeException(
         'This payment attempt cannot be marked as paid',
         409
     );
-}
-
-/*
- * A FAILED attempt can be recovered only if
- * its original Paymob transaction ID matches.
- */
-if ($attemptStatus === 'FAILED') {
-
-    $failedTransactionId = trim(
-        (string) ($attempt['gateway_transaction_id'] ?? '')
-    );
-
-    if (
-        $failedTransactionId === '' ||
-        $failedTransactionId !== $transactionId
-    ) {
-        throw new RuntimeException(
-            'Transaction ID does not match the failed payment attempt',
-            409
-        );
-    }
 }
 
 /*
@@ -2694,35 +2685,6 @@ if (
         'Failed payment cannot be recovered in the current payment state',
         409
     );
-}
-
-/*
- * A failed attempt can be recovered only when
- * no newer pending attempt exists for this period.
- */
-if ($attemptStatus === 'FAILED') {
-
-    $pendingAttemptStmt = $db->prepare(
-        "SELECT attempt_id
-         FROM vendor_store_rent_payment_attempts
-         WHERE rent_payment_id = :payment_id
-           AND attempt_id <> :attempt_id
-           AND payment_status = 'PENDING'
-         LIMIT 1
-         FOR UPDATE"
-    );
-
-    $pendingAttemptStmt->execute([
-        'payment_id' => $rentPaymentId,
-        'attempt_id' => $attemptId,
-    ]);
-
-    if ($pendingAttemptStmt->fetch()) {
-        throw new RuntimeException(
-            'Another payment attempt is still pending for this rent period',
-            409
-        );
-    }
 }
 
 /*
@@ -2819,7 +2781,7 @@ $addMonthsClamped = static function (
 if ($isFirstPayment) {
 
     // Contract starts on the successful payment date.
-    $contractStartDate = substr($paidAt, 0, 10);
+    $contractStartDate = self::leaseStartDate($paidAt);
 
     $periodStartDate = $contractStartDate;
 
@@ -3303,35 +3265,9 @@ if (!$parentPayment) {
         );
 
         /*
-         * Never downgrade a successful attempt.
+         * A refusal never undoes a success, and another refusal adds nothing.
          */
-        if ($attemptStatus === 'PAID') {
-            if (
-                (string) $attempt['gateway_transaction_id'] !== $transactionId
-            ) {
-                throw new RuntimeException(
-                    'Transaction ID does not match the successful payment attempt',
-                    409
-                );
-            }
-
-            $db->commit();
-            return true;
-        }
-
-        /*
-         * Repeated failed webhook.
-         */
-        if ($attemptStatus === 'FAILED') {
-            if (
-                (string) $attempt['gateway_transaction_id'] !== $transactionId
-            ) {
-                throw new RuntimeException(
-                    'Transaction ID does not match the failed payment attempt',
-                    409
-                );
-            }
-
+        if (in_array($attemptStatus, ['PAID', 'FAILED'], true)) {
             $db->commit();
             return true;
         }
@@ -3486,10 +3422,13 @@ public function markAdvertisementPaymentAsPaidByOrderId(
             SELECT
                 a.attempt_id,
                 a.ad_payment_id,
-                p.subscription_id
+                p.subscription_id,
+                s.rental_id
             FROM store_advertisement_payment_attempts a
             INNER JOIN store_advertisement_payments p
                 ON p.ad_payment_id = a.ad_payment_id
+            INNER JOIN store_advertisement_subscriptions s
+                ON s.subscription_id = p.subscription_id
             WHERE a.transaction_reference = ?
               AND a.gateway_name = 'paymob'
             LIMIT 1
@@ -3508,6 +3447,16 @@ public function markAdvertisementPaymentAsPaidByOrderId(
         $attemptId = (int) $lookup['attempt_id'];
         $adPaymentId = (int) $lookup['ad_payment_id'];
         $subscriptionId = (int) $lookup['subscription_id'];
+
+        // Rental first, the same order as everywhere else.
+        $rentalStmt = $db->prepare("
+            SELECT rental_status
+            FROM vendor_store_rentals
+            WHERE rental_id = ?
+            FOR UPDATE
+        ");
+        $rentalStmt->execute([(int) $lookup['rental_id']]);
+        $rentalStatus = strtoupper(trim((string) $rentalStmt->fetchColumn()));
 
         // 2. Lock subscription.
         $subscriptionStmt = $db->prepare("
@@ -3596,12 +3545,10 @@ public function markAdvertisementPaymentAsPaidByOrderId(
 
             if (
                 (string) ($attempt['gateway_transaction_id'] ?? '')
-                    !== $transactionId ||
-                $paymentStatus !== 'PAID' ||
-                $subscriptionStatus !== 'ACTIVE'
+                    !== $transactionId
             ) {
                 throw new RuntimeException(
-                    'Advertisement payment state does not match the successful transaction',
+                    'Another transaction has already paid this advertisement',
                     409
                 );
             }
@@ -3616,24 +3563,6 @@ public function markAdvertisementPaymentAsPaidByOrderId(
                 409
             );
         }
-
-        // Recover a failed attempt only if no transaction was recorded
-// or the callback belongs to the same original transaction.
-if ($attemptStatus === 'FAILED') {
-    $failedTransactionId = trim(
-        (string) ($attempt['gateway_transaction_id'] ?? '')
-    );
-
-    if (
-        $failedTransactionId !== '' &&
-        $failedTransactionId !== $transactionId
-    ) {
-        throw new RuntimeException(
-            'Transaction ID does not match the failed advertisement attempt',
-            409
-        );
-    }
-}
 
         if ($paymentStatus === 'PAID') {
             throw new RuntimeException(
@@ -3660,6 +3589,10 @@ if ($attemptStatus === 'FAILED') {
                 'Failed advertisement payment cannot be recovered',
                 409
             );
+        }
+
+        if ($rentalStatus !== 'ACTIVE') {
+            throw new RuntimeException('The rental of this advertisement is not active', 409);
         }
 
         if ($subscriptionStatus !== 'PENDING_PAYMENT') {
@@ -3931,35 +3864,11 @@ public function markAdvertisementPaymentAsFailedByOrderId(
             trim((string) ($payment['payment_status'] ?? ''))
         );
 
-        // Repeated failure webhook.
-        if ($attemptStatus === 'FAILED') {
-
+        // A refusal never undoes a success, and another refusal adds nothing.
         if (
-    strtoupper($subscription['subscription_status']) !== 'PENDING_PAYMENT'
-) {
-    throw new RuntimeException(
-        'Advertisement subscription is not awaiting payment',
-        409
-    );
-}
-
-            if (
-                (string) ($attempt['gateway_transaction_id'] ?? '')
-                    !== $transactionId
-            ) {
-                throw new RuntimeException(
-                    'Transaction ID does not match the failed advertisement attempt',
-                    409
-                );
-            }
-
-            if ($paymentStatus !== 'UNPAID') {
-                throw new RuntimeException(
-                    'Advertisement invoice is not in the expected retry state',
-                    409
-                );
-            }
-
+            in_array($attemptStatus, ['PAID', 'FAILED'], true) ||
+            $paymentStatus === 'PAID'
+        ) {
             $db->commit();
             return true;
         }

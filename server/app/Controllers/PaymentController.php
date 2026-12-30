@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Services\PaymentService;
+use App\Core\ApiException;
 use App\Core\Response;
 use App\Core\Auth;
 use RuntimeException;
@@ -449,6 +450,8 @@ class PaymentController
                 'Paymob payment started successfully'
             );
 
+        } catch (ApiException $e) {
+            Response::fail($e);
         } catch (Throwable $e) {
 
             Response::error(
@@ -507,53 +510,4 @@ public function confirmCashPayment(): void
         );
     }
 }
-
-    /**
-     * Paymob Webhook (Server-to-Server Notification)
-     *
-     * POST /api/payment/paymob/webhook
-     *
-     * ده مسار عام (بدون auth) لأن Paymob نفسه اللي بيناديه،
-     * مش أي مستخدم في النظام بتاعنا. الحماية هنا بتحصل عن طريق
-     * التحقق من الـ HMAC signature جوه PaymentService، مش middleware.
-     */
-    public function paymobWebhook(): void
-    {
-        try {
-
-            $payload = $this->getRequestBody();
-
-            // Paymob sends HMAC in the query string:
-            // /api/payment/paymob/webhook?hmac=...
-            $hmac = trim((string) ($_GET['hmac'] ?? ''));
-
-            if ($hmac === '') {
-                throw new RuntimeException(
-                    'Paymob webhook HMAC is missing',
-                    401
-                );
-            }
-
-            // Add HMAC to the payload so PaymentService can verify it
-            $payload['hmac'] = $hmac;
-
-            $this->paymentService->handlePaymobWebhook($payload);
-
-            /*
-            * Paymob needs a 200 response after receiving the webhook
-            * successfully, otherwise it may retry the callback.
-            */
-            Response::success(
-                [],
-                'Webhook processed successfully'
-            );
-
-        } catch (Throwable $e) {
-
-            Response::error(
-                $e->getMessage(),
-                $this->statusFromException($e)
-            );
-        }
-    }
 }

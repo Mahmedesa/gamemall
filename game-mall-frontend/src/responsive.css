@@ -1,7 +1,7 @@
 /* Responsive fixes for small screens (phones / narrow windows) */
 
 html, body, #root { max-width: 100%; }
-body { overflow-x: hidden; }
+body { overflow-x: hidden; font-family: system-ui, "Segoe UI", Arial, sans-serif; }
 
 /* ---- Mall HUD on phones ---- */
 .mall-root { height: 100dvh !important; }
@@ -31,10 +31,45 @@ body { overflow-x: hidden; }
 
 @media (max-width: 600px) {
   .xcity-vendor-grid { grid-template-columns: 1fr !important; }
+  .xcity-vendor-header { flex-wrap: wrap; position: relative; }
+  /* the bell can be anywhere in the row: its list hangs on the whole header, inside the screen */
+  .xcity-vendor-bell { position: static !important; }
+  .xcity-vendor-bell-list { top: calc(100% + 8px) !important; inset-inline: 0 !important; width: auto !important; }
 }
 
 @media (max-width: 480px) {
   .xcity-editor-canvas {
     height: 260px !important;
   }
+}
+
+/* Arabic letters are joined: spacing between them breaks the words apart. */
+html[lang="ar"] * { letter-spacing: 0 !important; }
+
+/* "Go on" arrows point the way the language reads. */
+html[dir="rtl"] .button-arrow { display: inline-block; transform: scaleX(-1); }
+
+/* ---- Language switch (src/i18n/LangSwitch.jsx) ---- */
+.lang-switch {
+  padding: 9px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 999px;
+  background: rgba(15, 10, 30, 0.75);
+  color: #fff;
+  font: 600 14px system-ui, Arial, sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.lang-switch.floating { position: absolute; top: 16px; inset-inline-end: 16px; z-index: 50; }
+
+@media (max-width: 600px) {
+  .lang-switch.floating { top: 8px; inset-inline-end: 8px; padding: 6px 10px; font-size: 12px; }
+}
+
+/* Buttons and fields do not take the page font by themselves; the Arabic letters need it. */
+html[lang="ar"] button,
+html[lang="ar"] input,
+html[lang="ar"] select,
+html[lang="ar"] textarea {
+    font-family: inherit;
 }

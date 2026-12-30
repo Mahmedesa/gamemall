@@ -1,4 +1,4 @@
-import { useRef, useEffect, Suspense, Component } from "react";
+import { useRef, useCallback, useEffect, useState, Suspense, Component } from "react";
 import { useFrame } from "@react-three/fiber";
 import { useGLTF, useAnimations } from "@react-three/drei";
 import * as THREE from "three";
@@ -6,6 +6,8 @@ import * as THREE from "three";
 import avatarModelPath from "../../assets/maleVirsion.glb?url";
 import XCityAvatarModel from "../../avatar/XCityAvatarModel";
 import useAvatarAssets from "../../avatar/useAvatarAssets";
+import { WALK_SPEED, nearestFree } from "./mallPlan";
+import { bumpsIntoPlayer, isPlayerAt } from "./OtherPlayers";
 
 /*
 |--------------------------------------------------------------------------
@@ -124,7 +126,7 @@ function LoadedAvatarModel({ isMovingRef, shapeKeyValues }) {
  * the backend publishes it (GET /api/avatar/assets); the older web model
  * otherwise, so the mall still works before the assets are published.
  */
-function AvatarModel({ profile, isMovingRef, shapeKeyValues }) {
+function AvatarModel({ profile, isMovingRef, speedRef, shapeKeyValues, onDressed }) {
     const { status, assets, measure } = useAvatarAssets(profile?.bodyType);
 
     if (status === "loading") return null;
@@ -136,6 +138,8 @@ function AvatarModel({ profile, isMovingRef, shapeKeyValues }) {
                 assets={assets}
                 measure={measure}
                 isMovingRef={isMovingRef}
+                speedRef={speedRef}
+                onDressed={onDressed}
             />
         );
     }
@@ -148,19 +152,28 @@ function AvatarModel({ profile, isMovingRef, shapeKeyValues }) {
     );
 }
 
+const GLIDE = 0.9; // seconds from one reported place to the next while following another device
+
 export default function Avatar({
     position = [0, 0, 22],
+    rotation = 0,
     isTransitioning = false,
     onPositionUpdate,
     canMove,
     joystickInput,
     shapeKeyValues,
     profile,
+    followRef,
+    walksIn = false,
 }) {
     const avatarRef = useRef();
     const keys = useRef({});
     const isMovingRef = useRef(false);
     const velocityRef = useRef(new THREE.Vector3());
+    const speedRef = useRef(0);
+    const glide = useRef(null);
+    // only for the first drawing: afterwards the frame loop turns the avatar
+    const [startTurn] = useState(() => [0, rotation, 0]);
 
     useEffect(() => {
         const handleKeyDown = (e) => {
@@ -175,15 +188,24 @@ export default function Avatar({
 
         window.addEventListener("keydown", handleKeyDown);
         window.addEventListener("keyup", handleKeyUp);
+        // a key released in another window is never reported: stop walking
+        const releaseAll = () => {
+            keys.current = {};
+        };
+        window.addEventListener("blur", releaseAll);
 
         return () => {
+            window.removeEventListener("blur", releaseAll);
             window.removeEventListener("keydown", handleKeyDown);
             window.removeEventListener("keyup", handleKeyUp);
         };
     }, []);
 
-    useFrame((state, delta) => {
+    useFrame((state, frameDelta) => {
         if (!avatarRef.current) return;
+
+        // after a stall, no step long enough to jump over a wall
+        const delta = Math.min(frameDelta, 0.25);
 
         const pos = avatarRef.current.position;
 
@@ -191,16 +213,21 @@ export default function Avatar({
             onPositionUpdate([pos.x, pos.y, pos.z], avatarRef.current);
         }
 
-        if (isTransitioning) return;
+        if (isTransitioning) {
+            // the escalator moves the avatar (EscalatorController) and says when it walks
+            velocityRef.current.set(0, 0, 0);
+            isMovingRef.current = avatarRef.current.userData.speed > 0.1;
+            speedRef.current = avatarRef.current.userData.speed;
+            return;
+        }
 
         // movement is relative to the camera: W / up always walks away from the camera,
-        // A / D strafe left and right on screen. Shift runs. Speed eases in and out.
+        // A / D strafe left and right on screen. Speed eases in and out.
         const k = keys.current;
         const isUp = k["w"] || k["arrowup"] || k["KeyW"];
         const isDown = k["s"] || k["arrowdown"] || k["KeyS"];
         const isLeft = k["a"] || k["arrowleft"] || k["KeyA"];
         const isRight = k["d"] || k["arrowright"] || k["KeyD"];
-        const isRun = k["shift"] || k["ShiftLeft"] || k["ShiftRight"];
 
         let inF = (isUp ? 1 : 0) - (isDown ? 1 : 0);   // forward / back on screen
         let inR = (isRight ? 1 : 0) - (isLeft ? 1 : 0); // right / left on screen
@@ -208,6 +235,41 @@ export default function Avatar({
         if (joystickInput && (joystickInput.x !== 0 || joystickInput.z !== 0)) {
             inR = joystickInput.x;
             inF = -joystickInput.z;
+        }
+
+        const userData = avatarRef.current.userData;
+        const follow = followRef?.current;
+
+        if (follow && !inF && !inR) {
+            // the customer walks on another device: go where that one is
+            if (glide.current?.to !== follow) {
+                glide.current = { to: follow, t: 0, x: pos.x, y: pos.y, z: pos.z };
+            }
+            const g = glide.current;
+            const way = Math.hypot(follow.x - g.x, follow.z - g.z);
+            g.t = way > 15 ? 1 : Math.min(1, g.t + delta / GLIDE);
+            pos.set(
+                g.x + (follow.x - g.x) * g.t,
+                g.y + (follow.y - g.y) * g.t,
+                g.z + (follow.z - g.z) * g.t
+            );
+            const turn = follow.rot_y - avatarRef.current.rotation.y;
+            avatarRef.current.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-8 * delta));
+
+            const speed = way > 0.05 && way <= 15 && (g.t < 1 || follow.state !== "idle") ? way / GLIDE : 0;
+            isMovingRef.current = speed > 0.1;
+            userData.speed = speedRef.current = speed;
+            velocityRef.current.set(0, 0, 0);
+            return;
+        }
+
+        if ((inF || inR) && !walksIn) {
+            userData.drivenAt = performance.now(); // this device leads now
+            if (followRef) followRef.current = null;
+            // put somewhere the page did not check (another device, a shelf that loaded late)
+            if (canMove && !canMove([pos.x, pos.y, pos.z])) {
+                pos.set(...nearestFree([pos.x, pos.y, pos.z], (p) => canMove(p) && !isPlayerAt(p)));
+            }
         }
 
         const cam = state.camera;
@@ -223,8 +285,7 @@ export default function Avatar({
             .addScaledVector(right, inR);
         if (wish.lengthSq() > 1) wish.normalize();
 
-        const maxSpeed = isRun ? 11 : 6.5;
-        const target = wish.multiplyScalar(maxSpeed);
+        const target = wish.multiplyScalar(WALK_SPEED);
         const vel = velocityRef.current;
         const blend = 1 - Math.exp(-(target.lengthSq() > 0 ? 12 : 16) * delta);
         vel.lerp(target, blend);
@@ -232,6 +293,8 @@ export default function Avatar({
 
         const isMoving = vel.lengthSq() > 0.05;
         isMovingRef.current = isMoving;
+        // read by the camera and by the walk animation
+        userData.speed = speedRef.current = isMoving ? vel.length() : 0;
 
         if (!isMoving) return;
 
@@ -251,7 +314,7 @@ export default function Avatar({
             [pos.x, pos.y, pos.z + moveZ],
         ];
 
-        const next = canMove ? tries.find((t) => canMove(t)) : tries[0];
+        const next = tries.find((t) => (!canMove || canMove(t)) && !bumpsIntoPlayer(pos, t));
 
         if (!next) {
             vel.multiplyScalar(0.5);
@@ -268,14 +331,20 @@ export default function Avatar({
         pos.z = next[2];
     });
 
+    const onDressed = useCallback(() => {
+        if (avatarRef.current) avatarRef.current.userData.dressed = true;
+    }, [avatarRef]);
+
     return (
-        <group ref={avatarRef} position={position}>
+        <group ref={avatarRef} position={position} rotation={startTurn}>
             <ModelErrorBoundary>
                 <Suspense fallback={null}>
                     <AvatarModel
                         profile={profile}
                         isMovingRef={isMovingRef}
+                        speedRef={speedRef}
                         shapeKeyValues={shapeKeyValues}
+                        onDressed={onDressed}
                     />
                 </Suspense>
             </ModelErrorBoundary>

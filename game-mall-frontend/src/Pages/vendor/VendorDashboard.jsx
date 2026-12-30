@@ -1,9 +1,22 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../../Api/axios";
+import { readApiError } from "../../Api/apiError";
 import { SERVER_ROOT } from "../../Api/serverBase";
+import { useAuth } from "../../context/AuthContext";
+import { getVendorRentals } from "../../Api/rentalApi";
+import { forgetPlace } from "../../Componant/Mall/savedPlace";
+import { vendorStatus } from "../../Componant/Vendor/vendorStatus";
+import VendorApprovalCard from "../../Componant/Vendor/VendorApprovalCard";
+import VendorRentPanel from "../../Componant/Vendor/VendorRentPanel";
+import { dir, t } from "../../i18n";
+import LangSwitch from "../../i18n/LangSwitch";
 function VendorDashboard() {
   const navigate = useNavigate();
+  const { user, refreshUser, logout } = useAuth();
+  const approved = vendorStatus(user) === "active";
+  const [showRent, setShowRent] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [stores, setStores] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -11,7 +24,7 @@ function VendorDashboard() {
 const [notifications, setNotifications] = useState([]);
 const [rentalsLoading, setRentalsLoading] = useState(false);
 const [payingRentalId, setPayingRentalId] = useState(null);
-const [rentalError, setRentalError] = useState("");
+const [paymentError, setPaymentError] = useState(null); // { rentalId, text }
 const [notificationError, setNotificationError] = useState("");
 const [unreadCount, setUnreadCount] = useState(0);
 const [showNotifications, setShowNotifications] = useState(false);
@@ -38,6 +51,7 @@ const getStoreLogoUrl = (logo) => {
 
 // فتح نافذة التعديل
 const openStoreEdit = (store) => {
+  if (!approved) return;
   setEditingStore(store);
   setEditShopName(store.shop_name || "");
   setLogoFile(null);
@@ -71,13 +85,13 @@ const handleLogoChange = (event) => {
   ];
 
   if (!allowedTypes.includes(file.type)) {
-    setEditStoreError("اختر صورة JPG أو PNG أو WEBP فقط.");
+    setEditStoreError(t("اختر صورة JPG أو PNG أو WEBP فقط."));
     event.target.value = "";
     return;
   }
 
   if (file.size > 5 * 1024 * 1024) {
-    setEditStoreError("حجم الصورة يجب ألا يتجاوز 5 MB.");
+    setEditStoreError(t("حجم الصورة يجب ألا يتجاوز 5 MB."));
     event.target.value = "";
     return;
   }
@@ -94,7 +108,7 @@ const saveStoreChanges = async () => {
   const trimmedName = editShopName.trim();
 
   if (!trimmedName) {
-    setEditStoreError("اسم المحل مطلوب.");
+    setEditStoreError(t("اسم المحل مطلوب."));
     return;
   }
 
@@ -124,7 +138,7 @@ const saveStoreChanges = async () => {
 const updatedStore = response.data?.data;
 
     if (!updatedStore) {
-      throw new Error("لم يتم استلام بيانات المحل بعد التحديث.");
+      throw new Error(t("لم يتم استلام بيانات المحل بعد التحديث."));
     }
 
     setStores((previousStores) =>
@@ -143,7 +157,7 @@ const updatedStore = response.data?.data;
     setEditStoreError(
       err.response?.data?.message ||
       err.message ||
-      "حدث خطأ أثناء تحديث بيانات المحل."
+      t("حدث خطأ أثناء تحديث بيانات المحل.")
     );
   } finally {
     setSavingStore(false);
@@ -152,9 +166,8 @@ const updatedStore = response.data?.data;
 const loadRentals = async () => {
   try {
     setRentalsLoading(true);
-    setRentalError("");
 
-    const response = await api.get("/api/vendor/rentals");
+    const response = await getVendorRentals();
 
     const result = response.data?.data;
 
@@ -167,11 +180,6 @@ const loadRentals = async () => {
     );
   } catch (err) {
     console.error("Failed to load rentals:", err);
-
-    setRentalError(
-      err.response?.data?.message ||
-      "حدث خطأ أثناء تحميل طلبات الإيجار"
-    );
   } finally {
     setRentalsLoading(false);
   }
@@ -199,7 +207,7 @@ const loadNotifications = async () => {
 
     setNotificationError(
       err.response?.data?.message ||
-      "تعذر تحميل الإشعارات"
+      t("تعذر تحميل الإشعارات")
     );
 
     return [];
@@ -212,7 +220,7 @@ const loadNotifications = async () => {
 const startRentalPayment = async (rentalId) => {
   try {
     setPayingRentalId(rentalId);
-    setRentalError("");
+    setPaymentError(null);
 
     const response = await api.post(
       "/api/vendor/rentals/paymob/start",
@@ -225,7 +233,7 @@ const startRentalPayment = async (rentalId) => {
       response.data?.data?.checkout_url;
 
     if (!checkoutUrl) {
-      throw new Error("رابط الدفع غير موجود في استجابة الخادم");
+      throw new Error(t("رابط الدفع غير موجود في استجابة الخادم"));
     }
 
     window.location.href = checkoutUrl;
@@ -233,11 +241,10 @@ const startRentalPayment = async (rentalId) => {
   } catch (err) {
     console.error("Rental payment failed:", err);
 
-    setRentalError(
-      err.response?.data?.message ||
-      err.message ||
-      "تعذر بدء عملية الدفع"
-    );
+    setPaymentError({
+      rentalId,
+      text: err.response ? readApiError(err).message : err.message || t("تعذر بدء عملية الدفع"),
+    });
 
     setPayingRentalId(null);
   }
@@ -285,9 +292,9 @@ const toggleNotifications = async () => {
   }
 };
 
-  const loadStores = async () => {
+  const loadStores = async ({ quiet = false } = {}) => {
     try {
-      setLoading(true);
+      if (!quiet) setLoading(true);
       setError("");
       const response = await api.get("/api/vendor/stores");
       console.log("Vendor stores response:", response.data);
@@ -301,7 +308,7 @@ const toggleNotifications = async () => {
     } catch (err) {
       console.error("Failed to load vendor stores:", err);
       const message =
-        err.response?.data?.message || "حدث خطأ أثناء تحميل المحلات";
+        err.response?.data?.message || t("حدث خطأ أثناء تحميل المحلات");
       setError(message);
     } finally {
       setLoading(false);
@@ -314,6 +321,21 @@ const toggleNotifications = async () => {
   loadNotifications();
 }, []);
 
+  // An admin can decide while this page is open: look again when the vendor comes back to it.
+  useEffect(() => {
+    const check = () => refreshUser().catch(() => {});
+    check();
+    window.addEventListener("focus", check);
+    return () => window.removeEventListener("focus", check);
+  }, [refreshUser]);
+
+  const signOut = async () => {
+    setSigningOut(true);
+    forgetPlace(user);
+    await logout();
+    navigate("/login", { replace: true });
+  };
+
   const openStoreEditor = (storeId) => {
     navigate(`/vendor/store/${storeId}`);
   };
@@ -321,7 +343,7 @@ const toggleNotifications = async () => {
     return (
       <div style={styles.page}>
         {" "}
-        <div style={styles.loading}> جاري تحميل المحلات... </div>{" "}
+        <div style={styles.loading}> {t("جاري تحميل المحلات...")} </div>{" "}
       </div>
     );
   }
@@ -330,21 +352,25 @@ const toggleNotifications = async () => {
       {" "}
       <div style={styles.container}>
         {" "}
-        <div style={styles.header}>
+        <div style={styles.header} className="xcity-vendor-header">
   <div>
-    <h1 style={styles.title}>Vendor Dashboard</h1>
+    <h1 style={styles.title}>{t("Vendor Dashboard")}</h1>
     <p style={styles.subtitle}>
-      إدارة محلاتك وتصميم الـ Virtual Store
+      {t("إدارة محلاتك وتصميم المحل الافتراضي")}
     </p>
   </div>
 
   
 <div style={styles.headerActions}>
-  <div style={styles.notificationWrapper}>
+  <LangSwitch style={{ height: "48px" }} />
+  <button type="button" style={{ ...styles.notificationBell, width: "auto", padding: "0 16px", fontSize: "14px", fontWeight: "bold" }} onClick={signOut} disabled={signingOut}>
+    {signingOut ? t("جاري الخروج...") : t("تسجيل الخروج")}
+  </button>
+  <div style={styles.notificationWrapper} className="xcity-vendor-bell">
     <button
       style={styles.notificationBell}
       onClick={toggleNotifications}
-      aria-label="الإشعارات"
+      aria-label={t("الإشعارات")}
     >
       🔔
 
@@ -356,13 +382,11 @@ const toggleNotifications = async () => {
     </button>
 
     {showNotifications && (
-      <div style={styles.notificationDropdown}>
+      <div style={styles.notificationDropdown} className="xcity-vendor-bell-list">
         <div style={styles.dropdownHeader}>
           <div>
-            <h3 style={styles.dropdownTitle}>الإشعارات</h3>
-            <span style={styles.dropdownSubtitle}>
-              لديك {unreadCount} إشعار غير مقروء
-            </span>
+            <h3 style={styles.dropdownTitle}>{t("الإشعارات")}</h3>
+            <span style={styles.dropdownSubtitle}>{t("لديك {0} إشعار غير مقروء", unreadCount)}</span>
           </div>
 
           <button
@@ -382,12 +406,12 @@ const toggleNotifications = async () => {
         <div style={styles.notificationList}>
           {notificationsLoading ? (
             <div style={styles.dropdownEmpty}>
-              جاري تحميل الإشعارات...
+              {t("جاري تحميل الإشعارات...")}
             </div>
           ) : notifications.length === 0 ? (
             <div style={styles.dropdownEmpty}>
               <span style={{ fontSize: "30px" }}>🔕</span>
-              <p>لا توجد إشعارات حتى الآن</p>
+              <p>{t("لا توجد إشعارات حتى الآن")}</p>
             </div>
           ) : (
             notifications.map((notification) => {
@@ -435,13 +459,19 @@ const toggleNotifications = async () => {
         startRentalPayment(Number(notification.related_id))
       }
       disabled={
+        !approved ||
         payingRentalId === Number(notification.related_id)
       }
     >
       {payingRentalId === Number(notification.related_id)
-        ? "جاري تحويلك إلى Paymob..."
-        : "💳 ادفع الإيجار الآن"}
+        ? t("جاري تحويلك إلى Paymob...")
+        : t("💳 ادفع الإيجار الآن")}
     </button>
+  )}
+{paymentError !== null &&
+  notification.notification_type === "RENTAL_APPROVED" &&
+  paymentError.rentalId === Number(notification.related_id) && (
+    <p role="alert" style={styles.paymentError}>{paymentError.text}</p>
   )}
                     
                   </div>
@@ -456,27 +486,51 @@ const toggleNotifications = async () => {
           onClick={loadNotifications}
           disabled={notificationsLoading}
         >
-          تحديث الإشعارات
+          {t("تحديث الإشعارات")}
         </button>
       </div>
     )}
   </div>
 
   <button
-    style={styles.refreshButton}
-    onClick={loadStores}
+    style={{ ...styles.refreshButton, opacity: approved ? 1 : 0.5, cursor: approved ? "pointer" : "not-allowed" }}
+    onClick={() => setShowRent(!showRent)}
+    disabled={!approved}
   >
-    تحديث
+    {showRent ? t("إغلاق") : t("استأجر محلًا")}
+  </button>
+
+  <button
+    style={styles.refreshButton}
+    onClick={() => {
+      refreshUser().catch(() => {});
+      loadStores();
+      loadRentals();
+    }}
+  >
+    {t("تحديث")}
   </button>
 </div>
 
 </div>{" "}
         {error && <div style={styles.error}> {error} </div>}{" "}
-        {!error && stores.length === 0 && (
-          <div style={styles.empty}>
+        {!approved && (
+          <VendorApprovalCard
+            reason={user?.status_reason}
+            onCheck={refreshUser}
+          />
+        )}
+        {approved && (showRent || (!error && stores.length === 0)) && (
+          <VendorRentPanel
+            rentals={rentals}
+            onRentalsChanged={loadRentals}
+          />
+        )}
+        {!error && stores.length === 0 && !approved && (
+          <div style={styles.empty} dir={dir()}>
             {" "}
-            <h2>لا توجد محلات</h2>{" "}
-            <p> لا يوجد أي محل مرتبط بحساب الـVendor الحالي. </p>{" "}
+            <h2>{t("لا توجد محلات")}</h2>{" "}
+            <p> {t("لا يوجد أي محل مرتبط بحساب الـVendor الحالي.")} </p>{" "}
           </div>
         )}{" "}
         {stores.length > 0 && (
@@ -491,7 +545,7 @@ const toggleNotifications = async () => {
     cursor: "pointer",
   }}
   onClick={() => openStoreEdit(store)}
-  title="اضغط لتعديل اسم المحل واللوجو"
+  title={t("اضغط لتعديل اسم المحل واللوجو")}
 >
                   {" "}
                   {store.shop_logo ? (
@@ -512,7 +566,7 @@ const toggleNotifications = async () => {
     cursor: "pointer",
   }}
   onClick={() => openStoreEdit(store)}
-  title="اضغط لتعديل اسم المحل"
+  title={t("اضغط لتعديل اسم المحل")}
 >
   {store.shop_name}
 </h2>{" "}
@@ -520,12 +574,12 @@ const toggleNotifications = async () => {
                     {" "}
                     <div>
                       {" "}
-                      <span style={styles.label}> Store ID </span>{" "}
-                      <span style={styles.value}> #{store.store_id} </span>{" "}
+                      <span style={styles.label}> {t("Store ID")} </span>{" "}
+                      <span style={styles.value}> <bdi dir="ltr">#{store.store_id}</bdi> </span>{" "}
                     </div>{" "}
                     <div>
                       {" "}
-                      <span style={styles.label}> Floor </span>{" "}
+                      <span style={styles.label}> {t("Floor")} </span>{" "}
                       <span style={styles.value}>
                         {" "}
                         {store.floor_num ?? "-"}{" "}
@@ -533,7 +587,7 @@ const toggleNotifications = async () => {
                     </div>{" "}
                     <div>
                       {" "}
-                      <span style={styles.label}> Status </span>{" "}
+                      <span style={styles.label}> {t("Status")} </span>{" "}
                       <span
                         style={{
                           ...styles.status,
@@ -549,8 +603,8 @@ const toggleNotifications = async () => {
                       >
                         {" "}
                         {Number(store.is_active) === 1
-                          ? "ACTIVE"
-                          : "INACTIVE"}{" "}
+                          ? t("ACTIVE")
+                          : t("INACTIVE")}{" "}
                       </span>{" "}
                     </div>{" "}
                   </div>{" "}
@@ -561,12 +615,10 @@ const toggleNotifications = async () => {
                     </p>
                   )}{" "}
                   <button
-                    style={styles.editorButton}
+                    style={{ ...styles.editorButton, opacity: approved ? 1 : 0.5 }}
+                    disabled={!approved}
                     onClick={() => openStoreEditor(store.store_id)}
-                  >
-                    {" "}
-                    فتح محرر المحل{" "}
-                  </button>{" "}
+                  >{t("فتح محرر المحل")}</button>{" "}
                 </div>{" "}
               </div>
             ))}{" "}
@@ -586,7 +638,7 @@ const toggleNotifications = async () => {
       </button>
 
       <h2 style={styles.modalTitle}>
-        تعديل بيانات المحل
+        {t("تعديل بيانات المحل")}
       </h2>
 
       <p style={styles.modalSubtitle}>
@@ -594,27 +646,27 @@ const toggleNotifications = async () => {
       </p>
 
       <label style={styles.modalLabel}>
-        اسم المحل
+        {t("اسم المحل")}
       </label>
 
       <input
         type="text"
         value={editShopName}
         onChange={(e) => setEditShopName(e.target.value)}
-        placeholder="أدخل اسم المحل"
+        placeholder={t("أدخل اسم المحل")}
         style={styles.modalInput}
         maxLength={500}
       />
 
       <label style={styles.modalLabel}>
-        لوجو المحل
+        {t("لوجو المحل")}
       </label>
 
       <div style={styles.logoPreviewContainer}>
         {logoPreview ? (
           <img
             src={logoPreview}
-            alt="Store logo preview"
+            alt={t("Store logo preview")}
             style={styles.modalLogoPreview}
           />
         ) : (
@@ -643,7 +695,7 @@ const toggleNotifications = async () => {
           onClick={closeStoreEdit}
           disabled={savingStore}
         >
-          إلغاء
+          {t("إلغاء")}
         </button>
 
         <button
@@ -651,7 +703,7 @@ const toggleNotifications = async () => {
           onClick={saveStoreChanges}
           disabled={savingStore}
         >
-          {savingStore ? "جاري الحفظ..." : "حفظ التعديلات"}
+          {savingStore ? t("جاري الحفظ...") : t("حفظ التعديلات")}
         </button>
       </div>
 
@@ -770,7 +822,7 @@ const styles = {
     gap: "10px",
     marginBottom: "15px",
   },
-  label: { color: "#777", marginRight: "10px", fontSize: "13px" },
+  label: { color: "#777", marginInlineEnd: "10px", fontSize: "13px" },
   value: { color: "#ddd", fontSize: "14px" },
   status: {
     display: "inline-block",
@@ -871,6 +923,13 @@ payButton: {
   cursor: "pointer",
 },
 
+paymentError: {
+  margin: "8px 0 0",
+  color: "#fca5a5",
+  fontSize: "13px",
+  lineHeight: 1.6,
+},
+
 notificationsSection: {
   marginBottom: "35px",
 },
@@ -904,6 +963,7 @@ loadingText: {
 headerActions: {
   display: "flex",
   alignItems: "center",
+  flexWrap: "wrap",
   gap: "15px",
 },
 
@@ -922,7 +982,7 @@ notificationBell: {
 notificationBadge: {
   position: "absolute",
   top: "-7px",
-  right: "-7px",
+  insetInlineEnd: "-7px",
   minWidth: "19px",
   height: "19px",
   padding: "0 4px",
@@ -942,7 +1002,7 @@ notificationWrapper: {
 notificationDropdown: {
   position: "absolute",
   top: "58px",
-  right: 0,
+  insetInlineEnd: 0,
   width: "370px",
   maxWidth: "calc(100vw - 40px)",
   background: "#160d27",
@@ -1073,7 +1133,7 @@ editModal: {
 modalClose: {
   position: "absolute",
   top: "15px",
-  right: "15px",
+  insetInlineEnd: "15px",
   background: "transparent",
   border: "none",
   color: "#aaa",

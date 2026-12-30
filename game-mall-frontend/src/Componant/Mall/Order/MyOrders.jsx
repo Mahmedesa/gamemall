@@ -6,6 +6,7 @@ import { OrbitControls } from "@react-three/drei";
 import { Suspense } from "react";
 import ProductDisplay from "../ProductDisplay";
 import { API_ROOT } from "../../../Api/serverBase";
+import { dir, pick, t } from "../../../i18n";
 
 const API_BASE_URL = API_ROOT;
 
@@ -60,7 +61,7 @@ const [storeReviewSuccess, setStoreReviewSuccess] = useState("");
         const result = await response.json();
 
         if (!response.ok || result.success === false) {
-            throw new Error(result.message || "حدث خطأ أثناء تحميل الطلبات");
+            throw new Error(result.message || t("حدث خطأ أثناء تحميل الطلبات"));
         }
 
         return result;
@@ -138,7 +139,7 @@ const cancelOrder = async () => {
     if (!selectedOrder) return;
 
     const confirmed = window.confirm(
-        "هل أنت متأكد من إلغاء هذا الطلب؟ لا يمكن التراجع عن هذا الإجراء."
+        t("هل أنت متأكد من إلغاء هذا الطلب؟ لا يمكن التراجع عن هذا الإجراء.")
     );
 
     if (!confirmed) return;
@@ -165,7 +166,7 @@ const cancelOrder = async () => {
         const result = await response.json();
 
         if (!response.ok || result.success === false) {
-            throw new Error(result.message || "تعذر إلغاء الطلب");
+            throw new Error(result.message || t("تعذر إلغاء الطلب"));
         }
 
         // تحديث قائمة الطلبات
@@ -185,30 +186,30 @@ const cancelOrder = async () => {
 };
 
     const formatPrice = (value) =>
-        `${Number(value || 0).toFixed(2)} EGP`;
+        t("{0} EGP", Number(value || 0).toFixed(2));
 
     const statusLabels = {
-        PENDING: "في انتظار التأكيد",
-        CONFIRMED: "تم تأكيد الطلب",
-        PROCESSING: "جاري التجهيز",
-        SHIPPED: "تم الشحن",
-        DELIVERED: "تم التوصيل",
-        CANCELLED: "ملغي",
+        PENDING: t("في انتظار التأكيد"),
+        CONFIRMED: t("تم تأكيد الطلب"),
+        PROCESSING: t("جاري التجهيز"),
+        SHIPPED: t("تم الشحن"),
+        DELIVERED: t("تم التوصيل"),
+        CANCELLED: t("ملغي"),
     };
 
     const paymentLabels = {
-        PAID: "مدفوع",
-        UNPAID: "غير مدفوع",
+        PAID: t("مدفوع"),
+        UNPAID: t("غير مدفوع"),
     };
 
     const submitReview = async (productId, storeId) => {
     if (!productId || !storeId) {
-        setReviewError("بيانات المنتج أو المتجر غير متاحة");
+        setReviewError(t("بيانات المنتج أو المتجر غير متاحة"));
         return;
     }
 
     if (reviewRating < 1 || reviewRating > 5) {
-        setReviewError("اختار تقييم من نجمة إلى خمس نجوم");
+        setReviewError(t("اختار تقييم من نجمة إلى خمس نجوم"));
         return;
     }
 
@@ -238,10 +239,10 @@ const cancelOrder = async () => {
         const result = await response.json();
 
         if (!response.ok || result.success === false) {
-            throw new Error(result.message || "تعذر إرسال التقييم");
+            throw new Error(result.message || t("تعذر إرسال التقييم"));
         }
 
-        setReviewSuccess("تم إرسال تقييمك بنجاح");
+        setReviewSuccess(t("تم إرسال تقييمك بنجاح"));
 
         await loadMyReviews();
 
@@ -259,7 +260,7 @@ const cancelOrder = async () => {
 
 const submitStoreReview = async () => {
     if (!selectedOrder || selectedOrder.order_status !== "DELIVERED") {
-        setStoreReviewError("يمكنك تقييم المتجر بعد استلام الطلب فقط");
+        setStoreReviewError(t("يمكنك تقييم المتجر بعد استلام الطلب فقط"));
         return;
     }
 
@@ -288,12 +289,12 @@ const submitStoreReview = async () => {
         const result = await response.json();
 
         if (!response.ok || result.success === false) {
-            throw new Error(result.message || "تعذر إرسال تقييم المتجر");
+            throw new Error(result.message || t("تعذر إرسال تقييم المتجر"));
         }
 
         await loadMyStoreReviews();
 
-        setStoreReviewSuccess("تم إرسال تقييم المتجر بنجاح");
+        setStoreReviewSuccess(t("تم إرسال تقييم المتجر بنجاح"));
         setStoreReviewRating(5);
         setStoreReviewText("");
 
@@ -308,13 +309,13 @@ const submitStoreReview = async () => {
         <div className="my-orders-overlay" onClick={onClose}>
             <section
                 className="my-orders-panel"
-                dir="rtl"
+                dir={dir()}
                 onClick={(e) => e.stopPropagation()}
             >
                 <header className="my-orders-header">
                     <div>
-                        <h2>📦 طلباتي</h2>
-                        <span>{orders.length} طلب</span>
+                        <h2>{t("📦 طلباتي")}</h2>
+                        <span>{t("{0} طلب", orders.length)}</span>
                     </div>
 
                     <button onClick={onClose}>✕</button>
@@ -322,18 +323,18 @@ const submitStoreReview = async () => {
 
                 {loading ? (
                     <div className="my-orders-message">
-                        جاري تحميل طلباتك...
+                        {t("جاري تحميل طلباتك...")}
                     </div>
                 ) : error ? (
                     <div className="my-orders-message my-orders-error">
                         {error}
-                        <button onClick={loadOrders}>إعادة المحاولة</button>
+                        <button onClick={loadOrders}>{t("إعادة المحاولة")}</button>
                     </div>
                 ) : orders.length === 0 ? (
                     <div className="my-orders-empty">
                         <div>🛍️</div>
-                        <h3>لا توجد طلبات حتى الآن</h3>
-                        <p>ابدأ التسوق واستمتع بتجربة GameMall</p>
+                        <h3>{t("لا توجد طلبات حتى الآن")}</h3>
+                        <p>{t("ابدأ التسوق واستمتع بتجربة XCity Mall")}</p>
                     </div>
                 ) : (
                     <div className="my-orders-list">
@@ -344,7 +345,7 @@ const submitStoreReview = async () => {
                             >
                                 <div className="my-order-top">
                                     <div>
-                                        <span>رقم الطلب</span>
+                                        <span>{t("رقم الطلب")}</span>
                                         <strong>{order.order_code}</strong>
                                     </div>
 
@@ -355,17 +356,17 @@ const submitStoreReview = async () => {
 
                                 <div className="my-order-info">
                                     <div>
-                                        <span>تاريخ الطلب</span>
+                                        <span>{t("تاريخ الطلب")}</span>
                                         <strong>{order.order_date}</strong>
                                     </div>
 
                                     <div>
-                                        <span>الإجمالي</span>
+                                        <span>{t("الإجمالي")}</span>
                                         <strong>{formatPrice(order.total_amount)}</strong>
                                     </div>
 
                                     <div>
-                                        <span>حالة الدفع</span>
+                                        <span>{t("حالة الدفع")}</span>
                                         <strong>{paymentLabels[order.payment_status] || order.payment_status}</strong>
                                     </div>
                                 </div>
@@ -374,7 +375,7 @@ const submitStoreReview = async () => {
                                     className="my-order-details-btn"
                                     onClick={() => openOrderDetails(order.order_id)}
                                 >
-                                    عرض تفاصيل الطلب
+                                    {t("عرض تفاصيل الطلب")}
                                 </button>
                             </article>
                         ))}
@@ -383,7 +384,7 @@ const submitStoreReview = async () => {
 
                 {detailsLoading && (
                     <div className="my-order-details-overlay">
-                        جاري تحميل تفاصيل الطلب...
+                        {t("جاري تحميل تفاصيل الطلب...")}
                     </div>
                 )}
 
@@ -403,10 +404,10 @@ const submitStoreReview = async () => {
                                 ✕
                             </button>
 
-                            <h3>تفاصيل الطلب</h3>
+                            <h3>{t("تفاصيل الطلب")}</h3>
 
                             <p>
-                                رقم الطلب: <strong>{selectedOrder.order_code}</strong>
+                                {t("رقم الطلب:")} <strong>{selectedOrder.order_code}</strong>
                             </p>
 
                             {["PENDING", "CONFIRMED", "PROCESSING"].includes(
@@ -417,7 +418,7 @@ const submitStoreReview = async () => {
         onClick={cancelOrder}
         disabled={cancelLoading}
     >
-        {cancelLoading ? "جاري إلغاء الطلب..." : "إلغاء الطلب"}
+        {cancelLoading ? t("جاري إلغاء الطلب...") : t("إلغاء الطلب")}
     </button>
 )}
 
@@ -428,21 +429,21 @@ const submitStoreReview = async () => {
 )}
 
                             <div className="order-tracking">
-    <h4>متابعة حالة الطلب</h4>
+    <h4>{t("متابعة حالة الطلب")}</h4>
 
     {selectedOrder.order_status === "CANCELLED" ? (
         <div className="tracking-cancelled">
             <span>✕</span>
-            <strong>تم إلغاء الطلب</strong>
+            <strong>{t("تم إلغاء الطلب")}</strong>
         </div>
     ) : (
         <div className="tracking-steps">
             {[
-                { key: "PENDING", label: "تم إنشاء الطلب", icon: "📝" },
-                { key: "CONFIRMED", label: "تم التأكيد", icon: "✓" },
-                { key: "PROCESSING", label: "جاري التجهيز", icon: "📦" },
-                { key: "SHIPPED", label: "تم الشحن", icon: "🚚" },
-                { key: "DELIVERED", label: "تم التوصيل", icon: "🏠" },
+                { key: "PENDING", label: t("تم إنشاء الطلب"), icon: "📝" },
+                { key: "CONFIRMED", label: t("تم التأكيد"), icon: "✓" },
+                { key: "PROCESSING", label: t("جاري التجهيز"), icon: "📦" },
+                { key: "SHIPPED", label: t("تم الشحن"), icon: "🚚" },
+                { key: "DELIVERED", label: t("تم التوصيل"), icon: "🏠" },
             ].map((step, index, steps) => {
                 const currentIndex = steps.findIndex(
                     (item) => item.key === selectedOrder.order_status
@@ -474,16 +475,16 @@ const submitStoreReview = async () => {
 </div>
 
                             <p>
-                                طريقة الدفع:{" "}
+                                {t("طريقة الدفع:")}{" "}
                                 <strong>
-                                    {selectedOrder.payment_method?.payment_name_AR || "غير محدد"}
+                                    {pick(selectedOrder.payment_method?.payment_name_AR, selectedOrder.payment_method?.payment_name_EN) || t("غير محدد")}
                                 </strong>
                             </p>
 
                             <p>
-                                العنوان:{" "}
+                                {t("العنوان:")}{" "}
                                 <strong>
-                                    {selectedOrder.shipping_address?.full_address || "غير متاح"}
+                                    {selectedOrder.shipping_address?.full_address || t("غير متاح")}
                                 </strong>
                             </p>
                             {selectedOrder.order_status === "DELIVERED" && (() => {
@@ -494,20 +495,20 @@ const submitStoreReview = async () => {
 
     return (
         <div className="store-review-section">
-            <h4>⭐ قيّم تجربتك مع المتجر</h4>
+            <h4>{t("⭐ قيّم تجربتك مع المتجر")}</h4>
 
             {alreadyReviewed ? (
     <div className="review-completed">
         <span>✓</span>
-        {storeReviewSuccess || "تم تقييم هذا المتجر لهذا الطلب بالفعل"}
+        {storeReviewSuccess || t("تم تقييم هذا المتجر لهذا الطلب بالفعل")}
     </div>
 ) : (
                 <div className="store-review-form">
                     <p>
-                        شاركنا رأيك في تجربة الشراء والتعامل مع المتجر
+                        {t("شاركنا رأيك في تجربة الشراء والتعامل مع المتجر")}
                     </p>
 
-                    <label>تقييم المتجر</label>
+                    <label>{t("تقييم المتجر")}</label>
 
                     <div className="store-review-stars">
                         {[1, 2, 3, 4, 5].map((star) => (
@@ -525,12 +526,12 @@ const submitStoreReview = async () => {
                         ))}
                     </div>
 
-                    <label>اكتب رأيك (اختياري)</label>
+                    <label>{t("اكتب رأيك (اختياري)")}</label>
 
                     <textarea
                         value={storeReviewText}
                         onChange={(e) => setStoreReviewText(e.target.value)}
-                        placeholder="كيف كانت تجربتك مع المتجر؟"
+                        placeholder={t("كيف كانت تجربتك مع المتجر؟")}
                         rows={4}
                         maxLength={2000}
                         disabled={storeReviewSubmitting}
@@ -554,8 +555,8 @@ const submitStoreReview = async () => {
                         disabled={storeReviewSubmitting}
                     >
                         {storeReviewSubmitting
-                            ? "جاري إرسال التقييم..."
-                            : "إرسال تقييم المتجر"}
+                            ? t("جاري إرسال التقييم...")
+                            : t("إرسال تقييم المتجر")}
                     </button>
                 </div>
             )}
@@ -563,7 +564,7 @@ const submitStoreReview = async () => {
     );
 })()}
 
-                            <h4>المنتجات</h4>
+                            <h4>{t("المنتجات")}</h4>
 
                             {selectedOrder.items?.map((item) => {
     const imageUrl = getAssetUrl(item.image);
@@ -581,9 +582,8 @@ const submitStoreReview = async () => {
             key={item.order_item_id}
         >
             <strong>
-                {item.product_name_ar ||
-                    item.product_name_en ||
-                    `منتج #${item.product_id}`}
+                {pick(item.product_name_ar, item.product_name_en) ||
+                    t("منتج #{0}", item.product_id)}
             </strong>
 
             {(imageUrl || modelUrl) && (
@@ -592,7 +592,7 @@ const submitStoreReview = async () => {
                         <div className="my-order-product-image">
                             <img
                                 src={imageUrl}
-                                alt={item.product_name_ar || "Product"}
+                                alt={pick(item.product_name_ar, item.product_name_en) || t("Product")}
                                 onError={(e) => {
                                     e.currentTarget.style.display = "none";
                                 }}
@@ -640,30 +640,24 @@ const submitStoreReview = async () => {
                                 key={`${attribute.attribute_id}-${attribute.value_id ?? index}`}
                             >
                                 <strong>
-                                    {attribute.attribute_name_ar ||
-                                        attribute.attribute_name_en}
+                                    {pick(attribute.attribute_name_ar, attribute.attribute_name_en)}
                                 </strong>
                                 {" : "}
-                                {attribute.value_name_ar ||
-                                    attribute.value_name_en}
+                                {pick(attribute.value_name_ar, attribute.value_name_en)}
                             </span>
                         ))}
                     </div>
                 )}
 
             {item.color_name_snapshot && (
-                <span>
-                    اللون: {item.color_name_snapshot}
-                </span>
+                <span>{t("اللون: {0}", item.color_name_snapshot)}</span>
             )}
 
             {item.size_snapshot && (
-                <span>
-                    المقاس: {item.size_snapshot}
-                </span>
+                <span>{t("المقاس: {0}", item.size_snapshot)}</span>
             )}
 
-           <span>الكمية: {Number(item.quantity)}</span>
+           <span>{t("الكمية: {0}", Number(item.quantity))}</span>
 
 <span>{formatPrice(item.total_amount)}</span>
 
@@ -674,7 +668,7 @@ const submitStoreReview = async () => {
         {alreadyReviewed ? (
             <div className="review-completed">
                 <span>✓</span>
-                تم التقييم
+                {t("تم التقييم")}
             </div>
         ) : (
             <>
@@ -694,15 +688,15 @@ const submitStoreReview = async () => {
                         setReviewSuccess("");
                     }}
                 >
-                    ⭐ قيّم المنتج
+                    {t("⭐ قيّم المنتج")}
                 </button>
 
                 {reviewingProductId === item.product_id && (
                     <div className="product-review-form">
 
-                        <h4>قيّم تجربتك مع المنتج</h4>
+                        <h4>{t("قيّم تجربتك مع المنتج")}</h4>
 
-                        <label>التقييم</label>
+                        <label>{t("التقييم")}</label>
 
                         <div className="review-stars">
                             {[1, 2, 3, 4, 5].map((star) => (
@@ -721,7 +715,7 @@ const submitStoreReview = async () => {
                             ))}
                         </div>
 
-                        <label>عنوان التقييم</label>
+                        <label>{t("عنوان التقييم")}</label>
 
                         <input
                             type="text"
@@ -729,18 +723,18 @@ const submitStoreReview = async () => {
                             onChange={(e) =>
                                 setReviewTitle(e.target.value)
                             }
-                            placeholder="مثلاً: منتج ممتاز"
+                            placeholder={t("مثلاً: منتج ممتاز")}
                             maxLength={255}
                         />
 
-                        <label>اكتب رأيك</label>
+                        <label>{t("اكتب رأيك")}</label>
 
                         <textarea
                             value={reviewText}
                             onChange={(e) =>
                                 setReviewText(e.target.value)
                             }
-                            placeholder="شارك تجربتك مع المنتج..."
+                            placeholder={t("شارك تجربتك مع المنتج...")}
                             rows={4}
                         />
 
@@ -761,8 +755,8 @@ const submitStoreReview = async () => {
                             }
                         >
                             {reviewSubmitting
-                                ? "جاري إرسال التقييم..."
-                                : "إرسال التقييم"}
+                                ? t("جاري إرسال التقييم...")
+                                : t("إرسال التقييم")}
                         </button>
 
                     </div>
@@ -777,14 +771,12 @@ const submitStoreReview = async () => {
     );
 })}
                             <div className="my-order-total">
-                                <span>الإجمالي النهائي</span>
+                                <span>{t("الإجمالي النهائي")}</span>
                                 <strong>{formatPrice(selectedOrder.total_amount)}</strong>
                             </div>
 
                             {selectedOrder.notes && (
-                                <p className="my-order-notes">
-                                    ملاحظات: {selectedOrder.notes}
-                                </p>
+                                <p className="my-order-notes">{t("ملاحظات: {0}", selectedOrder.notes)}</p>
                             )}
                         </div>
                     </div>

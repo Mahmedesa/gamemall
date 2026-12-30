@@ -7,31 +7,32 @@ import { OrbitControls } from "@react-three/drei";
 import { Suspense } from "react";
 import ProductDisplay from "../../Componant/Mall/ProductDisplay";
 import "./VendorOrdersPage.css";
+import { dir, locale, pick, t } from "../../i18n";
 
 const STATUS_LABELS = {
-    PENDING: "قيد الانتظار",
-    CONFIRMED: "تم التأكيد",
-    PROCESSING: "قيد التجهيز",
-    SHIPPED: "تم الشحن",
-    DELIVERED: "تم التوصيل",
-    CANCELLED: "ملغي",
+    get PENDING() { return t("قيد الانتظار"); },
+    get CONFIRMED() { return t("تم التأكيد"); },
+    get PROCESSING() { return t("قيد التجهيز"); },
+    get SHIPPED() { return t("تم الشحن"); },
+    get DELIVERED() { return t("تم التوصيل"); },
+    get CANCELLED() { return t("ملغي"); },
 };
 
 const STATUS_ACTIONS = {
     PENDING: [
-        { value: "CONFIRMED", label: "تأكيد الطلب" },
-        { value: "CANCELLED", label: "إلغاء الطلب", danger: true },
+        { value: "CONFIRMED", get label() { return t("تأكيد الطلب"); } },
+        { value: "CANCELLED", get label() { return t("إلغاء الطلب"); }, danger: true },
     ],
     CONFIRMED: [
-        { value: "PROCESSING", label: "بدء التجهيز" },
-        { value: "CANCELLED", label: "إلغاء الطلب", danger: true },
+        { value: "PROCESSING", get label() { return t("بدء التجهيز"); } },
+        { value: "CANCELLED", get label() { return t("إلغاء الطلب"); }, danger: true },
     ],
     PROCESSING: [
-        { value: "SHIPPED", label: "تم الشحن" },
-        { value: "CANCELLED", label: "إلغاء الطلب", danger: true },
+        { value: "SHIPPED", get label() { return t("تم الشحن"); } },
+        { value: "CANCELLED", get label() { return t("إلغاء الطلب"); }, danger: true },
     ],
     SHIPPED: [
-        { value: "DELIVERED", label: "تأكيد التوصيل" },
+        { value: "DELIVERED", get label() { return t("تأكيد التوصيل"); } },
     ],
 };
 
@@ -53,8 +54,8 @@ const getAssetUrl = (path) => {
 };
 
 const PAYMENT_LABELS = {
-    PAID: "مدفوع",
-    UNPAID: "غير مدفوع",
+    get PAID() { return t("مدفوع"); },
+    get UNPAID() { return t("غير مدفوع"); },
 };
 
 function getOrdersFromResponse(responseData) {
@@ -75,13 +76,13 @@ function isCashPayment(order) {
 }
 
 function formatDate(date) {
-    if (!date) return "غير متاح";
+    if (!date) return t("غير متاح");
 
     const parsedDate = new Date(date);
 
     if (Number.isNaN(parsedDate.getTime())) return date;
 
-    return parsedDate.toLocaleString("ar-EG");
+    return parsedDate.toLocaleString(locale());
 }
 
 function VendorOrdersPage() {
@@ -110,7 +111,7 @@ const [shippingMessage, setShippingMessage] = useState("");
         } catch (err) {
             setError(
                 err.response?.data?.message ||
-                "حدث خطأ أثناء تحميل الطلبات"
+                t("حدث خطأ أثناء تحميل الطلبات")
             );
         } finally {
             setLoading(false);
@@ -138,7 +139,7 @@ const [shippingMessage, setShippingMessage] = useState("");
     } catch (err) {
         setError(
             err.response?.data?.message ||
-            "حدث خطأ أثناء تحميل تفاصيل الطلب"
+            t("حدث خطأ أثناء تحميل تفاصيل الطلب")
         );
     } finally {
         setDetailsLoading(false);
@@ -151,7 +152,7 @@ const updateShipping = async () => {
     const amount = Number(shippingAmount);
 
     if (!Number.isFinite(amount) || amount < 0 || amount > 1000000) {
-        setShippingMessage("أدخل قيمة شحن صحيحة");
+        setShippingMessage(t("أدخل قيمة شحن صحيحة"));
         return;
     }
 
@@ -177,14 +178,14 @@ const updateShipping = async () => {
             String(updatedOrder?.shipping_amount ?? amount)
         );
 
-        setShippingMessage("تم حفظ مصاريف الشحن وتحديث الإجمالي بنجاح");
+        setShippingMessage(t("تم حفظ مصاريف الشحن وتحديث الإجمالي بنجاح"));
 
         await fetchOrders();
 
     } catch (err) {
         setShippingMessage(
             err.response?.data?.message ||
-            "حدث خطأ أثناء حفظ مصاريف الشحن"
+            t("حدث خطأ أثناء حفظ مصاريف الشحن")
         );
     } finally {
         setShippingLoading(false);
@@ -209,7 +210,7 @@ const updateShipping = async () => {
         } catch (err) {
             setError(
                 err.response?.data?.message ||
-                "لم نتمكن من تحديث حالة الطلب"
+                t("لم نتمكن من تحديث حالة الطلب")
             );
         } finally {
             setActionLoading(null);
@@ -229,7 +230,7 @@ const updateShipping = async () => {
         } catch (err) {
             setError(
                 err.response?.data?.message ||
-                "لم نتمكن من تأكيد الدفع"
+                t("لم نتمكن من تأكيد الدفع")
             );
         } finally {
             setActionLoading(null);
@@ -237,12 +238,12 @@ const updateShipping = async () => {
     };
 
     return (
-        <div className="vendor-orders-page" dir="rtl">
+        <div className="vendor-orders-page" dir={dir()}>
             <header className="orders-header">
                 <div>
-                    <span className="orders-eyebrow">GAMEMALL / VENDOR</span>
-                    <h1>إدارة الطلبات</h1>
-                    <p>متابعة وإدارة طلبات هذا المحل</p>
+                    <span className="orders-eyebrow">{t("XCity Mall / VENDOR")}</span>
+                    <h1>{t("إدارة الطلبات")}</h1>
+                    <p>{t("متابعة وإدارة طلبات هذا المحل")}</p>
                 </div>
 
                 <div className="orders-header-actions">
@@ -250,7 +251,7 @@ const updateShipping = async () => {
                         to={`/vendor/store/${storeId}`}
                         className="orders-back-btn"
                     >
-                        العودة للمحل
+                        {t("العودة للمحل")}
                     </Link>
 
                     <button
@@ -258,19 +259,19 @@ const updateShipping = async () => {
                         onClick={fetchOrders}
                         disabled={loading}
                     >
-                        تحديث الطلبات
+                        {t("تحديث الطلبات")}
                     </button>
                 </div>
             </header>
 
             <div className="orders-summary">
                 <div className="orders-summary-card">
-                    <span>إجمالي الطلبات</span>
+                    <span>{t("إجمالي الطلبات")}</span>
                     <strong>{orders.length}</strong>
                 </div>
 
                 <div className="orders-summary-card">
-                    <span>طلبات قيد الانتظار</span>
+                    <span>{t("طلبات قيد الانتظار")}</span>
                     <strong>
                         {orders.filter(
                             (order) => order.order_status === "PENDING"
@@ -279,7 +280,7 @@ const updateShipping = async () => {
                 </div>
 
                 <div className="orders-summary-card">
-                    <span>طلبات تم توصيلها</span>
+                    <span>{t("طلبات تم توصيلها")}</span>
                     <strong>
                         {orders.filter(
                             (order) => order.order_status === "DELIVERED"
@@ -296,12 +297,12 @@ const updateShipping = async () => {
 
             {loading ? (
                 <div className="orders-message">
-                    جاري تحميل الطلبات...
+                    {t("جاري تحميل الطلبات...")}
                 </div>
             ) : orders.length === 0 ? (
                 <div className="orders-message">
-                    <h3>لا توجد طلبات حتى الآن</h3>
-                    <p>عندما يطلب أحد العملاء منتجات من هذا المحل ستظهر هنا.</p>
+                    <h3>{t("لا توجد طلبات حتى الآن")}</h3>
+                    <p>{t("عندما يطلب أحد العملاء منتجات من هذا المحل ستظهر هنا.")}</p>
                 </div>
             ) : (
                 <div className="orders-list">
@@ -322,9 +323,7 @@ const updateShipping = async () => {
                             >
                                 <div className="order-card-header">
                                     <div>
-                                        <span className="order-number">
-                                            رقم الطلب: {order.order_code || orderId}
-                                        </span>
+                                        <span className="order-number">{t("رقم الطلب: {0}", order.order_code || orderId)}</span>
                                         <span className="order-date">
                                             {formatDate(order.order_date)}
                                         </span>
@@ -339,29 +338,29 @@ const updateShipping = async () => {
 
                                 <div className="order-details">
                                     <div>
-                                        <span>رقم العميل</span>
+                                        <span>{t("رقم العميل")}</span>
                                         <strong>{order.customer_id ?? "—"}</strong>
                                     </div>
 
                                     <div>
-                                        <span>الإجمالي</span>
+                                        <span>{t("الإجمالي")}</span>
                                         <strong>
                                             { order.total_amount ?? "—"}{" "}
-                                            {order.currency || "EGP"}
+                                            {t(order.currency || "EGP")}
                                         </strong>
                                     </div>
 
                                     <div>
-                                        <span>طريقة الدفع</span>
+                                        <span>{t("طريقة الدفع")}</span>
                                         <strong>
                                             {isCashPayment(order)
-                                                ? "نقدي عند الاستلام"
-                                                : order.payment_method || `رقم ${order.payment_method_id ?? "—"}`}
+                                                ? t("نقدي عند الاستلام")
+                                                : order.payment_method || t("رقم {0}", order.payment_method_id ?? "—")}
                                         </strong>
                                     </div>
 
                                     <div>
-                                        <span>حالة الدفع</span>
+                                        <span>{t("حالة الدفع")}</span>
                                         <strong
                                             className={
                                                 order.payment_status === "PAID"
@@ -371,14 +370,14 @@ const updateShipping = async () => {
                                         >
                                             {PAYMENT_LABELS[order.payment_status] ||
                                                 order.payment_status ||
-                                                "غير محدد"}
+                                                t("غير محدد")}
                                         </strong>
                                     </div>
                                 </div>
 
                                 {order.notes && (
                                     <div className="order-notes">
-                                        <span>ملاحظات العميل:</span>
+                                        <span>{t("ملاحظات العميل:")}</span>
                                         <p>{order.notes}</p>
                                     </div>
                                 )}
@@ -388,7 +387,7 @@ const updateShipping = async () => {
     className="order-action-btn details-btn"
     onClick={() => openOrderDetails(orderId)}
 >
-    تفاصيل الطلب
+    {t("تفاصيل الطلب")}
 </button>
                                     {actions.map((action) => (
                                         <button
@@ -407,7 +406,7 @@ const updateShipping = async () => {
                                             }
                                         >
                                             {isBusy
-                                                ? "جاري التنفيذ..."
+                                                ? t("جاري التنفيذ...")
                                                 : action.label}
                                         </button>
                                     ))}
@@ -421,21 +420,21 @@ const updateShipping = async () => {
                                             }
                                         >
                                             {isBusy
-                                                ? "جاري التأكيد..."
-                                                : "تأكيد استلام الدفع النقدي"}
+                                                ? t("جاري التأكيد...")
+                                                : t("تأكيد استلام الدفع النقدي")}
                                         </button>
                                     )}
 
                                     {status === "DELIVERED" &&
                                         order.payment_status === "PAID" && (
                                             <span className="order-completed">
-                                                تم تسليم الطلب والدفع
+                                                {t("تم تسليم الطلب والدفع")}
                                             </span>
                                         )}
 
                                     {status === "CANCELLED" && (
                                         <span className="order-completed">
-                                            هذا الطلب ملغي
+                                            {t("هذا الطلب ملغي")}
                                         </span>
                                     )}
                                 </div>
@@ -448,7 +447,7 @@ const updateShipping = async () => {
 {detailsLoading && (
     <div className="order-details-overlay">
         <div className="order-details-modal">
-            جاري تحميل تفاصيل الطلب...
+            {t("جاري تحميل تفاصيل الطلب...")}
         </div>
     </div>
 )}
@@ -461,11 +460,11 @@ const updateShipping = async () => {
         <div
             className="order-details-modal"
             onClick={(e) => e.stopPropagation()}
-            dir="rtl"
+            dir={dir()}
         >
             <div className="details-modal-header">
                 <div>
-                    <span>ORDER DETAILS</span>
+                    <span>{t("ORDER DETAILS")}</span>
                     <h2>{selectedOrder.order_code}</h2>
                 </div>
 
@@ -479,22 +478,22 @@ const updateShipping = async () => {
 
             <div className="details-info-grid">
                 <div>
-                    <span>رقم الطلب</span>
+                    <span>{t("رقم الطلب")}</span>
                     <strong>{selectedOrder.order_id}</strong>
                 </div>
 
                 <div>
-                    <span>رقم العميل</span>
+                    <span>{t("رقم العميل")}</span>
                     <strong>{selectedOrder.customer_id}</strong>
                 </div>
 
                 <div>
-                    <span>تاريخ الطلب</span>
+                    <span>{t("تاريخ الطلب")}</span>
                     <strong>{formatDate(selectedOrder.order_date)}</strong>
                 </div>
 
                 <div>
-                    <span>حالة الطلب</span>
+                    <span>{t("حالة الطلب")}</span>
                     <strong>
                         {STATUS_LABELS[selectedOrder.order_status] ||
                             selectedOrder.order_status}
@@ -502,7 +501,7 @@ const updateShipping = async () => {
                 </div>
 
                 <div>
-                    <span>حالة الدفع</span>
+                    <span>{t("حالة الدفع")}</span>
                     <strong>
                         {PAYMENT_LABELS[selectedOrder.payment_status] ||
                             selectedOrder.payment_status}
@@ -510,41 +509,41 @@ const updateShipping = async () => {
                 </div>
 
                 <div>
-    <span>طريقة الدفع</span>
+    <span>{t("طريقة الدفع")}</span>
     <strong>
         {selectedOrder.payment_method?.payment_name_AR ||
             selectedOrder.payment_method?.payment_name_EN ||
-            "غير محددة"}
+            t("غير محددة")}
     </strong>
 </div>
             </div>
 
             {/* Customer Details */}
 <div className="details-extra-section">
-    <h3 className="details-section-title">بيانات العميل</h3>
+    <h3 className="details-section-title">{t("بيانات العميل")}</h3>
 
     <div className="details-info-grid">
         <div>
-            <span>اسم العميل</span>
+            <span>{t("اسم العميل")}</span>
             <strong>
                 {[selectedOrder.customer?.first_name,
                   selectedOrder.customer?.last_name]
                     .filter(Boolean)
-                    .join(" ") || "الاسم غير مسجل"}
+                    .join(" ") || t("الاسم غير مسجل")}
             </strong>
         </div>
 
         <div>
-            <span>رقم الهاتف</span>
+            <span>{t("رقم الهاتف")}</span>
             <strong dir="ltr">
-                {selectedOrder.customer?.phone || "غير متوفر"}
+                {selectedOrder.customer?.phone || t("غير متوفر")}
             </strong>
         </div>
 
         <div>
-            <span>البريد الإلكتروني</span>
+            <span>{t("البريد الإلكتروني")}</span>
             <strong>
-                {selectedOrder.customer?.email || "غير متوفر"}
+                {selectedOrder.customer?.email || t("غير متوفر")}
             </strong>
         </div>
     </div>
@@ -552,26 +551,26 @@ const updateShipping = async () => {
 
 {/* Shipping Address */}
 <div className="details-extra-section">
-    <h3 className="details-section-title">عنوان التوصيل</h3>
+    <h3 className="details-section-title">{t("عنوان التوصيل")}</h3>
 
     <div className="details-address">
         <strong>
-            {selectedOrder.shipping_address?.address_name || "عنوان التوصيل"}
+            {selectedOrder.shipping_address?.address_name || t("عنوان التوصيل")}
         </strong>
 
         <p>
-            {selectedOrder.shipping_address?.full_address || "العنوان غير متوفر"}
+            {selectedOrder.shipping_address?.full_address || t("العنوان غير متوفر")}
         </p>
 
         <span>
-            الرمز البريدي:{" "}
-            {selectedOrder.shipping_address?.zip_code || "غير متوفر"}
+            {t("الرمز البريدي:")}{" "}
+            {selectedOrder.shipping_address?.zip_code || t("غير متوفر")}
         </span>
     </div>
 </div>
 
             <h3 className="details-section-title">
-                المنتجات المطلوبة
+                {t("المنتجات المطلوبة")}
             </h3>
 
             <div className="details-products">
@@ -582,9 +581,8 @@ const updateShipping = async () => {
                     >
                         <div className="details-product-info">
                             <strong>
-                                {item.product_name_ar ||
-                                    item.product_name_en ||
-                                    `Product #${item.product_id}`}
+                                {pick(item.product_name_ar, item.product_name_en) ||
+                                    t("Product #{0}", item.product_id)}
                             </strong>
 
                             {item.product_name_ar &&
@@ -605,9 +603,8 @@ const updateShipping = async () => {
                     <img
                         src={imageUrl}
                         alt={
-                            item.product_name_ar ||
-                            item.product_name_en ||
-                            "Product"
+                            pick(item.product_name_ar, item.product_name_en) ||
+                            t("Product")
                         }
                         onError={(e) => {
                             e.currentTarget.style.display = "none";
@@ -652,15 +649,11 @@ const updateShipping = async () => {
 })()}
 
                             {item.color_name_snapshot && (
-                                <span>
-                                    اللون: {item.color_name_snapshot}
-                                </span>
+                                <span>{t("اللون: {0}", item.color_name_snapshot)}</span>
                             )}
 
                             {item.size_snapshot && (
-                                <span>
-                                    المقاس: {item.size_snapshot}
-                                </span>
+                                <span>{t("المقاس: {0}", item.size_snapshot)}</span>
                             )}
                             {Array.isArray(item.attributes) &&
     item.attributes.length > 0 && (
@@ -671,14 +664,12 @@ const updateShipping = async () => {
                     className="details-product-attribute"
                 >
                     <strong>
-                        {attribute.attribute_name_ar ||
-                            attribute.attribute_name_en}
+                        {pick(attribute.attribute_name_ar, attribute.attribute_name_en)}
                     </strong>
 
                     {" : "}
 
-                    {attribute.value_name_ar ||
-                        attribute.value_name_en}
+                    {pick(attribute.value_name_ar, attribute.value_name_en)}
                 </span>
             ))}
         </div>
@@ -686,9 +677,7 @@ const updateShipping = async () => {
                         </div>
 
                         <div className="details-product-price">
-                            <span>
-                                الكمية: {Number(item.quantity)}
-                            </span>
+                            <span>{t("الكمية: {0}", Number(item.quantity))}</span>
 
                             <strong>
                                 {Number(item.unit_price).toFixed(2)} ×{" "}
@@ -714,9 +703,9 @@ const updateShipping = async () => {
         <div className="shipping-editor">
             <div className="shipping-editor-header">
                 <div>
-                    <h3>مصاريف الشحن</h3>
+                    <h3>{t("مصاريف الشحن")}</h3>
                     <p>
-                        حدد تكلفة توصيل الطلب للعميل
+                        {t("حدد تكلفة توصيل الطلب للعميل")}
                     </p>
                 </div>
 
@@ -726,14 +715,14 @@ const updateShipping = async () => {
                         : "shipping-locked"
                 }>
                     {canEditShipping
-                        ? "متاح التعديل"
-                        : "التعديل غير متاح"}
+                        ? t("متاح التعديل")
+                        : t("التعديل غير متاح")}
                 </span>
             </div>
 
             <div className="shipping-input-wrapper">
                 <label htmlFor="shippingAmount">
-                    مصاريف الشحن (EGP)
+                    {t("مصاريف الشحن (EGP)")}
                 </label>
 
                 <input
@@ -748,7 +737,7 @@ const updateShipping = async () => {
                         setShippingMessage("");
                     }}
                     disabled={!canEditShipping || shippingLoading}
-                    placeholder="أدخل مصاريف الشحن"
+                    placeholder={t("أدخل مصاريف الشحن")}
                 />
             </div>
 
@@ -760,19 +749,18 @@ const updateShipping = async () => {
                     disabled={shippingLoading}
                 >
                     {shippingLoading
-                        ? "جاري حفظ الشحن..."
-                        : "حفظ مصاريف الشحن"}
+                        ? t("جاري حفظ الشحن...")
+                        : t("حفظ مصاريف الشحن")}
                 </button>
             ) : (
                 <p className="shipping-locked-message">
-                    لا يمكن تعديل الشحن بعد بدء تجهيز الطلب
-                    أو بعد إتمام الدفع.
+                    {t("لا يمكن تعديل الشحن بعد بدء تجهيز الطلب أو بعد إتمام الدفع.")}
                 </p>
             )}
 
             {shippingMessage && (
                 <div className={
-                    shippingMessage.includes("بنجاح")
+                    shippingMessage === t("تم حفظ مصاريف الشحن وتحديث الإجمالي بنجاح")
                         ? "shipping-feedback success"
                         : "shipping-feedback error"
                 }>
@@ -784,39 +772,39 @@ const updateShipping = async () => {
 })()}
 
             <h3 className="details-section-title">
-                ملخص الحساب
+                {t("ملخص الحساب")}
             </h3>
 
             <div className="details-totals">
                 <div>
-                    <span>المجموع الفرعي</span>
+                    <span>{t("المجموع الفرعي")}</span>
                     <strong>{selectedOrder.subtotal}</strong>
                 </div>
 
                 <div>
-                    <span>الخصم</span>
+                    <span>{t("الخصم")}</span>
                     <strong>{selectedOrder.discount_amount}</strong>
                 </div>
 
                 <div>
-                    <span>الضريبة</span>
+                    <span>{t("الضريبة")}</span>
                     <strong>{selectedOrder.tax_amount}</strong>
                 </div>
 
                 <div>
-                    <span>الشحن</span>
+                    <span>{t("الشحن")}</span>
                     <strong>{selectedOrder.shipping_amount}</strong>
                 </div>
 
                 <div className="details-grand-total">
-                    <span>الإجمالي النهائي</span>
+                    <span>{t("الإجمالي النهائي")}</span>
                     <strong>{selectedOrder.total_amount}</strong>
                 </div>
             </div>
 
             {selectedOrder.notes && (
                 <div className="details-customer-notes">
-                    <strong>ملاحظات العميل</strong>
+                    <strong>{t("ملاحظات العميل")}</strong>
                     <p>{selectedOrder.notes}</p>
                 </div>
             )}

@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Services\RentalService;
+use App\Core\ApiException;
 use App\Core\Response;
 use App\Core\Auth;
 use RuntimeException;
@@ -250,6 +251,8 @@ return $storeId;
             'Rent payment started successfully'
         );
 
+    } catch (ApiException $e) {
+        Response::fail($e);
     } catch (Throwable $e) {
         Response::error(
             $e->getMessage(),
@@ -295,6 +298,8 @@ public function startAdvertisementPaymob(): void
             'Advertisement payment started successfully'
         );
 
+    } catch (ApiException $e) {
+        Response::fail($e);
     } catch (Throwable $e) {
         Response::error(
             $e->getMessage(),

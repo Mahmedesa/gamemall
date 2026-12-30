@@ -5,6 +5,8 @@ namespace App\Core;
 use App\Models\AuthAccount;
 use App\Models\AuthSession;
 use App\Models\Vendor;
+use App\Services\PresenceService;
+use App\Services\VendorApprovalService;
 use RuntimeException;
 
 class Auth
@@ -142,7 +144,7 @@ class Auth
         /**
          * Check account
          */
-        if ($account['status'] !== 'active') {
+        if (!AccountStatus::canSignIn($account)) {
             throw new RuntimeException(
                 'Account is not active'
             );
@@ -215,6 +217,15 @@ class Auth
 
             'account_type' =>
                 $account['account_type'],
+
+            // vendors: active, pending or rejected (see AccountStatus)
+            'status' =>
+                $account['status'],
+
+            'status_reason' =>
+                $account['status'] === AccountStatus::REJECTED
+                    ? (new VendorApprovalService())->lastDecision((int) $account['vendor_id'])['reason'] ?? null
+                    : null,
 
             'user_id' =>
                 $account['user_id'] ?? null,
@@ -293,6 +304,12 @@ class Auth
 
         if (!$session) {
             return false;
+        }
+
+        // the next visit starts at the mall's main door
+        $account = (new AuthAccount())->find($session['auth_id']);
+        if (!empty($account['customer_id'])) {
+            PresenceService::forget((int) $account['customer_id']);
         }
 
         return $sessionModel->update(

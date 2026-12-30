@@ -1,41 +1,32 @@
-import { useEffect, useState } from "react";
-import { getStatus } from "../../Api/statusApi";
+import { Link } from "react-router-dom";
+import "./Home.css";
+import LangSwitch from "../../i18n/LangSwitch";
+import { t } from "../../i18n";
 
-function Home() {
-    const [status, setStatus] = useState(null);
-    const [error, setError] = useState(null);
+// TODO(owner): put the public contact here (email, phone or page).
+// While it is empty, no contact line is shown.
+const CONTACT = "";
 
-    useEffect(() => {
-        const loadStatus = async () => {
-            try {
-                const response = await getStatus();
-
-                setStatus(response.data);
-            } catch (error) {
-                console.error(error);
-
-                setError("Failed to connect to API");
-            }
-        };
-
-        loadStatus();
-    }, []);
-
+export default function Home() {
     return (
-        <div>
-            <h1>GameMall</h1>
-
-            {status && (
-                <pre>
-                    {JSON.stringify(status, null, 2)}
-                </pre>
-            )}
-
-            {error && (
-                <p>{error}</p>
-            )}
+        <div className="site-page">
+            <LangSwitch floating />
+            <main className="site-card">
+                <h1>{t("XCity Mall")}</h1>
+                <p className="site-lead">
+                    {t("A virtual shopping mall you can walk through in 3D.")}
+                </p>
+                <ul>
+                    <li>{t("Create your own avatar and explore the mall.")}</li>
+                    <li>{t("Visit stores and shop their products.")}</li>
+                    <li>{t("Vendors can apply to rent and run a store.")}</li>
+                </ul>
+                <nav className="site-actions" aria-label={t("Account")}>
+                    <Link className="primary" to="/login">{t("Log in")}</Link>
+                    <Link to="/register">{t("Create an account")}</Link>
+                </nav>
+                {CONTACT && <p className="site-contact">{t("Contact: {0}", CONTACT)}</p>}
+            </main>
         </div>
     );
 }
-
-export default Home;

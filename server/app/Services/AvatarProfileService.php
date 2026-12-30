@@ -58,6 +58,19 @@ class AvatarProfileService
     }
 
     /**
+     * Same starting avatar as defaultProfile() on the web (avatar/avatarApi.js).
+     * updatedAt = 1: any avatar the customer already made on a device is newer and wins.
+     */
+    public static function defaultProfile(string $body): array
+    {
+        $female = $body === 'female';
+
+        return ['schema' => 1, 'bodyType' => $body, 'heightCm' => $female ? 163 : 175, 'weightKg' => $female ? 58 : 75,
+            'chestCm' => 0, 'waistCm' => 0, 'hipsCm' => 0, 'beard' => !$female, 'hat' => false, 'outfit' => '', 'shoes' => '',
+            'fitLoose' => 0, 'source' => 'manual', 'updatedAt' => 1];
+    }
+
+    /**
      * PUT /api/customer/avatar
      *
      * Returns ['saved' => true, 'profile' => doc] or, when the stored copy is

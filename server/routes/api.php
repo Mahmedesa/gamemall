@@ -1,12 +1,12 @@
 <?php
 
 use App\Controllers\StatusController;
-use App\Controllers\TestController;
-use App\Controllers\DatabaseController;
 use App\Controllers\AuthController;
 use App\Controllers\StoreController;
 use App\Middleware\AuthMiddleware;
 use App\Middleware\RoleMiddleware;
+use App\Middleware\VendorApproverMiddleware;
+use App\Controllers\VendorApprovalController;
 use App\Controllers\ProductController;
 use App\Controllers\CategoryController;
 use App\Controllers\CartController;
@@ -29,20 +29,14 @@ use App\Controllers\PresenceController;
 use App\Controllers\NotificationController;
 use App\Controllers\AdvertisementController;
 use App\Controllers\VoiceController;
+use App\Middleware\VoiceChatMiddleware;
 
 /** @var App\Core\Router $router */
 
 
 $router->get('/api/status', [StatusController::class, 'index']);
-$router->post('/api/test', [TestController::class, 'index']);
-$router->get('/api/database', [
-    DatabaseController::class,
-    'index'
-]);
-$router->post(
-    '/api/auth/register/user',
-    [AuthController::class, 'registerUser']
-);
+// /api/auth/register/user, /api/database and /api/test are closed on purpose:
+// admin ("user") accounts must never be created from a public address.
 $router->post(
     '/api/auth/register/customer',
     [AuthController::class, 'registerCustomer']
@@ -874,7 +868,7 @@ $router->get(
 */
 $router->post(
     '/api/payment/paymob/webhook',
-    [PaymentController::class, 'paymobWebhook']
+    [PaymobCallbackController::class, 'handleProcessed'] // the same as /api/paymob/callback/processed
 );
 
 $router->get(
@@ -979,10 +973,7 @@ $router->post(
     [RentalController::class, 'approve'],
     [
         AuthMiddleware::class,
-        [
-            RoleMiddleware::class,
-            'user'
-        ]
+        VendorApproverMiddleware::class
     ]
 );
 
@@ -1124,19 +1115,19 @@ $router->post(
 $router->get(
     '/api/user/advertisements/pending',
     [AdvertisementController::class, 'pending'],
-    [AuthMiddleware::class, [RoleMiddleware::class, 'user']]
+    [AuthMiddleware::class, VendorApproverMiddleware::class]
 );
 
 $router->post(
     '/api/user/advertisements/approve',
     [AdvertisementController::class, 'approve'],
-    [AuthMiddleware::class, [RoleMiddleware::class, 'user']]
+    [AuthMiddleware::class, VendorApproverMiddleware::class]
 );
 
 $router->post(
     '/api/user/advertisements/reject',
     [AdvertisementController::class, 'reject'],
-    [AuthMiddleware::class, [RoleMiddleware::class, 'user']]
+    [AuthMiddleware::class, VendorApproverMiddleware::class]
 );
 
 
@@ -1240,7 +1231,7 @@ $router->get(
 
 /*
 |--------------------------------------------------------------------------
-| VOICE CHAT ROUTES
+| VOICE CHAT ROUTES (off unless server/.env has VOICE_CHAT=1)
 |--------------------------------------------------------------------------
 */
 
@@ -1249,16 +1240,29 @@ $router->post(
     '/api/voice/start',
     [VoiceController::class, 'start'],
     [
+        VoiceChatMiddleware::class,
         AuthMiddleware::class,
         [RoleMiddleware::class, 'customer']
     ]
 );
 
-// Update avatar position
+// TURN/STUN servers for a call, with a password that expires
+$router->get(
+    '/api/voice/ice',
+    [VoiceController::class, 'iceServers'],
+    [
+        VoiceChatMiddleware::class,
+        AuthMiddleware::class,
+        [RoleMiddleware::class, 'customer']
+    ]
+);
+
+// Update avatar position ("poll": also returns who is near and the waiting messages)
 $router->post(
     '/api/voice/position',
     [VoiceController::class, 'updatePosition'],
     [
+        VoiceChatMiddleware::class,
         AuthMiddleware::class,
         [RoleMiddleware::class, 'customer']
     ]
@@ -1269,6 +1273,7 @@ $router->get(
     '/api/voice/nearby',
     [VoiceController::class, 'nearby'],
     [
+        VoiceChatMiddleware::class,
         AuthMiddleware::class,
         [RoleMiddleware::class, 'customer']
     ]
@@ -1279,6 +1284,7 @@ $router->post(
     '/api/voice/signal/send',
     [VoiceController::class, 'sendSignal'],
     [
+        VoiceChatMiddleware::class,
         AuthMiddleware::class,
         [RoleMiddleware::class, 'customer']
     ]
@@ -1289,6 +1295,7 @@ $router->get(
     '/api/voice/signal/receive',
     [VoiceController::class, 'receiveSignals'],
     [
+        VoiceChatMiddleware::class,
         AuthMiddleware::class,
         [RoleMiddleware::class, 'customer']
     ]
@@ -1299,6 +1306,7 @@ $router->post(
     '/api/voice/stop',
     [VoiceController::class, 'stop'],
     [
+        VoiceChatMiddleware::class,
         AuthMiddleware::class,
         [RoleMiddleware::class, 'customer']
     ]
@@ -1397,7 +1405,7 @@ $router->post(
     '/api/notifications/read',
     [NotificationController::class, 'markAsRead'],
     [
-        AuthMiddleware::class
+        [AuthMiddleware::class, AuthMiddleware::ALLOW_UNAPPROVED]
     ]
 );
 $router->get('/api/test-route', function () {
@@ -1420,10 +1428,39 @@ $router->post(
 );
 
 $router->get(
+    '/api/mall/position',
+    [PresenceController::class, 'position'],
+    [
+        AuthMiddleware::class,
+        [RoleMiddleware::class, 'customer']
+    ]
+);
+
+$router->get(
     '/api/mall/presence/avatars',
     [PresenceController::class, 'avatars'],
     [
         AuthMiddleware::class,
         [RoleMiddleware::class, 'customer']
     ]
+);
+
+// ============================================================
+// VENDOR LIST, BLOCK AND RESTORE (roles in config/AdminRoles.php,
+// the same roles approve rentals and adverts above)
+// ============================================================
+$router->get(
+    '/api/user/vendors',
+    [VendorApprovalController::class, 'index'],
+    [AuthMiddleware::class, VendorApproverMiddleware::class]
+);
+$router->post(
+    '/api/user/vendors/restore',
+    [VendorApprovalController::class, 'restore'],
+    [AuthMiddleware::class, VendorApproverMiddleware::class]
+);
+$router->post(
+    '/api/user/vendors/block',
+    [VendorApprovalController::class, 'block'],
+    [AuthMiddleware::class, VendorApproverMiddleware::class]
 );

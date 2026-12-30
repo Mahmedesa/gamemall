@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Store;
+use App\Core\ApiException;
 use App\Core\Database;
 use RuntimeException;
 
@@ -181,7 +182,7 @@ public function show(array $authUser, int $storeId): array
         throw new RuntimeException('Store not found', 404);
     }
 
-    if ((int) $store['Vendors_com_id'] !== $vendorId) {
+    if (!StoreAccess::manages($store, $vendorId)) {
         throw new RuntimeException(
             'You are not authorized to access this store',
             403
@@ -192,88 +193,19 @@ public function show(array $authUser, int $storeId): array
 }
 
     /**
-     * إنشاء محل جديد مرتبط تلقائيًا بالـ vendor الحالي
-     * (Vendors_com_id بيتجاب من Auth::user() مش من الـ request أبدًا)
+     * A vendor gets a store only by renting a unit, which an admin approves.
+     * The route stays, so that the app on the phones gets a clear answer.
      */
     public function create(array $authUser, array $data): array
     {
-        $vendorId = $this->currentVendorId($authUser);
+        $this->currentVendorId($authUser);
 
-        $shopName = trim($data['shop_name'] ?? '');
-
-        if ($shopName === '') {
-            throw new RuntimeException(
-                'Shop name is required',
-                422
-            );
-        }
-
-        $floorNum = $data['floor_num'] ?? null;
-
-        if (
-            $floorNum !== null &&
-            filter_var($floorNum, FILTER_VALIDATE_INT) === false
-        ) {
-            throw new RuntimeException(
-                'Floor number must be an integer',
-                422
-            );
-        }
-
-        /*
-         * التأكد إن اسم المحل مش متكرر (فيه UNIQUE KEY على shop_name في الداتا بيز)
-         */
-        if (
-            $this->store
-                ->where('shop_name', '=', $shopName)
-                ->exists()
-        ) {
-            throw new RuntimeException(
-                'Shop name already exists',
-                422
-            );
-        }
-
-        $db = Database::connection();
-
-        try {
-
-            $db->beginTransaction();
-
-           $shopLogo = $data['shop_logo'] ?? null;
-
-$storeData = [
-    'Vendors_com_id' => $vendorId,
-
-    // البيانات الحالية للمحل
-    'shop_name' => $shopName,
-    'shop_logo' => $shopLogo,
-
-    // حفظ البيانات الأصلية لاسترجاعها بعد انتهاء الإيجار
-    'default_shop_name' => $shopName,
-    'default_shop_logo' => $shopLogo,
-
-    'floor_num' => $floorNum !== null ? (int) $floorNum : null,
-    'shop_specializes' => $data['shop_specializes'] ?? null,
-    'is_active' => $data['is_active'] ?? 1
-];
-
-            $this->store->create($storeData);
-
-            $storeId = (int) $db->lastInsertId();
-
-            $db->commit();
-
-            return $this->withRating($this->store->find($storeId));
-
-        } catch (\Throwable $e) {
-
-            if ($db->inTransaction()) {
-                $db->rollBack();
-            }
-
-            throw $e;
-        }
+        throw new ApiException(
+            'STORE_NEEDS_RENTAL',
+            'لا يمكن إنشاء محل مباشرة. اختر محلًا متاحًا في المول وأرسل طلب إيجار، ويفتح بعد موافقة الإدارة والدفع.',
+            'You cannot create a store directly. Choose a vacant store in the mall and send a rental request. It opens after an admin approves it and the rent is paid.',
+            403
+        );
     }
 
     /**
@@ -297,11 +229,17 @@ $storeData = [
             );
         }
 
-        if ((int) $store['Vendors_com_id'] !== $vendorId) {
+        if (!StoreAccess::manages($store, $vendorId)) {
             throw new RuntimeException(
                 'You are not authorized to modify this store',
                 403
             );
+        }
+
+        // A tenant changes the name and the logo, which go back to the unit's
+        // own when the lease ends. Everything else belongs to the mall.
+        if (!StoreAccess::owns($store, $vendorId)) {
+            $data = array_intersect_key($data, ['shop_name' => 1, 'shop_logo' => 1]);
         }
 
         $updateData = [];

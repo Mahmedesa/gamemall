@@ -1,168 +1,59 @@
 import * as THREE from "three";
 import { useMemo } from "react";
+import { FLOOR_ORDER, mallMaterials } from "./MallMaterials";
+import { ATRIUM_HOLE, UPPER_WALK_R, UPPER_Y } from "./mallPlan";
+
+const FLAT = [-Math.PI / 2, 0, 0];
+const OUTER = { x: 67.5, z: 60 };
+const THICKNESS = 0.15; // the ground shops are 5.5 m high: their sign lights stay below the slab
+
+function withAtriumHole(shape) {
+    const hole = new THREE.Path();
+    hole.absellipse(0, 0, ATRIUM_HOLE.x, ATRIUM_HOLE.z, 0, Math.PI * 2, true, 0);
+    shape.holes.push(hole);
+    return shape;
+}
 
 export default function SecondFloorShell() {
-    const outerRadiusX = 67.5;
-    const outerRadiusZ = 60;
-
-    const innerRadiusX = 21;
-    const innerRadiusZ = 15;
-
-    const floorY = 5.5;
-    const thickness = 0.35;
-
-    const shape = useMemo(() => {
-        const outer = new THREE.Shape();
-
-        outer.absellipse(
-            0,
-            0,
-            outerRadiusX,
-            outerRadiusZ,
-            0,
-            Math.PI * 2,
-            false,
-            0
-        );
-
-        const hole = new THREE.Path();
-
-        hole.absellipse(
-            0,
-            0,
-            innerRadiusX,
-            innerRadiusZ,
-            0,
-            Math.PI * 2,
-            true,
-            0
-        );
-
-        outer.holes.push(hole);
-
-        return outer;
-    }, []);
+    const slab = useMemo(
+        () => withAtriumHole(new THREE.Shape().absellipse(0, 0, OUTER.x, OUTER.z, 0, Math.PI * 2, false, 0)),
+        []
+    );
+    const walk = useMemo(
+        () => withAtriumHole(new THREE.Shape().absellipse(0, 0, UPPER_WALK_R + 0.4, UPPER_WALK_R + 0.4, 0, Math.PI * 2, false, 0)),
+        []
+    );
 
     return (
         <group>
-
-            {/* =====================================================
-                SECOND FLOOR SHELL
-            ===================================================== */}
-
-            <mesh
-                position={[0, floorY, 0]}
-                rotation={[-Math.PI / 2, 0, 0]}
-            >
-                <extrudeGeometry
-                    args={[
-                        shape,
-                        {
-                            depth: thickness,
-                            bevelEnabled: false,
-                            curveSegments: 96,
-                        },
-                    ]}
-                />
-
-                <meshStandardMaterial
-                    color="#d5d7dc"
-                    roughness={0.65}
-                    metalness={0.08}
-                    side={THREE.DoubleSide}
-                />
+            {/* the slab; its top is just under the walking height */}
+            <mesh position={[0, UPPER_Y - THICKNESS, 0]} rotation={FLAT} renderOrder={FLOOR_ORDER.closed} material={mallMaterials.floorClosed}>
+                <extrudeGeometry args={[slab, { depth: THICKNESS - 0.005, bevelEnabled: false, curveSegments: 96 }]} />
             </mesh>
 
-
-            {/* =====================================================
-                OUTER LOWER LED RING
-            ===================================================== */}
-
-            <mesh
-                position={[0, floorY - 0.08, 0]}
-                rotation={[-Math.PI / 2, 0, 0]}
-            >
-                <ringGeometry
-                    args={[
-                        59.5,
-                        59.75,
-                        128,
-                    ]}
-                />
-
-                <meshStandardMaterial
-                    color="#38bdf8"
-                    emissive="#38bdf8"
-                    emissiveIntensity={2.5}
-                    transparent
-                    opacity={0.85}
-                />
+            {/* walking area */}
+            <mesh position={[0, UPPER_Y + 0.005, 0]} rotation={FLAT} renderOrder={FLOOR_ORDER.walk} material={mallMaterials.floor}>
+                <shapeGeometry args={[walk, 96]} />
             </mesh>
 
-
-            {/* =====================================================
-                INNER ATRIUM EDGE LIGHT
-            ===================================================== */}
-
-            <mesh
-                position={[0, floorY - 0.02, 0]}
-                rotation={[-Math.PI / 2, 0, 0]}
-            >
-                <ringGeometry
-                    args={[
-                        21.05,
-                        21.18,
-                        128,
-                ]}
-                />
-
-                <meshStandardMaterial
-                    color="#a855f7"
-                    emissive="#a855f7"
-                    emissiveIntensity={2}
-                    transparent
-                    opacity={0.8}
-                />
+            {/* the path past the shops */}
+            <mesh position={[0, UPPER_Y + 0.013, 0]} rotation={FLAT} renderOrder={FLOOR_ORDER.path} material={mallMaterials.path}>
+                <ringGeometry args={[31, 38.5, 96]} />
+            </mesh>
+            <mesh position={[0, UPPER_Y + 0.02, 0]} rotation={FLAT} renderOrder={FLOOR_ORDER.edge} material={mallMaterials.pathEdge}>
+                <ringGeometry args={[38.5, 38.62, 96]} />
+            </mesh>
+            <mesh position={[0, UPPER_Y + 0.02, 0]} rotation={FLAT} renderOrder={FLOOR_ORDER.edge} material={mallMaterials.pathEdge}>
+                <ringGeometry args={[30.88, 31, 96]} />
             </mesh>
 
-
-            {/* =====================================================
-                OUTER TOP ACCENT
-            ===================================================== */}
-
-            <mesh
-                position={[0, floorY + thickness + 0.03, 0]}
-                rotation={[-Math.PI / 2, 0, 0]}
-            >
-                <ringGeometry
-                    args={[
-                        66.7,
-                        67.15,
-                        128,
-                    ]}
-                />
-
-                <meshStandardMaterial
-                    color="#7c3cff"
-                    emissive="#7c3cff"
-                    emissiveIntensity={1.8}
-                    transparent
-                    opacity={0.7}
-                />
+            {/* outer accent, on the edge of the slab */}
+            <mesh position={[0, UPPER_Y + 0.03, 0]} rotation={FLAT} scale={[OUTER.x, OUTER.z, 1]}>
+                <ringGeometry args={[0.988, 0.995, 128]} />
+                <meshStandardMaterial color="#7c3cff" emissive="#7c3cff" emissiveIntensity={1.8} transparent opacity={0.7} />
             </mesh>
 
-
-            {/* =====================================================
-                OUTER AMBIENT LIGHT
-            ===================================================== */}
-
-            <pointLight
-                position={[0, floorY - 0.2, 0]}
-                color="#38bdf8"
-                intensity={2}
-                distance={18}
-            />
-
+            <pointLight position={[0, UPPER_Y - 0.2, 0]} color="#38bdf8" intensity={2} distance={18} />
         </group>
     );
 }

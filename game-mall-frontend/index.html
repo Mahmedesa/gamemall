@@ -4,10 +4,17 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>game-mall-frontend</title>
+    <title>XCity Mall</title>
+    <meta name="description" content="XCity Mall is a virtual shopping mall you can walk through in 3D. Create an avatar, visit stores and shop." />
+    <style>
+      .xc-splash { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 30px; background: #05040d; }
+      .xc-splash img { width: min(300px, 62vw); height: auto; }
+      .xc-splash-bar { width: 150px; height: 4px; border-radius: 4px; background: linear-gradient(90deg, #2a2145 0 35%, #7c3cff 50%, #2a2145 65% 100%) 0 0 / 300% 100%; animation: xc-splash 1.4s linear infinite; }
+      @keyframes xc-splash { from { background-position: 100% 0; } to { background-position: 0 0; } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div class="xc-splash"><img src="/app-logo.svg" alt="XCity Mall" /><span class="xc-splash-bar"></span></div></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

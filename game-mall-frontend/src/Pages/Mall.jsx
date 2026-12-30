@@ -1,6 +1,12 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
-import { useEffect, useState, useRef, useMemo } from "react";
+import WalkEdges from "../Componant/Mall/WalkEdges";
+import { DOOR_RANGE, ESCALATORS, INSIDE_DOOR, RIDE_SPEED, atMainDoor, doorDistance, isWalkable, nearestFree, shopPlacement, worldToStoreLocal } from "../Componant/Mall/mallPlan";
+import { forgetPlace, keepPlace, readPlace } from "../Componant/Mall/savedPlace";
+import ExitDoor from "../Componant/Mall/ExitDoor";
+import { getProductPricing } from "../Componant/Mall/pricing";
+import LoadingScreen from "../Componant/LoadingScreen";
+import { Suspense, useEffect, useState, useRef, useMemo } from "react";
 import * as THREE from "three";
 
 import GroundFloor from "../Componant/Mall/GroundFloor";
@@ -18,28 +24,36 @@ import MallLighting from "../Componant/Mall/MallLighting";
 import Avatar from "../Componant/Mall/Avatar";
 import StoreInterior from "../Componant/Mall/StoreInterior";
 import AvatarCustomizer from "../Componant/Mall/AvatarCustomizer";
-import VoiceChat from "../Componant/Mall/VoiceChat";
-import { DEFAULT_CUSTOMIZATION } from "../Componant/Mall/AvatarBody";
+import TryOnPanel from "../Componant/Mall/TryOnPanel";
+import { canTryOn, withoutTryOn } from "../avatar/wardrobe";
+import { loadProfile, saveProfile } from "../avatar/avatarApi";
 import { useAuth } from "../context/AuthContext";
+import { requestRental } from "../Api/rentalApi";
+import { readApiError } from "../Api/apiError";
+import { vendorStatus } from "../Componant/Vendor/vendorStatus";
 import { createStoreLayout } from "../Componant/Mall/StoreLayout";
 import CartPanel from "../Componant/Mall/Cart/CartPanel";
 import MyOrders from "../Componant/Mall/Order/MyOrders";
+import { API_ROOT, SERVER_ROOT } from "../Api/serverBase";
+import VoiceChat from "../Componant/Mall/VoiceChat";
+import useMallSound from "../Componant/Mall/useMallSound";
+import MallAdvertisements from "../Componant/Mall/MallAdvertisements";
+import OtherPlayers, { isPlayerAt, useMallPresence } from "../Componant/Mall/OtherPlayers";
+import { dir, locale, pick, t } from "../i18n";
+import LangSwitch from "../i18n/LangSwitch";
 
 
-const AVATAR_STORAGE_KEY = "mall_avatar_customization";
 
-const API_BASE_URL = "http://localhost/gmaemalling/server/public";
-const SERVER_BASE_URL = "http://localhost/gmaemalling/server";
+// The customer starts outside the door and walks into the mall on their own.
+const MALL_ENTRANCE_SPAWN = [0, 0, -65];
+const INTRO_JOYSTICK = { x: 0, z: -1 };    // same input as the touch joystick: straight ahead
+const INTRO_TIMEOUT = 14;                  // seconds, then the avatar is placed inside
 
-/* نقطة بداية العميل: برّه الباب بمسافة، وبيمشي تلقائي لحد جوه المول */
-const MALL_ENTRANCE_SPAWN = [0, 0, -72];
-const MALL_ENTRANCE_INSIDE = [0, 0, -50]; // لازم > -53 عشان الكولجن
+// Customers who stand close to each other can talk. Off unless VITE_VOICE_CHAT=1 (see .env.example).
+const VOICE_CHAT_ON = import.meta.env.VITE_VOICE_CHAT === "1";
 
-/* المشي التلقائي بيستخدم نفس مدخل الجويستيك بتاع الأفاتار.
-   لو الأفاتار مشي في الاتجاه المعاكس بدّل z من -1 إلى 1 */
-const INTRO_JOYSTICK = { x: 0, z: -1 };
-const INTRO_TIMEOUT = 12; // ثواني، بعدها بننقله جوه المول لو حصل تعطيل
-
+const API_BASE_URL = API_ROOT;
+const SERVER_BASE_URL = SERVER_ROOT;
 function getStoreLogoUrl(path) {
     if (!path) return null;
 
@@ -54,31 +68,19 @@ function getStoreLogoUrl(path) {
     return `${SERVER_BASE_URL}/${cleanPath}`;
 }
 
-const ESCALATOR_LEFT_GROUND = [-33.5, 0, 0];
-const ESCALATOR_LEFT_SECOND = [-20.5, 5.5, 0];
-
-const ESCALATOR_RIGHT_GROUND = [33.5, 0, 0];
-const ESCALATOR_RIGHT_SECOND = [20.5, 5.5, 0];
-
-/* قائمة موحّدة بكل السلالم؛ أي سلم جديد يتضاف هنا بس */
-const ESCALATORS = [
-    { id: "left", groundPos: ESCALATOR_LEFT_GROUND, secondPos: ESCALATOR_LEFT_SECOND },
-    { id: "right", groundPos: ESCALATOR_RIGHT_GROUND, secondPos: ESCALATOR_RIGHT_SECOND },
-];
-
 function mapApiStore(store) {
     const code = store.store_code || store.shop_name;
+    const { position, rotation } = shopPlacement([
+        Number(store.position_x) || 0,
+        Number(store.position_y) || 0,
+        Number(store.position_z) || 0,
+    ]);
 
     return {
         id: code,
 
-        position: [
-            Number(store.position_x) || 0,
-            Number(store.position_y) || 0,
-            Number(store.position_z) || 0,
-        ],
-
-        rotation: Number(store.rotation) || 0,
+        position,
+        rotation,
 
         width: Number(store.width) || 6,
         depth: Number(store.depth) || 10,
@@ -92,11 +94,11 @@ function mapApiStore(store) {
         shopLogo: getStoreLogoUrl(store.shop_logo),
         shopSpecializes: store.shop_specializes,
         storeRating: store.store_rating || {
-            average_rating: 0,
-            reviews_count: 0,
-        },
-        monthlyRent: Number(store.monthly_rent) || 0,
-        rentCurrencyTypeId: Number(store.rent_currency_type_id) || 0,
+    average_rating: 0,
+    reviews_count: 0,
+},
+monthlyRent: Number(store.monthly_rent) || 0,
+rentCurrencyTypeId: Number(store.rent_currency_type_id) || 0,
     };
 }
 
@@ -196,93 +198,308 @@ function useIsMobile() {
     return isMobile;
 }
 
+// Phone-width layout flag (works while resizing / rotating too, not just on first load).
+function useIsNarrow(maxWidth = 640) {
+    const [narrow, setNarrow] = useState(
+        () => typeof window !== "undefined" && window.innerWidth <= maxWidth
+    );
+
+    useEffect(() => {
+        const handleResize = () => setNarrow(window.innerWidth <= maxWidth);
+        handleResize();
+        window.addEventListener("resize", handleResize);
+        window.addEventListener("orientationchange", handleResize);
+        return () => {
+            window.removeEventListener("resize", handleResize);
+            window.removeEventListener("orientationchange", handleResize);
+        };
+    }, [maxWidth]);
+
+    return narrow;
+}
+
 /* =========================================================
    CAMERA FOLLOWER
 ========================================================= */
 
-function CameraFollower({ avatarMeshRef, controlsRef }) {
+// where the camera starts: this far behind the avatar and this high (metres)
+const START_BEHIND = 4.8;
+const START_HEIGHT = 2.9;
+
+// looking around with the mouse, no button held
+const LOOK_PER_HEIGHT = Math.PI * 1.1;  // radians for a move as long as the picture is high
+const EDGE_ZONE = 0.12;                 // while walking, the camera keeps turning near the left / right edge
+const EDGE_TURN = 1.5;                  // radians per second at the very edge
+
+const MIN_DISTANCE = 2;
+
+/**
+ * How far the camera can go from `from` along `dir` before a side, the back or the ceiling
+ * of the shop. The front is open: there it may stand outside and look in, as in the mall.
+ */
+function roomDistance(from, dir, store) {
+    const gap = 0.35;
+    const p = worldToStoreLocal([from.x, from.y, from.z], store);
+    const tip = worldToStoreLocal([from.x + dir.x, from.y, from.z + dir.z], store);
+    const along = (start, step, limit) => {
+        if (Math.abs(step) < 1e-6) return Infinity;
+        return Math.max(((step > 0 ? limit : -limit) - start) / step, 0);
+    };
+    const sides = Math.min(
+        along(p.x, tip.x - p.x, store.width / 2 - gap),
+        dir.y > 1e-6 ? (store.position[1] + (store.height || 5.5) - gap - from.y) / dir.y : Infinity
+    );
+    const toFront = tip.z > p.z;
+    // out of the front only when it is clear of the ends of the side walls
+    const toEnd = along(p.z, tip.z - p.z, store.depth / 2 + (toFront ? gap : -gap));
+    return Math.max(0.6, toFront && toEnd < sides ? Infinity : Math.min(sides, toEnd));
+}
+
+function CameraFollower({ avatarMeshRef, controlsRef, isInsideStore = false, activeStore = null, isRiding = false, followRef }) {
     const prevAvatarPos = useRef(null);
-    const scene = useThree((state) => state.scene);
+    const { scene, camera, gl } = useThree();
+    const look = useRef({ yaw: 0, pitch: 0, x: null, y: null, edge: 0, last: 0 });
+    const raycaster = useMemo(() => new THREE.Raycaster(), []);
     const frameCount = useRef(0);
 
-    const raycaster = useMemo(() => new THREE.Raycaster(), []);
+    // the distance the user picked with zoom; the camera only comes closer than this
+    // while a real wall is between it and the avatar, then eases back out
+    const desiredDist = useRef(null);
+    const allowedDist = useRef(null);
+    const userActive = useRef(false);
+    const settleFrames = useRef(0);
+    const zoomed = useRef(false);
 
-    useFrame(() => {
-        const avatar = avatarMeshRef.current;
+    useEffect(() => {
         const controls = controlsRef.current;
-        if (!avatar || !controls) return;
+        if (!controls) return;
 
-        const cam = controls.object;
-        raycaster.camera = cam; // يمنع خطأ الـ Sprite
+        // OrbitControls applies a wheel/pinch zoom on its next update(), so the new
+        // distance is read a few frames after the gesture ends (see useFrame)
+        // only a zoom changes the wanted distance: turning while a wall holds the camera
+        // close must not make "close" the new distance
+        const onStart = () => { userActive.current = true; };
+        const onEnd = () => {
+            userActive.current = false;
+            if (zoomed.current) settleFrames.current = 6;
+            zoomed.current = false;
+        };
+        const onWheel = () => { zoomed.current = true; };
+        const onTouch = (e) => { if (e.touches.length > 1) zoomed.current = true; };
+        const canvas = gl.domElement;
+        canvas.addEventListener("wheel", onWheel, { capture: true, passive: true });
+        canvas.addEventListener("touchmove", onTouch, { passive: true });
 
-        const currentPos = avatar.position;
+        controls.addEventListener("start", onStart);
+        controls.addEventListener("end", onEnd);
 
-        // أول فريم: الكاميرا خلف الأفاتار ناحية الباب (z أصغر)
-        if (!prevAvatarPos.current) {
-            controls.target.set(
-                currentPos.x,
-                currentPos.y + 1.2,
-                currentPos.z
-            );
+        return () => {
+            canvas.removeEventListener("wheel", onWheel, { capture: true });
+            canvas.removeEventListener("touchmove", onTouch);
+            controls.removeEventListener("start", onStart);
+            controls.removeEventListener("end", onEnd);
+        };
+    }, [controlsRef, gl]);
 
-            cam.position.set(
-                currentPos.x,
-                currentPos.y + 3,
-                currentPos.z - 5
-            );
+    // The mouse turns the camera without holding a button, in the mall and in the shops.
+    useEffect(() => {
+        const canvas = gl.domElement;
+        const l = look.current;
 
-            prevAvatarPos.current = currentPos.clone();
-            controls.update();
-            return;
-        }
+        const onLeave = () => {
+            l.x = l.y = null;
+            l.edge = 0;
+        };
 
-        // احسب الإزاحة وحدّث المكان القديم فورًا (قبل أي حاجة ممكن تفشل)
-        const dx = currentPos.x - prevAvatarPos.current.x;
-        const dy = currentPos.y - prevAvatarPos.current.y;
-        const dz = currentPos.z - prevAvatarPos.current.z;
-        prevAvatarPos.current.copy(currentPos);
-
-        controls.target.x += dx;
-        controls.target.y += dy;
-        controls.target.z += dz;
-
-        cam.position.x += dx;
-        cam.position.y += dy;
-        cam.position.z += dz;
-
-        // فحص الحجب (occlusion) مكلّف؛ كل 4 فريمات كفاية بصريًا
-        frameCount.current += 1;
-
-        if (frameCount.current % 4 === 0) {
-            try {
-                const targetVec = controls.target.clone();
-                const dir = cam.position.clone().sub(targetVec).normalize();
-                const maxDist = cam.position.distanceTo(targetVec);
-
-                raycaster.set(targetVec, dir);
-                raycaster.far = maxDist;
-
-                const hits = raycaster
-                    .intersectObjects(scene.children, true)
-                    .filter(
-                        (h) =>
-                            h.object !== avatar &&
-                            !h.object.isSprite &&
-                            !h.object.isLine &&
-                            !h.object.isPoints
-                    );
-
-                if (hits.length > 0) {
-                    const safeDist = Math.max(hits[0].distance - 0.5, 2.0);
-                    const newCamPos = targetVec.add(dir.multiplyScalar(safeDist));
-                    cam.position.lerp(newCamPos, 0.2);
-                }
-            } catch (e) {
-                console.warn("Camera occlusion check failed:", e);
+        const onMove = (e) => {
+            if (e.pointerType !== "mouse") return;
+            // buttons: OrbitControls is dragging
+            if (e.buttons) {
+                onLeave();
+                return;
             }
+
+            const rect = canvas.getBoundingClientRect();
+            if (l.x !== null) {
+                const k = LOOK_PER_HEIGHT / rect.height;
+                l.yaw -= (e.clientX - l.x) * k;
+                l.pitch -= (e.clientY - l.y) * k * 0.5;
+                l.last = performance.now();
+            }
+            l.x = e.clientX;
+            l.y = e.clientY;
+
+            const side = (e.clientX - rect.left) / rect.width;
+            if (side < EDGE_ZONE) l.edge = 1 - side / EDGE_ZONE;
+            else if (side > 1 - EDGE_ZONE) l.edge = -(1 - (1 - side) / EDGE_ZONE);
+            else l.edge = 0;
+        };
+
+        canvas.addEventListener("pointermove", onMove);
+        canvas.addEventListener("pointerleave", onLeave);
+        return () => {
+            canvas.removeEventListener("pointermove", onMove);
+            canvas.removeEventListener("pointerleave", onLeave);
+            onLeave();
+        };
+    }, [gl]);
+
+    // turns the camera around the avatar by what the mouse asked for since the last frame
+    const applyLook = (controls, delta) => {
+        const l = look.current;
+        const avatar = avatarMeshRef.current;
+
+        if (l.edge && !userActive.current && !isRiding && avatar.userData.speed > 0.1) {
+            l.yaw += l.edge * EDGE_TURN * delta;
         }
 
+        // on the escalator the camera swings behind the avatar, and while another device leads
+        // it looks where that one looks, unless the customer looks around here
+        const lead = isRiding ? avatar.rotation.y : followRef.current?.view;
+        if (typeof lead === "number" && !userActive.current && performance.now() - l.last > 600) {
+            const offset = camera.position.clone().sub(controls.target);
+            const turn = lead + Math.PI - Math.atan2(offset.x, offset.z);
+            l.yaw = Math.atan2(Math.sin(turn), Math.cos(turn)) * (isRiding ? Math.min(1, delta * 1.2) : 0.35);
+        }
+
+        if (Math.abs(l.yaw) < 1e-5 && Math.abs(l.pitch) < 1e-5) return;
+
+        const share = 1 - Math.exp(-20 * delta);
+        const spherical = new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
+        spherical.theta += l.yaw * share;
+        spherical.phi = THREE.MathUtils.clamp(
+            spherical.phi + l.pitch * share,
+            controls.minPolarAngle,
+            controls.maxPolarAngle
+        );
+        l.yaw *= 1 - share;
+        l.pitch *= 1 - share;
+        camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(spherical));
+    };
+
+    // a shop is entered like the mall: right behind the avatar, facing the way it faces
+    const standBehind = (controls) => {
+        const avatar = avatarMeshRef.current;
+        const { x, y, z } = avatar.position;
+        const yaw = avatar.rotation.y || 0;
+        controls.target.set(x, y + 1.2, z);
+        camera.position.set(x - Math.sin(yaw) * START_BEHIND, y + START_HEIGHT, z - Math.cos(yaw) * START_BEHIND);
+        desiredDist.current = camera.position.distanceTo(controls.target);
+        allowedDist.current = desiredDist.current;
+        prevAvatarPos.current = avatar.position.clone();
+    };
+
+    const storeId = isInsideStore ? activeStore?.storeId : null;
+
+    useEffect(() => {
+        const controls = controlsRef.current;
+        if (!controls) return;
+
+        // in a small shop the wall behind may be closer than the mall's nearest zoom
+        controls.minDistance = storeId ? 0.9 : MIN_DISTANCE;
+        if (storeId && avatarMeshRef.current) standBehind(controls);
         controls.update();
+    }, [storeId, controlsRef]);
+
+    // true for things the camera may look through: the avatar itself,
+    // hidden objects, glass and other see-through materials, lines and sprites
+    const ignoreHit = (object) => {
+        if (!object.isMesh) return true;
+
+        for (let o = object; o; o = o.parent) {
+            if (o === avatarMeshRef.current) return true;
+            if (o.visible === false) return true;
+        }
+
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+
+        return materials.every(
+            (m) => !m || m.visible === false || (m.transparent && m.opacity < 0.6) || m.depthWrite === false
+        );
+    };
+
+    useFrame((_, delta) => {
+        if (!avatarMeshRef.current || !controlsRef.current) return;
+
+        const controls = controlsRef.current;
+        const currentPos = avatarMeshRef.current.position;
+
+        if (prevAvatarPos.current) {
+            const deltaX = currentPos.x - prevAvatarPos.current.x;
+            const deltaY = currentPos.y - prevAvatarPos.current.y;
+            const deltaZ = currentPos.z - prevAvatarPos.current.z;
+
+            controls.target.x += deltaX;
+            controls.target.y += deltaY;
+            controls.target.z += deltaZ;
+
+            controls.object.position.x += deltaX;
+            controls.object.position.y += deltaY;
+            controls.object.position.z += deltaZ;
+
+            applyLook(controls, Math.min(delta, 0.1));
+
+            if (desiredDist.current === null) {
+                desiredDist.current = camera.position.distanceTo(controls.target);
+                allowedDist.current = desiredDist.current;
+            }
+
+            if (settleFrames.current > 0) {
+                settleFrames.current -= 1;
+                if (settleFrames.current === 0) {
+                    desiredDist.current = camera.position.distanceTo(controls.target);
+                    allowedDist.current = desiredDist.current;
+                }
+            } else if (!userActive.current) {
+                // a shelf seen from inside is invisible, so there the camera need not come nearer
+                const minDist = isInsideStore ? 1.7 : MIN_DISTANCE;
+
+                // occlusion check is costly (recursive raycast), so every 4 frames
+                frameCount.current += 1;
+
+                if (frameCount.current % 4 === 0) {
+                    const dir = camera.position.clone().sub(controls.target).normalize();
+
+                    raycaster.camera = camera;
+                    raycaster.set(controls.target, dir);
+                    raycaster.far = desiredDist.current;
+
+                    const hit = raycaster
+                        .intersectObjects(scene.children, true)
+                        .find((h) => !ignoreHit(h.object));
+
+                    allowedDist.current = hit
+                        ? Math.max(hit.distance - 0.3, minDist)
+                        : desiredDist.current;
+                }
+
+                // ease toward the allowed distance (in when blocked, back out when clear)
+                const offset = camera.position.clone().sub(controls.target);
+                const dist = offset.length();
+                const next = THREE.MathUtils.lerp(dist, allowedDist.current, 0.15);
+
+                if (Math.abs(next - dist) > 0.001) {
+                    camera.position.copy(controls.target).add(offset.setLength(next));
+                }
+            }
+
+            controls.update();
+        } else {
+            // first frame: start right behind the avatar, facing the way it faces
+            // (the canvas camera starts at [0, 6, 14], about 60 m from the entrance
+            // spawn, and that distance used to become the kept zoom distance)
+            standBehind(controls);
+            controls.update();
+        }
+
+        prevAvatarPos.current = currentPos.clone();
+
+        // the shop's walls are single-sided: the camera may never be behind one
+        if (isInsideStore && activeStore) {
+            const offset = camera.position.clone().sub(controls.target);
+            const room = roomDistance(controls.target, offset.clone().normalize(), activeStore);
+            if (offset.length() > room) camera.position.copy(controls.target).add(offset.setLength(room));
+        }
     });
 
     return null;
@@ -292,41 +509,48 @@ function CameraFollower({ avatarMeshRef, controlsRef }) {
    ESCALATOR CONTROLLER
 ========================================================= */
 
-function EscalatorController({
-    isTransitioning,
-    targetPos,
-    avatarMeshRef,
-    onComplete,
-}) {
-    useFrame((_, delta) => {
-        if (
-            !isTransitioning ||
-            !avatarMeshRef.current ||
-            !targetPos
-        ) {
-            return;
+function EscalatorController({ isTransitioning, path, avatarMeshRef, onComplete }) {
+    const next = useRef(0); // the point of the path the avatar is heading for
+
+    useEffect(() => {
+        next.current = 0;
+    }, [path, isTransitioning]);
+
+    useFrame((_, frameDelta) => {
+        const mesh = avatarMeshRef.current;
+        // past the end: arrived, only waiting for the page to hear of it
+        if (!isTransitioning || !mesh || !path || next.current >= path.length) return;
+
+        mesh.userData.drivenAt = performance.now();
+        const delta = Math.min(frameDelta, 0.25);
+        const pos = mesh.position;
+        let left = RIDE_SPEED * delta;
+
+        while (left > 0 && next.current < path.length) {
+            const [tx, ty, tz] = path[next.current];
+            const dx = tx - pos.x, dy = ty - pos.y, dz = tz - pos.z;
+            const dist = Math.hypot(dx, dy, dz);
+
+            if (dist <= left) {
+                pos.set(tx, ty, tz);
+                left -= dist;
+                next.current += 1;
+                continue;
+            }
+
+            pos.x += (dx / dist) * left;
+            pos.y += (dy / dist) * left;
+            pos.z += (dz / dist) * left;
+            left = 0;
+
+            // face the way it goes: the shops on the way up; stand still on the steps
+            const turn = Math.atan2(dx, dz) - mesh.rotation.y;
+            mesh.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-8 * delta));
+            mesh.userData.speed = Math.abs(dy) > 0.01 ? 0 : RIDE_SPEED;
         }
 
-        const currentPos = avatarMeshRef.current.position;
-        const speed = 5 * delta;
-
-        currentPos.x += (targetPos[0] - currentPos.x) * speed;
-        currentPos.y += (targetPos[1] - currentPos.y) * speed;
-        currentPos.z += (targetPos[2] - currentPos.z) * speed;
-
-        const dist = Math.hypot(
-            targetPos[0] - currentPos.x,
-            targetPos[1] - currentPos.y,
-            targetPos[2] - currentPos.z
-        );
-
-        if (dist < 0.3) {
-            currentPos.set(
-                targetPos[0],
-                targetPos[1],
-                targetPos[2]
-            );
-
+        if (next.current >= path.length) {
+            mesh.userData.speed = 0;
             onComplete();
         }
     });
@@ -335,7 +559,7 @@ function EscalatorController({
 }
 
 /* =========================================================
-   INTRO WALK (المشي التلقائي من برّه الباب لجوه المول)
+   INTRO WALK (from outside the door into the mall)
 ========================================================= */
 
 function IntroWalkController({ active, avatarMeshRef, target, onComplete }) {
@@ -345,17 +569,14 @@ function IntroWalkController({ active, avatarMeshRef, target, onComplete }) {
         const mesh = avatarMeshRef.current;
         if (!active || !mesh) return;
 
-        // الأفاتار بيمشي بنفسه (بنفس حركته وأنيميشنه)، هنا بس بنراقب الوصول
+        // the avatar walks by itself (INTRO_JOYSTICK); this only watches for the arrival
         elapsed.current += Math.min(delta, 0.05);
 
         const arrived = mesh.position.z >= target[2];
-        const timedOut = elapsed.current > INTRO_TIMEOUT;
 
-        if (arrived || timedOut) {
-            // أمان: لو اتعطّل في الطريق ننقله جوه المول
-            if (!arrived) {
-                mesh.position.set(target[0], target[1], target[2]);
-            }
+        if (arrived || elapsed.current > INTRO_TIMEOUT) {
+            // stuck on the way: place it inside
+            if (!arrived) mesh.position.set(target[0], target[1], target[2]);
 
             elapsed.current = 0;
             onComplete();
@@ -369,211 +590,36 @@ function IntroWalkController({ active, avatarMeshRef, target, onComplete }) {
    STORE COLLISION
 ========================================================= */
 
-function worldToStoreLocal(point, store) {
-    const dx = point[0] - store.position[0];
-    const dz = point[2] - store.position[2];
+// the store interior only draws the vendor's saved layout (shelves, displays, counter),
+// so the avatar collides with exactly those boxes, nothing invisible
+const AVATAR_RADIUS_INDOOR = 0.3;
 
-    const cos = Math.cos(-store.rotation);
-    const sin = Math.sin(-store.rotation);
-
-    return {
-        x: dx * cos - dz * sin,
-        z: dx * sin + dz * cos,
-    };
-}
-function isInsideInteriorObstacle(point, store) {
-    if (!store) return false;
+function isInsideInteriorObstacle(point, store, layout) {
+    if (!store || !layout?.items?.length) return false;
 
     const local = worldToStoreLocal(point, store);
 
-    const avatarRadius = 0.65;
-
-    const layout = createStoreLayout(store);
-
-    // ==========================================
-    // SHELVES
-    // ==========================================
-
-    for (const shelf of layout.shelves) {
-        const dx = local.x - shelf.position[0];
-        const dz = local.z - shelf.position[2];
-
-        const cos = Math.cos(-shelf.rotation);
-        const sin = Math.sin(-shelf.rotation);
-
-        const obstacleX =
-            dx * cos - dz * sin;
-
-        const obstacleZ =
-            dx * sin + dz * cos;
-
-        const halfWidth =
-            0.7 / 2 + avatarRadius;
-
-        const halfDepth =
-            shelf.width / 2 + avatarRadius;
+    for (const item of layout.items) {
+        const w = Math.max(Number(item.width) || 1, 0.1);
+        const d = Math.max(Number(item.depth) || 1, 0.1);
+        const dx = local.x - (Number(item.position_x) || 0);
+        const dz = local.z - (Number(item.position_z) || 0);
+        const r = Number(item.rotation_y) || 0;
+        const ox = dx * Math.cos(r) - dz * Math.sin(r);
+        const oz = dx * Math.sin(r) + dz * Math.cos(r);
+        // the boards of a shelf stick out of its box, on the front (StoreInterior)
+        const boards = String(item.item_type || "").toLowerCase() === "shelf" ? Math.min(d, 0.8) / 2 : 0;
 
         if (
-            Math.abs(obstacleX) <= halfWidth &&
-            Math.abs(obstacleZ) <= halfDepth
+            Math.abs(ox) <= w / 2 + AVATAR_RADIUS_INDOOR &&
+            oz >= -d / 2 - AVATAR_RADIUS_INDOOR &&
+            oz <= d / 2 + boards + AVATAR_RADIUS_INDOOR
         ) {
             return true;
         }
-    }
-
-    // ==========================================
-    // COUNTER
-    // ==========================================
-
-    const counter = layout.counter;
-
-    const counterDX =
-        local.x - counter.position[0];
-
-    const counterDZ =
-        local.z - counter.position[2];
-
-    const counterHalfWidth =
-        counter.width / 2 + avatarRadius;
-
-    const counterHalfDepth =
-        counter.depth / 2 + avatarRadius;
-
-    if (
-        Math.abs(counterDX) <= counterHalfWidth &&
-        Math.abs(counterDZ) <= counterHalfDepth
-    ) {
-        return true;
     }
 
     return false;
-}
-
-function storeLocalToWorld(localPoint, store) {
-    const cos = Math.cos(store.rotation || 0);
-    const sin = Math.sin(store.rotation || 0);
-
-    return [
-        store.position[0] + localPoint.x * cos - localPoint.z * sin,
-        store.position[1] + localPoint.y,
-        store.position[2] + localPoint.x * sin + localPoint.z * cos,
-    ];
-}
-
-/* =========================================================
-   STORE INTERIOR COLLISION
-========================================================= */
-
-function createStoreInteriorCollisionChecker(store, onExit) {
-    return (nextPosition) => {
-        if (!store) return true;
-
-        const local = worldToStoreLocal(nextPosition, store);
-
-        const avatarRadius = 0.65;
-
-        const halfWidth = store.width / 2;
-        const halfDepth = store.depth / 2;
-
-        const innerMinX = -halfWidth + avatarRadius;
-        const innerMaxX = halfWidth - avatarRadius;
-
-        const innerMinZ = -halfDepth + avatarRadius;
-        const innerMaxZ = halfDepth - avatarRadius;
-
-        const entranceWidth = Math.min(
-            store.width * 0.32,
-            2.4
-        );
-
-        const doorHalfWidth = entranceWidth / 2 + 0.45;
-
-        const insideWidth =
-            local.x >= innerMinX &&
-            local.x <= innerMaxX;
-
-        const insideDepth =
-            local.z >= innerMinZ &&
-            local.z <= innerMaxZ;
-
-        /*
-         * الحركة الطبيعية داخل المحل
-         */
-        if (insideWidth && insideDepth) {
-            return true;
-        }
-
-        /*
-         * السماح بالخروج فقط من منطقة الباب
-         */
-        const inDoorWidth =
-            Math.abs(local.x) <= doorHalfWidth;
-
-        const atFrontDoor =
-            local.z > innerMaxZ &&
-            local.z <= halfDepth + 1.4;
-
-        if (inDoorWidth && atFrontDoor) {
-            return true;
-        }
-
-        /*
-         * لو خرج من الباب لمسافة كافية
-         * نرجعه للمول
-         */
-        if (
-            inDoorWidth &&
-            local.z > halfDepth + 0.8
-        ) {
-            if (onExit) {
-                onExit();
-            }
-
-            return true;
-        }
-
-        /*
-         * ممنوع الخروج من الحوائط
-         */
-        return false;
-    };
-}
-
-function isInsideStoreCollision(point, store) {
-    const isAvatarOnGround = point[1] < 3.0;
-    const isStoreOnGround = store.position[1] < 3.0;
-
-    if (isAvatarOnGround !== isStoreOnGround) {
-        return false;
-    }
-
-    const local = worldToStoreLocal(point, store);
-    const avatarRadius = 0.65;
-
-    const halfWidth = store.width / 2 + avatarRadius;
-    const halfDepth = store.depth / 2 + avatarRadius;
-
-    if (
-        Math.abs(local.x) > halfWidth ||
-        Math.abs(local.z) > halfDepth
-    ) {
-        return false;
-    }
-
-    const entranceWidth = Math.min(
-        store.width * 0.32,
-        2.4
-    );
-
-    const doorHalfWidth = entranceWidth / 2 + 0.45;
-    const nearFront = local.z > store.depth / 2 - 1.1;
-    const insideDoor = Math.abs(local.x) <= doorHalfWidth;
-
-    if (nearFront && insideDoor) {
-        return false;
-    }
-
-    return true;
 }
 
 function isValidInsideStorePosition(point, store) {
@@ -581,7 +627,7 @@ function isValidInsideStorePosition(point, store) {
 
     const local = worldToStoreLocal(point, store);
 
-    const avatarRadius = 0.65;
+    const avatarRadius = AVATAR_RADIUS_INDOOR + 0.05;
 
     const halfWidth = store.width / 2 - avatarRadius;
     const halfDepth = store.depth / 2 - avatarRadius;
@@ -618,108 +664,31 @@ function isValidInsideStorePosition(point, store) {
     return false;
 }
 
-function isInsideActiveStore(point, store) {
-    if (!store) return true;
-
-    const local = worldToStoreLocal(point, store);
-
-    const avatarRadius = 0.55;
-
-    const halfWidth = store.width / 2 - avatarRadius;
-    const halfDepth = store.depth / 2 - avatarRadius;
-
-    // حدود المحل من الداخل
-    if (
-        Math.abs(local.x) > halfWidth ||
-        Math.abs(local.z) > halfDepth
-    ) {
-        return false;
+/** What the customer must choose between (size, colour…) before a product goes in the cart. */
+const readActiveVariants = async (product) => {
+    try {
+        const response = await fetch(`${API_BASE_URL}/api/products/variants?product_id=${product.product_id}`, {
+            headers: { Accept: "application/json" },
+        });
+        const result = await response.json();
+        return (Array.isArray(result.data) ? result.data : [])
+            .filter((v) => Number(v.is_active) === 1)
+            .map((v) => ({ ...v, ...getProductPricing(v, product) }));
+    } catch {
+        return []; // the server still asks for a choice when one is needed
     }
+};
 
-    return true;
-}
+const readStoreAccess = async (storeId, token) => {
+    const response = await fetch(`${API_BASE_URL}/api/mall/store/access?store_id=${storeId}`, {
+        headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+    });
+    const result = await response.json();
+    return response.ok && result.success ? result.data : null;
+};
 
-/* =========================================================
-   FOUNTAIN COLLISION (تغطية حوض النافورة بالكامل بالأرضي)
-========================================================= */
-
-function isInsideFountain(point) {
-    const [x, y, z] = point;
-    if (y < 3.0) {
-        const distFromCenter = Math.hypot(x, z);
-        if (distFromCenter < 10.5) {
-            return true;
-        }
-    }
-    return false;
-}
-
-/* =========================================================
-   SECOND FLOOR GLASS / BOUNDARIES (منع التجاوز خارج الدور الثاني)
-========================================================= */
-
-function isOutsideSecondFloorBounds(point) {
-    const [x, y, z] = point;
-
-    if (y >= 3.0) {
-        const avatarRadius = 0.8;
-
-        const MIN_X = -55 + avatarRadius;
-        const MAX_X = 55 - avatarRadius;
-        const MIN_Z = -50 + avatarRadius;
-        const MAX_Z = 50 - avatarRadius;
-
-        if (x < MIN_X || x > MAX_X || z < MIN_Z || z > MAX_Z) {
-            return true;
-        }
-    }
-    return false;
-}
-
-/* =========================================================
-   SECOND FLOOR ATRIUM RAILING (منع السقوط من فتحة المطل)
-========================================================= */
-
-function isInsideAtriumRailing(point) {
-    const [x, y, z] = point;
-
-    if (y >= 3.0) {
-        const distance = Math.hypot(x, z);
-        const ATRIUM_RAILING_RADIUS = 21.0;
-
-        const nearAnyEscalator = ESCALATORS.some(
-            (esc) =>
-                Math.hypot(x - esc.secondPos[0], z - esc.secondPos[2]) < 4.0
-        );
-
-        if (nearAnyEscalator) {
-            return false;
-        }
-
-        if (distance < ATRIUM_RAILING_RADIUS) {
-            return true;
-        }
-    }
-    return false;
-}
-
-/* =========================================================
-   MALL OUTSIDE BOUNDS
-========================================================= */
-
-function isOutsideMall(point) {
-    const [x, , z] = point;
-
-    // السماح بمنطقة المدخل (منصة الدخول)
-    const inEntranceZone = Math.abs(x) <= 8 && z >= -61 && z < -53;
-    if (inEntranceZone) return false;
-
-    return x < -58 || x > 58 || z < -53 || z > 53;
-}
-
-
-function getStoreEntrancePosition(store, inside = true) {
-    const entranceOffset = store.depth / 2 + (inside ? -1.5 : 1.5);
+function getStoreEntrancePosition(store, inside = true, steps = 1.5) {
+    const entranceOffset = store.depth / 2 + (inside ? -steps : steps);
 
     const localPosition = new THREE.Vector3(
         0,
@@ -741,7 +710,7 @@ function getStoreEntrancePosition(store, inside = true) {
    MASTER COLLISION CHECKER
 ========================================================= */
 
-function createCollisionChecker(stores, activeStore, isInsideStore) {
+function createCollisionChecker(stores, activeStore, isInsideStore, storeLayout) {
     return (nextPosition) => {
 
         // ==========================================
@@ -749,50 +718,29 @@ function createCollisionChecker(stores, activeStore, isInsideStore) {
         // ==========================================
         if (isInsideStore && activeStore) {
 
-            // Collision مع الرفوف والـ Counter
-            if (
-                isInsideInteriorObstacle(
-                    nextPosition,
-                    activeStore
-                )
-            ) {
-                return false;
-            }
+    // Collision مع الرفوف والـ Counter
+    if (
+        isInsideInteriorObstacle(
+            nextPosition,
+            activeStore,
+            storeLayout
+        )
+    ) {
+        return false;
+    }
 
-            // حدود المحل والباب
-            return isValidInsideStorePosition(
-                nextPosition,
-                activeStore
-            );
-        }
+    // حدود المحل والباب
+    return isValidInsideStorePosition(
+        nextPosition,
+        activeStore
+    );
+}
 
         // ==========================================
         // المول
         // ==========================================
 
-        if (isOutsideMall(nextPosition)) {
-            return false;
-        }
-
-        if (isInsideFountain(nextPosition)) {
-            return false;
-        }
-
-        if (isOutsideSecondFloorBounds(nextPosition)) {
-            return false;
-        }
-
-        if (isInsideAtriumRailing(nextPosition)) {
-            return false;
-        }
-
-        for (const store of stores) {
-            if (isInsideStoreCollision(nextPosition, store)) {
-                return false;
-            }
-        }
-
-        return true;
+        return isWalkable(nextPosition, stores);
     };
 }
 
@@ -805,7 +753,7 @@ function MallScene({
     secondStores,
     onAvatarMove,
     isTransitioning,
-    targetPos,
+    ridePath,
     avatarMeshRef,
     onEscalatorComplete,
     controlsRef,
@@ -813,13 +761,17 @@ function MallScene({
     joystickInput,
     activeStore,
     onExitStore,
-    avatarCustomization,
-    isInsideStore,
-    avatarStartPosition,
-    onProductSelect,
     introActive,
     onIntroComplete,
-}) {
+    avatarCustomization,
+    isInsideStore,
+    start,
+    followRef,
+    onProductSelect,
+    onLayoutLoaded,
+    onProductsLoaded,
+    otherPlayers,
+}) { 
     return (
         <>
             <color attach="background" args={["#111722"]} />
@@ -830,46 +782,60 @@ function MallScene({
             <MallFacade />
             <Atrium />
             <AtriumRailing />
+            <WalkEdges groundStores={groundStores} secondStores={secondStores} />
 
-            <GroundFloor stores={groundStores} />
-            <SecondFloor stores={secondStores} />
+            {/* the shop the visitor is in is drawn by StoreInterior, with an open front */}
+            <GroundFloor stores={groundStores.filter((s) => !isInsideStore || s.storeId !== activeStore?.storeId)} />
+            <SecondFloor stores={secondStores.filter((s) => !isInsideStore || s.storeId !== activeStore?.storeId)} />
 
             {isInsideStore && activeStore && (
-                <StoreInterior
-                    store={activeStore}
-                    onExit={onExitStore}
-                    onProductSelect={onProductSelect}
-                />
-            )}
+    <StoreInterior
+        store={activeStore}
+        onExit={onExitStore}
+        onProductSelect={onProductSelect}
+        onLayoutLoaded={onLayoutLoaded}
+        onProductsLoaded={onProductsLoaded}
+    />
+)}
 
             <MainEntrance />
             <Escalators />
             <VerticalCores />
             <MallDetails />
+            <MallAdvertisements />
 
-            {/* Outdoor ground (أرضية برّه المدخل) */}
+            {/* ground outside the entrance */}
             <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, -76]}>
                 <planeGeometry args={[70, 40]} />
                 <meshStandardMaterial color="#1b2030" roughness={0.9} />
             </mesh>
 
-            <Avatar
-                position={avatarStartPosition}
+            <OtherPlayers players={otherPlayers} />
+
+            <Avatar 
+    position={start.position}
+                rotation={start.rotation}
+                followRef={followRef}
+                walksIn={introActive}
                 isTransitioning={isTransitioning}
                 onPositionUpdate={onAvatarMove}
                 canMove={canMove}
                 joystickInput={joystickInput}
-                customization={avatarCustomization}
+                profile={avatarCustomization}
             />
 
             <CameraFollower
                 avatarMeshRef={avatarMeshRef}
                 controlsRef={controlsRef}
+                isInsideStore={isInsideStore}
+                activeStore={activeStore}
+                isRiding={isTransitioning}
+                followRef={followRef}
             />
 
             <EscalatorController
                 isTransitioning={isTransitioning}
-                targetPos={targetPos}
+                path={ridePath}
                 avatarMeshRef={avatarMeshRef}
                 onComplete={onEscalatorComplete}
             />
@@ -877,25 +843,10 @@ function MallScene({
             <IntroWalkController
                 active={introActive}
                 avatarMeshRef={avatarMeshRef}
-                target={MALL_ENTRANCE_INSIDE}
+                target={INSIDE_DOOR}
                 onComplete={onIntroComplete}
             />
 
-            {/* Fountain */}
-            <mesh position={[0, 0.25, 0]}>
-                <cylinderGeometry args={[21, 21, 0.5, 64]} />
-                <meshStandardMaterial color="#eeeeee" />
-            </mesh>
-
-            <mesh position={[0, 0.7, 0]}>
-                <cylinderGeometry args={[5, 5, 0.8, 64]} />
-                <meshStandardMaterial color="#bfc7d1" />
-            </mesh>
-
-            <mesh position={[0, 1.2, 0]}>
-                <cylinderGeometry args={[3.5, 3.5, 0.5, 64]} />
-                <meshStandardMaterial color="#8fd3ff" />
-            </mesh>
         </>
     );
 }
@@ -908,16 +859,17 @@ function VirtualJoystick({ onMove }) {
     const touchRef = useRef(null);
     const [stickPos, setStickPos] = useState({ x: 0, y: 0 });
     const [active, setActive] = useState(false);
-
+   
 
     const handleTouchStart = (e) => {
         setActive(true);
-        updateJoystick(e.touches[0]);
+        updateJoystick(e.targetTouches[0]);
     };
 
     const handleTouchMove = (e) => {
         if (!active) return;
-        updateJoystick(e.touches[0]);
+        // targetTouches: only the finger on the joystick, not the one that turns the camera
+        updateJoystick(e.targetTouches[0]);
     };
 
     const handleTouchEnd = () => {
@@ -954,6 +906,7 @@ function VirtualJoystick({ onMove }) {
             onTouchStart={handleTouchStart}
             onTouchMove={handleTouchMove}
             onTouchEnd={handleTouchEnd}
+            onTouchCancel={handleTouchEnd}
             style={{
                 position: "absolute",
                 bottom: "40px",
@@ -967,6 +920,8 @@ function VirtualJoystick({ onMove }) {
                 touchAction: "none",
             }}
         >
+            {/* a wider area for the thumb: a touch beside the joystick would count as a zoom finger */}
+            <div style={{ position: "absolute", inset: "-30px", borderRadius: "50%" }} />
             <div
                 style={{
                     position: "absolute",
@@ -988,7 +943,10 @@ function VirtualJoystick({ onMove }) {
 ========================================================= */
 
 function MiniMap({ stores, avatarPos }) {
-    const MAP_SIZE = 170;
+    // Responsive: on phone-width screens the map shrinks so the HUD doesn't eat
+    // half the screen (legend, stores and avatar dot scale with MAP_SIZE).
+    const NARROW = useIsNarrow();
+    const MAP_SIZE = NARROW ? 112 : 170;
     const WORLD_MIN_X = -60;
     const WORLD_MAX_X = 60;
     const WORLD_MIN_Z = -55;
@@ -1016,13 +974,13 @@ function MiniMap({ stores, avatarPos }) {
         <div
             style={{
                 position: "absolute",
-                top: "20px",
-                right: "20px",
+                top: NARROW ? "10px" : "20px",
+                right: NARROW ? "10px" : "20px",
                 zIndex: 260,
                 background: "rgba(15,23,42,0.85)",
                 border: "2px solid rgba(124,60,255,0.5)",
                 borderRadius: "12px",
-                padding: "10px",
+                padding: NARROW ? "6px" : "10px",
                 boxShadow: "0 4px 15px rgba(0,0,0,0.5)",
                 pointerEvents: "none",
                 userSelect: "none",
@@ -1037,7 +995,7 @@ function MiniMap({ stores, avatarPos }) {
                     textAlign: "center",
                 }}
             >
-                {isGroundFloor ? "الدور الأرضي" : "الدور الثاني"}
+                {isGroundFloor ? t("الدور الأرضي") : t("الدور الثاني")}
             </div>
 
             <div
@@ -1148,10 +1106,10 @@ function MiniMap({ stores, avatarPos }) {
                             height: "8px",
                             borderRadius: "2px",
                             background: "#10b981",
-                            marginLeft: "4px",
+                            marginInlineEnd: "4px",
                         }}
                     />
-                    متاح
+                    {t("متاح")}
                 </span>
                 <span>
                     <span
@@ -1161,10 +1119,10 @@ function MiniMap({ stores, avatarPos }) {
                             height: "8px",
                             borderRadius: "2px",
                             background: "#ef4444",
-                            marginLeft: "4px",
+                            marginInlineEnd: "4px",
                         }}
                     />
-                    محجوز
+                    {t("محجوز")}
                 </span>
             </div>
         </div>
@@ -1180,7 +1138,7 @@ const playerButtonStyle = {
     color: "#fff",
     fontSize: "13px",
     fontWeight: "bold",
-    textAlign: "right",
+    textAlign: "start",
     cursor: "pointer",
 };
 
@@ -1189,12 +1147,19 @@ const playerButtonStyle = {
 ========================================================= */
 
 export default function Mall() {
+    
+    const { token, user, refreshUser, logout } = useAuth();
+    const vendorBlocked = vendorStatus(user) !== "active";
 
-    const { token, user } = useAuth();
+    // an admin may have decided since this vendor signed in
+    useEffect(() => {
+        if (vendorBlocked) refreshUser().catch(() => {});
+    }, [vendorBlocked, refreshUser]);
 
     // التحقق هل المستخدم vendor ولديه محل مرتبط أم لا
-    const isVendor = user?.role === "vendor" || user?.is_vendor;
-    const vendorStoreId = user?.store_id; // أو المعرف الخاص بمحله
+const isVendor = user?.role === "vendor" || user?.is_vendor; 
+const visitorKind = !token ? "guest" : isVendor || user?.account_type === "vendor" ? "vendor" : "customer";
+const vendorStoreId = user?.store_id; // أو المعرف الخاص بمحله
 
     const [groundStores, setGroundStores] = useState([]);
     const [secondStores, setSecondStores] = useState([]);
@@ -1203,18 +1168,23 @@ export default function Mall() {
     const [activeStore, setActiveStore] = useState(null);
 
     const [isTransitioning, setIsTransitioning] = useState(false);
-    const [targetPos, setTargetPos] = useState(null);
-
-    // المشي التلقائي من برّه الباب لجوه المول
-    const [isIntroWalking, setIsIntroWalking] = useState(true);
+    const [ridePath, setRidePath] = useState(null);
 
     const [joystickInput, setJoystickInput] = useState({
         x: 0,
         z: 0,
     });
-    const [avatarStartPosition] = useState(MALL_ENTRANCE_SPAWN);
 
-    const [avatarPos, setAvatarPos] = useState(MALL_ENTRANCE_SPAWN);
+    const [isIntroWalking, setIsIntroWalking] = useState(true);
+    // the browser dropped the 3D picture (WebGL context); a message shows until it is back
+    const [is3DLost, setIs3DLost] = useState(false);
+    // where the visit starts: the main door, or where the visitor stood last (null: not known yet)
+    const [start, setStart] = useState(null);
+    const [isReady, setIsReady] = useState(false);
+    const [atDoor, setAtDoor] = useState(false);
+    const justEntered = useRef(false); // the shelves are not known yet, see below
+    const followRef = useRef(null); // the place of my other device while that one leads
+const [avatarPos, setAvatarPos] = useState(MALL_ENTRANCE_SPAWN);
 
     const [avatarCustomization, setAvatarCustomization] =
         useState(null);
@@ -1223,59 +1193,89 @@ export default function Mall() {
     const [isInsideStore, setIsInsideStore] = useState(false);
 
     const [showCustomizer, setShowCustomizer] = useState(false);
+    const [avatarSaving, setAvatarSaving] = useState(false);
+    const [showTryOn, setShowTryOn] = useState(false);
 
     const [storeProducts, setStoreProducts] = useState([]);
-    const [productsLoading, setProductsLoading] = useState(false);
-    // Player Dashboard
-    const [showCart, setShowCart] = useState(false);
-    const [showPlayerPanel, setShowPlayerPanel] = useState(false);
-    const [productsError, setProductsError] = useState("");
-    const [selectedProduct, setSelectedProduct] = useState(null);
-    const [selectedImageIndex, setSelectedImageIndex] = useState(0);
-    const [selectedProductVariants, setSelectedProductVariants] = useState([]);
-    const [selectedVariant, setSelectedVariant] = useState(null);
-    const [cartQuantity, setCartQuantity] = useState(1);
-    const [cartLoading, setCartLoading] = useState(false);
-    const [cartMessage, setCartMessage] = useState("");
-    const [cartMessageType, setCartMessageType] = useState("");
-    const [showMyOrders, setShowMyOrders] = useState(false);
-    // Notifications Toast
-    const [toastNotification, setToastNotification] = useState(null);
-    const shownNotificationIdsRef = useRef(new Set());
-    const toastTimerRef = useRef(null);
-    const [storeReviews, setStoreReviews] = useState([]);
-    const [storeReviewsSummary, setStoreReviewsSummary] = useState({
-        average_rating: 0,
-        reviews_count: 0,
-        rating_breakdown: {
-            1: 0,
-            2: 0,
-            3: 0,
-            4: 0,
-            5: 0,
-        },
-    });
-    const [reviewsLoading, setReviewsLoading] = useState(false);
-    const [reviewsError, setReviewsError] = useState("");
-    const [showStoreReviews, setShowStoreReviews] = useState(false);
-    const [isMusicEnabled, setIsMusicEnabled] = useState(true);
-    const [rentalLoading, setRentalLoading] = useState(false);
-    const [rentalMessage, setRentalMessage] = useState("");
-    const [rentalMessageType, setRentalMessageType] = useState("");
-    const [rentalRequest, setRentalRequest] = useState(null);
+const [productsLoading, setProductsLoading] = useState(false);
+// Player Dashboard
+const [showCart, setShowCart] = useState(false);
+const [showPlayerPanel, setShowPlayerPanel] = useState(false);
+const [productsError, setProductsError] = useState("");
+const [selectedProduct, setSelectedProduct] = useState(null);
+    const selectedProductRef = useRef(null);
+    useEffect(() => {
+        selectedProductRef.current = selectedProduct;
+    }, [selectedProduct]);
+const [selectedImageIndex, setSelectedImageIndex] = useState(0);
+const [selectedProductVariants, setSelectedProductVariants] = useState([]);
+const [selectedVariant, setSelectedVariant] = useState(null);
+const [cartQuantity, setCartQuantity] = useState(1);
+const [cartLoading, setCartLoading] = useState(false);
+const [cartMessage, setCartMessage] = useState("");
+const [cartMessageType, setCartMessageType] = useState("");
+const [showMyOrders, setShowMyOrders] = useState(false);
+// Notifications Toast
+const [toastNotification, setToastNotification] = useState(null);
+const shownNotificationIdsRef = useRef(new Set());
+const toastTimerRef = useRef(null);
+const [storeReviews, setStoreReviews] = useState([]);
+const [storeReviewsSummary, setStoreReviewsSummary] = useState({
+    average_rating: 0,
+    reviews_count: 0,
+    rating_breakdown: {
+        1: 0,
+        2: 0,
+        3: 0,
+        4: 0,
+        5: 0,
+    },
+});
+const [reviewsLoading, setReviewsLoading] = useState(false);
+const [reviewsError, setReviewsError] = useState("");
+const [showStoreReviews, setShowStoreReviews] = useState(false);
+const [rentalLoading, setRentalLoading] = useState(false);
+const [rentalMessage, setRentalMessage] = useState("");
+const [rentalMessageType, setRentalMessageType] = useState("");
+const [rentalRequest, setRentalRequest] = useState(null);
 
     const isMobile = useIsMobile();
+  const narrow = useIsNarrow();
 
     const avatarMeshRef = useRef(null);
-    const controlsRef = useRef(null);
-    const audioRef = useRef(null);
 
-    const hasUserInteractedRef = useRef(false);
-    const currentTrackIdRef = useRef(null);
-    const latestServerPositionRef = useRef(0);
+    // other customers in the same place (the mall, or the same store), web and app
+    const otherPlayers = useMallPresence({
+        token,
+        enabled: !!start && !!token && (user?.account_type || "customer") === "customer",
+        avatarRef: avatarMeshRef,
+        scene: isInsideStore && activeStore ? `store:${activeStore.storeId}` : "mall",
+        followRef,
+        canFollow: !isIntroWalking && !isTransitioning && !atDoor && !selectedProduct && !showTryOn
+            && !showCustomizer && !showCart && !showMyOrders && !(activeStore && !isInsideStore),
+        getView: () => {
+            const c = controlsRef.current;
+            return c ? Math.atan2(c.target.x - c.object.position.x, c.target.z - c.object.position.z) : null;
+        },
+        onScene: (me) => {
+            const store = storesRef.current.find((s) => `store:${s.storeId}` === me.scene);
+            if (me.scene !== "mall" && !store) return;
+            avatarMeshRef.current?.position.set(me.x, me.y, me.z);
+            setNearbyStore(null);
+            setNearEscalator(null);
+            if (!store) setAvatarCustomization((p) => withoutTryOn(p));
+            setActiveStore(store || null);
+            setIsInsideStore(!!store);
+        },
+    });
+    const controlsRef = useRef(null);
+
     const storesRef = useRef([]);
 
-    // موقع اللاعب الحالي (يستخدمه VoiceChat)
+    // باقي الكود...
+    storesRef.current = [...groundStores, ...secondStores];
+
+    // where the player is right now (read by VoiceChat)
     const positionRef = useRef({
         scope: "mall",
         floor: "ground",
@@ -1283,8 +1283,6 @@ export default function Mall() {
         y: MALL_ENTRANCE_SPAWN[1],
         z: MALL_ENTRANCE_SPAWN[2],
     });
-
-    storesRef.current = [...groundStores, ...secondStores];
 
     useEffect(() => {
         positionRef.current = {
@@ -1298,428 +1296,206 @@ export default function Mall() {
     }, [avatarPos, isInsideStore, activeStore]);
 
 
-    useEffect(() => {
-        if (!token) return;
+const [storeLayout, setStoreLayout] = useState(null);
+const [showStoreProducts, setShowStoreProducts] = useState(false);
 
-        let isMounted = true;
-        let isFirstLoad = true;
-        let intervalId = null;
+useEffect(() => {
+    // a new store: forget the last one's layout
+    setStoreLayout(null);
+    setShowStoreProducts(false);
+}, [activeStore?.storeId, isInsideStore]);
+useEffect(() => {
+    if (!token) return;
 
-        const fetchNotifications = async () => {
-            try {
-                const response = await fetch(
-                    `${API_BASE_URL}/api/notifications`,
-                    {
-                        method: "GET",
-                        headers: {
-                            Accept: "application/json",
-                            Authorization: `Bearer ${token}`,
-                        },
-                        cache: "no-store",
-                    }
-                );
+    let isMounted = true;
+    let isFirstLoad = true;
+    let intervalId = null;
 
-                const result = await response.json();
-
-                if (!response.ok || !result.success) return;
-                if (!isMounted) return;
-
-                const notifications = result.data?.notifications || [];
-
-                // أول تحميل: تجاهل الإشعارات القديمة
-                if (isFirstLoad) {
-                    notifications.forEach((notification) => {
-                        shownNotificationIdsRef.current.add(
-                            Number(notification.notification_id)
-                        );
-                    });
-
-                    isFirstLoad = false;
-                    return;
+    const fetchNotifications = async () => {
+        try {
+            const response = await fetch(
+                `${API_BASE_URL}/api/notifications`,
+                {
+                    method: "GET",
+                    headers: {
+                        Accept: "application/json",
+                        Authorization: `Bearer ${token}`,
+                    },
+                    cache: "no-store",
                 }
+            );
 
-                // ابحث عن أول إشعار جديد غير مقروء
-                const newNotification = notifications.find((notification) => {
-                    const id = Number(notification.notification_id);
+            const result = await response.json();
 
-                    return (
-                        !shownNotificationIdsRef.current.has(id) &&
-                        Number(notification.is_read) === 0
+            if (!response.ok || !result.success) return;
+            if (!isMounted) return;
+
+            const notifications = result.data?.notifications || [];
+
+            // أول تحميل: تجاهل الإشعارات القديمة
+            if (isFirstLoad) {
+                notifications.forEach((notification) => {
+                    shownNotificationIdsRef.current.add(
+                        Number(notification.notification_id)
                     );
                 });
 
-                if (!newNotification) return;
-
-                const notificationId = Number(
-                    newNotification.notification_id
-                );
-
-                shownNotificationIdsRef.current.add(notificationId);
-
-                setToastNotification(newNotification);
-
-                // إخفاء الإشعار بعد 60 ثانية
-                if (toastTimerRef.current) {
-                    clearTimeout(toastTimerRef.current);
-                }
-
-                toastTimerRef.current = setTimeout(() => {
-                    if (isMounted) {
-                        setToastNotification(null);
-                    }
-                }, 60000);
-
-                // تحويل الإشعار إلى مقروء تلقائيًا
-                await fetch(
-                    `${API_BASE_URL}/api/notifications/read`,
-                    {
-                        method: "POST",
-                        headers: {
-                            "Content-Type": "application/json",
-                            Accept: "application/json",
-                            Authorization: `Bearer ${token}`,
-                        },
-                        body: JSON.stringify({
-                            notification_id: notificationId,
-                        }),
-                    }
-                );
-
-            } catch (error) {
-                console.error("Notifications error:", error);
+                isFirstLoad = false;
+                return;
             }
-        };
 
-        fetchNotifications();
+            // ابحث عن أول إشعار جديد غير مقروء
+            const newNotification = notifications.find((notification) => {
+                const id = Number(notification.notification_id);
 
-        intervalId = setInterval(fetchNotifications, 5000);
+                return (
+                    !shownNotificationIdsRef.current.has(id) &&
+                    Number(notification.is_read) === 0
+                );
+            });
 
-        return () => {
-            isMounted = false;
+            if (!newNotification) return;
 
-            if (intervalId) clearInterval(intervalId);
+            const notificationId = Number(
+                newNotification.notification_id
+            );
 
+            shownNotificationIdsRef.current.add(notificationId);
+
+            setToastNotification(newNotification);
+
+            // إخفاء الإشعار بعد 60 ثانية
             if (toastTimerRef.current) {
                 clearTimeout(toastTimerRef.current);
             }
-        };
-    }, [token]);
+
+            toastTimerRef.current = setTimeout(() => {
+                if (isMounted) {
+                    setToastNotification(null);
+                }
+            }, 60000);
+
+            // تحويل الإشعار إلى مقروء تلقائيًا
+            await fetch(
+                `${API_BASE_URL}/api/notifications/read`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Accept: "application/json",
+                        Authorization: `Bearer ${token}`,
+                    },
+                    body: JSON.stringify({
+                        notification_id: notificationId,
+                    }),
+                }
+            );
+
+        } catch (error) {
+            console.error("Notifications error:", error);
+        }
+    };
+
+    fetchNotifications();
+
+    intervalId = setInterval(fetchNotifications, 5000);
+
+    return () => {
+        isMounted = false;
+
+        if (intervalId) clearInterval(intervalId);
+
+        if (toastTimerRef.current) {
+            clearTimeout(toastTimerRef.current);
+        }
+    };
+}, [token]);
 
 
 
-    const canMove = useMemo(() => {
-        return createCollisionChecker(
-            storesRef.current,
-            activeStore,
-            isInsideStore
-        );
-    }, [
-        groundStores,
-        secondStores,
+const canMove = useMemo(() => {
+    return createCollisionChecker(
+        storesRef.current,
         activeStore,
         isInsideStore,
-    ]);
+        storeLayout
+    );
+}, [
+    groundStores,
+    secondStores,
+    activeStore,
+    isInsideStore,
+    storeLayout,
+]);
 
-    // أثناء المشي التلقائي: الحركة اليدوية مقفولة
-    const canMoveEffective = useMemo(() => {
+    // while the avatar walks in, only the corridor through the door is open
+    const canMoveNow = useMemo(() => {
+        if (atDoor) return () => false;
         if (!isIntroWalking) return canMove;
 
-        // أثناء المقدمة: ممر مسموح من برّه الباب لجوه المول بس
-        return (p) =>
-            Math.abs(p[0]) <= 8 && p[2] >= -85 && p[2] <= -45;
-    }, [isIntroWalking, canMove]);
+        return (p) => Math.abs(p[0]) <= 8 && p[2] >= -85 && p[2] <= -45;
+    }, [isIntroWalking, canMove, atDoor]);
 
-    /* تحميل شكل الأفاتار المحفوظ (لو موجود)، وإلا عرض شاشة الاختيار */
+    // the shelves of a shop arrive after the avatar: step out of one that landed on it
     useEffect(() => {
-        try {
-            const saved = localStorage.getItem(AVATAR_STORAGE_KEY);
+        const mesh = avatarMeshRef.current;
+        if (!mesh || !isInsideStore || !storeLayout || followRef.current) return;
+        const here = [mesh.position.x, mesh.position.y, mesh.position.z];
+        const free = (p) => canMove(p) && !isPlayerAt(p);
 
-            if (saved) {
-                setAvatarCustomization(JSON.parse(saved));
-            } else {
-                setAvatarCustomization(DEFAULT_CUSTOMIZATION);
-                setShowCustomizer(true);
+        if (justEntered.current) {
+            // in from the door, 3 m at most, and not past the first counter or shelf
+            justEntered.current = false;
+            const steps = [1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3].map((d) => getStoreEntrancePosition(activeStore, true, d));
+            const blocked = steps.findIndex((p) => !free(p));
+            const spot = blocked === -1 ? steps.at(-1) : steps[blocked - 1];
+            if (spot) {
+                mesh.position.set(...spot);
+                return;
             }
-        } catch (err) {
-            console.error("Avatar customization load error:", err);
-            setAvatarCustomization(DEFAULT_CUSTOMIZATION);
         }
-    }, []);
+        if (!canMove(here)) mesh.position.set(...nearestFree(here, free));
+    }, [canMove, isInsideStore, storeLayout]);
+    /*
+     * بروفايل الأفاتار: نسخة المتصفح + نسخة السيرفر (GET /api/customer/avatar)،
+     * والأحدث (updatedAt) هو اللي بيكسب، زي تطبيق الموبايل بالظبط.
+     * لو مفيش بروفايل خالص بنفتح شاشة الاختيار.
+     */
+    useEffect(() => {
+        let alive = true;
 
-    const handleCustomizationConfirm = (data) => {
-        setAvatarCustomization(data);
-        setShowCustomizer(false);
+        loadProfile(user).then(({ profile, isNew }) => {
+            if (!alive) return;
+            setAvatarCustomization(withoutTryOn(profile));
+            if (isNew) setShowCustomizer(true);
+        });
 
+        return () => {
+            alive = false;
+        };
+    }, [user]);
+
+    const handleCustomizationConfirm = async (profile) => {
+        setAvatarSaving(true);
         try {
-            localStorage.setItem(AVATAR_STORAGE_KEY, JSON.stringify(data));
-        } catch (err) {
-            console.error("Avatar customization save error:", err);
+            const saved = await saveProfile(withoutTryOn(profile), user);
+            setAvatarCustomization(saved);
+            setShowCustomizer(false);
+        } finally {
+            setAvatarSaving(false);
         }
     };
 
 
-    // ==========================================
-    // SYNCHRONIZED BACKGROUND MUSIC SYSTEM
-    // ==========================================
-
-    // 1) مزامنة الموسيقى مع السيرفر
-    useEffect(() => {
-        let cancelled = false;
-        let intervalId = null;
-        let requestInProgress = false;
-
-        const audio = audioRef.current;
-        if (!audio) return;
-
-        const storeId =
-            isInsideStore && activeStore?.storeId
-                ? Number(activeStore.storeId)
-                : null;
-
-        const playbackUrl = storeId
-            ? `${API_BASE_URL}/api/audio/playback?scope=store&store_id=${encodeURIComponent(storeId)}`
-            : `${API_BASE_URL}/api/audio/playback?scope=mall`;
-
-        // نبدأ مزامنة جديدة عند الانتقال بين المول والمتجر
-        currentTrackIdRef.current = null;
-
-        const playAudio = async () => {
-            if (!audio.src) return;
-
-            try {
-                await audio.play();
-            } catch (error) {
-                // المتصفح قد يمنع التشغيل التلقائي قبل تفاعل المستخدم
-                // سنعيد المحاولة عند أول تفاعل من المستخدم
-            }
-        };
-
-        const syncPlayback = async () => {
-            if (cancelled || requestInProgress) return;
-
-            requestInProgress = true;
-
-            const requestStartedAt = performance.now();
-
-            try {
-                const response = await fetch(playbackUrl, {
-                    method: "GET",
-                    headers: {
-                        Accept: "application/json",
-                    },
-                    cache: "no-store",
-                });
-
-                if (!response.ok) {
-                    throw new Error(`Audio API error: ${response.status}`);
-                }
-
-                const result = await response.json();
-
-                if (cancelled) return;
-
-                if (!result.success) {
-                    throw new Error(
-                        result.message || "Failed to fetch audio playback"
-                    );
-                }
-
-                const data = result.data;
-                const track = data?.track;
-
-                // لا توجد أغنية متاحة في الـ Playlist
-                if (!track || !track.file_path) {
-                    audio.pause();
-                    audio.removeAttribute("src");
-                    audio.load();
-
-                    currentTrackIdRef.current = null;
-                    latestServerPositionRef.current = 0;
-
-                    return;
-                }
-
-                const trackId = Number(track.track_id);
-                const serverPosition = Math.max(
-                    0,
-                    Number(data.position) || 0
-                );
-
-                const duration = Number(track.duration) || 0;
-
-                const requestEndedAt = performance.now();
-                const requestDuration =
-                    (requestEndedAt - requestStartedAt) / 1000;
-
-                // نضيف نصف وقت الطلب لتعويض تأخير الشبكة
-                let correctedPosition =
-                    serverPosition + requestDuration / 2;
-
-                if (duration > 0) {
-                    correctedPosition = Math.min(
-                        correctedPosition,
-                        Math.max(0, duration - 0.1)
-                    );
-                }
-
-                latestServerPositionRef.current = correctedPosition;
-
-                const isNewTrack =
-                    currentTrackIdRef.current !== trackId;
-
-                // تغيير مصدر الصوت فقط عند تغيير الأغنية
-                if (isNewTrack) {
-                    currentTrackIdRef.current = trackId;
-
-                    const cleanPath = String(track.file_path).replace(
-                        /^\/+/,
-                        ""
-                    );
-
-                    const audioUrl = `${SERVER_BASE_URL}/${cleanPath}`;
-
-                    audio.pause();
-
-                    audio.src = audioUrl;
-                    audio.load();
-
-                    const applyPositionAndPlay = async () => {
-                        if (cancelled) return;
-
-                        try {
-                            const targetPosition =
-                                latestServerPositionRef.current;
-
-                            if (Number.isFinite(targetPosition)) {
-                                audio.currentTime = targetPosition;
-                            }
-                        } catch (error) {
-                            // نتجاهل أي خطأ مؤقت في ضبط موضع الصوت
-                        }
-
-                        await playAudio();
-                    };
-
-                    if (audio.readyState >= 1) {
-                        await applyPositionAndPlay();
-                    } else {
-                        audio.addEventListener(
-                            "loadedmetadata",
-                            applyPositionAndPlay,
-                            { once: true }
-                        );
-                    }
-
-                    return;
-                }
-
-                // نفس الأغنية: نراجع الفرق بين موضع السيرفر والمتصفح
-                if (audio.readyState >= 1) {
-                    const currentPosition = audio.currentTime;
-                    const difference = Math.abs(
-                        currentPosition - correctedPosition
-                    );
-
-                    // نصحح المزامنة فقط لو الفرق أكبر من 1.5 ثانية
-                    if (difference > 1.5) {
-                        try {
-                            audio.currentTime = correctedPosition;
-                        } catch (error) {
-                            // نتجاهل الخطأ ونحاول في المزامنة التالية
-                        }
-                    }
-                }
-
-                // لو الصوت متوقف نحاول تشغيله مرة أخرى
-                if (audio.paused) {
-                    await playAudio();
-                }
-            } catch (error) {
-                if (!cancelled) {
-                    console.error("Audio synchronization error:", error);
-                }
-            } finally {
-                requestInProgress = false;
-            }
-        };
-
-        // أول مزامنة فور الدخول
-        syncPlayback();
-
-        // تحديث حالة التشغيل من السيرفر كل 3 ثوانٍ
-        intervalId = window.setInterval(syncPlayback, 3000);
-
-        return () => {
-            cancelled = true;
-
-            if (intervalId) {
-                window.clearInterval(intervalId);
-            }
-
-            audio.pause();
-            audio.removeAttribute("src");
-            audio.load();
-
-            currentTrackIdRef.current = null;
-        };
-    }, [isInsideStore, activeStore?.storeId]);
-
-
-    // 2) التحكم في كتم الصوت محليًا فقط
-    useEffect(() => {
-        const audio = audioRef.current;
-        if (!audio) return;
-
-        audio.muted = !isMusicEnabled;
-    }, [isMusicEnabled]);
-
-
-    // 3) إعادة محاولة التشغيل بعد أول تفاعل من المستخدم
-    useEffect(() => {
-        const audio = audioRef.current;
-        if (!audio) return;
-
-        const handleUserInteraction = async () => {
-            hasUserInteractedRef.current = true;
-
-            if (!audio.src) return;
-
-            try {
-                // نستخدم آخر موضع وصلنا له من السيرفر
-                if (audio.readyState >= 1) {
-                    const targetPosition =
-                        latestServerPositionRef.current;
-
-                    if (Number.isFinite(targetPosition)) {
-                        const difference = Math.abs(
-                            audio.currentTime - targetPosition
-                        );
-
-                        if (difference > 1.5) {
-                            audio.currentTime = targetPosition;
-                        }
-                    }
-                }
-
-                await audio.play();
-            } catch (error) {
-                // قد يظل المتصفح مانعًا للتشغيل؛ ستتم إعادة المحاولة لاحقًا
-            }
-        };
-
-        window.addEventListener("pointerdown", handleUserInteraction);
-        window.addEventListener("keydown", handleUserInteraction);
-        window.addEventListener("touchstart", handleUserInteraction);
-
-        return () => {
-            window.removeEventListener("pointerdown", handleUserInteraction);
-            window.removeEventListener("keydown", handleUserInteraction);
-            window.removeEventListener("touchstart", handleUserInteraction);
-        };
-    }, []);
+// the welcome, the mall music and the stores' sound
+const { audioRef, isMusicEnabled, setIsMusicEnabled } = useMallSound(
+    isInsideStore && activeStore?.storeId ? Number(activeStore.storeId) : null
+);
 
     /* Fetch Stores */
     useEffect(() => {
+        let alive = true;
+
         const fetchAllStores = async () => {
             try {
                 const [res1, res2] = await Promise.all([
@@ -1731,75 +1507,141 @@ export default function Mall() {
                 const result2 = await res2.json();
 
                 if (result1.success && result2.success) {
-                    setGroundStores((result1.data?.stores || []).map(mapApiStore));
-                    setSecondStores((result2.data?.stores || []).map(mapApiStore));
+                    const ground = (result1.data?.stores || []).map(mapApiStore);
+                    const second = (result2.data?.stores || []).map(mapApiStore);
+                    if (alive) {
+                        setGroundStores(ground);
+                        setSecondStores(second);
+                    }
+                    return [...ground, ...second];
                 }
             } catch (err) {
                 console.error("API Error:", err);
             }
+            return [];
         };
 
-        fetchAllStores();
+        const begin = async () => {
+            const [stores, place] = await Promise.all([fetchAllStores(), readPlace(token, user)]);
+            if (!alive) return;
+
+            const outside = () => setStart({ position: MALL_ENTRANCE_SPAWN, rotation: 0 });
+            if (!place) return outside();
+
+            let position = [Number(place.x) || 0, Number(place.y) || 0, Number(place.z) || 0];
+            let rotation = Number(place.rot_y) || 0;
+
+            if (place.scene !== "mall") {
+                const store = stores.find((s) => `store:${s.storeId}` === place.scene);
+                if (!store) return outside();
+
+                const access = await readStoreAccess(store.storeId, token).catch(() => null);
+                if (!alive) return;
+
+                if (access?.can_enter) {
+                    setActiveStore({ ...store, canEnter: true });
+                    setIsInsideStore(true);
+                } else {
+                    position = getStoreEntrancePosition(store, false);
+                    rotation = store.rotation;
+                }
+            } else {
+                position = nearestFree(position, (p) => isWalkable(p, stores));
+                // closed on the way in or out: not back into the "leave the mall?" question
+                if (position[2] < -54) {
+                    position = INSIDE_DOOR;
+                    rotation = 0;
+                }
+            }
+
+            setAvatarPos(position);
+            setIsIntroWalking(false);
+            setStart({ position, rotation });
+        };
+
+        begin();
+        return () => {
+            alive = false;
+        };
+        // once per visit: a changed user object must not move the avatar back
     }, []);
+
+    // vendors have no place on the server: this browser remembers it
+    useEffect(() => {
+        if (!start || !token) return undefined;
+        const save = () => {
+            const mesh = avatarMeshRef.current;
+            if (!mesh) return;
+            const { x, y, z } = mesh.position;
+            keepPlace(user, { scene: isInsideStore && activeStore ? `store:${activeStore.storeId}` : "mall", x, y, z, rot_y: mesh.rotation.y });
+        };
+        const timer = setInterval(save, 2000);
+        return () => clearInterval(timer);
+    }, [start, token, user, isInsideStore, activeStore]);
 
 
     useEffect(() => {
-        if (!isInsideStore || !activeStore?.storeId) {
-            setStoreProducts([]);
-            setSelectedProduct(null);
-            return;
-        }
+    if (!isInsideStore || !activeStore?.storeId) {
+        setStoreProducts([]);
+        setSelectedProduct(null);
+        return;
+    }
 
-        const controller = new AbortController();
+    const controller = new AbortController();
 
-        const fetchStoreProducts = async () => {
-            setProductsLoading(true);
-            setProductsError("");
+    const fetchStoreProducts = async () => {
+        setProductsLoading(true);
+        setProductsError("");
 
-            try {
-                const response = await fetch(
-                    `${API_BASE_URL}/api/products?store_id=${activeStore.storeId}`,
-                    {
-                        headers: { Accept: "application/json" },
-                        signal: controller.signal,
-                    }
+        try {
+            const response = await fetch(
+                `${API_BASE_URL}/api/products?store_id=${activeStore.storeId}`,
+                {
+                    headers: { Accept: "application/json" },
+                    signal: controller.signal,
+                }
+            );
+
+            const result = await response.json();
+
+            if (!response.ok || !result.success) {
+                throw new Error(
+                    result.message || t("تعذر تحميل منتجات المتجر")
                 );
-
-                const result = await response.json();
-
-                if (!response.ok || !result.success) {
-                    throw new Error(
-                        result.message || "تعذر تحميل منتجات المتجر"
-                    );
-                }
-
-                const products = Array.isArray(result.data)
-                    ? result.data
-                    : result.data?.products || [];
-
-                setStoreProducts(products);
-            } catch (error) {
-                if (error.name !== "AbortError") {
-                    setProductsError(error.message);
-                }
-            } finally {
-                if (!controller.signal.aborted) {
-                    setProductsLoading(false);
-                }
             }
-        };
 
-        fetchStoreProducts();
+            const products = Array.isArray(result.data)
+                ? result.data
+                : result.data?.products || [];
 
-        return () => controller.abort();
-    }, [isInsideStore, activeStore?.storeId]);
+            setStoreProducts(products);
+        } catch (error) {
+            if (error.name !== "AbortError") {
+                setProductsError(error.message);
+            }
+        } finally {
+            if (!controller.signal.aborted) {
+                setProductsLoading(false);
+            }
+        }
+    };
+
+    fetchStoreProducts();
+
+    return () => controller.abort();
+}, [isInsideStore, activeStore?.storeId]);
 
     /* Minimap position sync (throttled, not per-frame, to avoid perf hit) */
     useEffect(() => {
+        let shownSince = 0;
         const interval = setInterval(() => {
             if (avatarMeshRef.current) {
                 const p = avatarMeshRef.current.position;
                 setAvatarPos([p.x, p.y, p.z]);
+                // the loading picture goes when the avatar is there with its clothes on,
+                // or when those take too long
+                shownSince ||= performance.now();
+                if (avatarMeshRef.current.userData.dressed || performance.now() - shownSince > 10000) setIsReady(true);
             }
         }, 150);
 
@@ -1810,10 +1652,21 @@ export default function Mall() {
     const handleAvatarMove = (avatarPos, meshRef) => {
         avatarMeshRef.current = meshRef;
 
-        if (isTransitioning) return;
-        if (isIntroWalking) return;
+        if (isTransitioning || isIntroWalking || atDoor) return;
+
+        if (isInsideStore && activeStore) {
+            if (followRef.current) return; // the leading device says when it leaves
+            const local = worldToStoreLocal(avatarPos, activeStore);
+            if (local.z > activeStore.depth / 2 + 0.3) exitStore();   // walked out of the door
+            return;
+        }
 
         const [ax, ay, az] = avatarPos;
+
+        if (atMainDoor(avatarPos) && !followRef.current) {
+            setAtDoor(true);
+            return;
+        }
 
         const PROXIMITY_THRESHOLD = 2.5;
 
@@ -1833,12 +1686,12 @@ export default function Mall() {
             );
 
             if (distGroundEsc <= PROXIMITY_THRESHOLD && ay < 2.0) {
-                matchedEscalator = { direction: "UP", target: esc.secondPos };
+                matchedEscalator = { direction: "UP", path: esc.path };
                 break;
             }
 
             if (distSecondEsc <= PROXIMITY_THRESHOLD && ay >= 4.0) {
-                matchedEscalator = { direction: "DOWN", target: esc.groundPos };
+                matchedEscalator = { direction: "DOWN", path: [...esc.path].reverse() };
                 break;
             }
         }
@@ -1854,250 +1707,248 @@ export default function Mall() {
         let closestStore = null;
         let closestDistance = Infinity;
         const isAvatarOnGround = ay < 3.0;
-        const DETECTION_RANGE = 7.5;
 
         for (const store of storesRef.current) {
-            const [sx, sy, sz] = store.position;
-            const isStoreOnGround = sy < 3.0;
+            const isStoreOnGround = store.position[1] < 3.0;
 
             if (isAvatarOnGround !== isStoreOnGround) {
                 continue;
             }
 
-            const distXZ = Math.hypot(sx - ax, sz - az);
+            const distance = doorDistance(avatarPos, store);
 
-            if (distXZ <= DETECTION_RANGE && distXZ < closestDistance) {
+            if (distance <= DOOR_RANGE && distance < closestDistance) {
                 closestStore = store;
-                closestDistance = distXZ;
+                closestDistance = distance;
             }
         }
 
         setNearbyStore(closestStore);
     };
-    const checkStoreAccess = async (store) => {
-        if (!token) {
-            setActiveStore({
-                ...store,
-                accessError: "يجب تسجيل الدخول أولاً",
-                canEnter: false,
-            });
-            return;
-        }
-
-        try {
-            const response = await fetch(
-                `${API_BASE_URL}/api/mall/store/access?store_id=${store.storeId}`,
-                {
-                    method: "GET",
-                    headers: {
-                        Authorization: `Bearer ${token}`,
-                        Accept: "application/json",
-                    },
-                }
-            );
-
-            const result = await response.json();
-
-            if (!response.ok || !result.success) {
-                setActiveStore({
-                    ...store,
-                    canEnter: false,
-                    accessError:
-                        result.message || "حدث خطأ أثناء التحقق من صلاحية الدخول",
-                });
-                return;
-            }
-
-            const access = result.data;
-
-            setActiveStore({
-                ...store,
-                ...access,
-                canEnter: access.can_enter,
-                canOpenRental: access.can_open_rental,
-                accessType: access.access_type,
-                accessMessage: access.message,
-                accessError: null,
-            });
-        } catch (error) {
-            console.error("Store access check failed:", error);
-
-            setActiveStore({
-                ...store,
-                canEnter: false,
-                accessError: "تعذر الاتصال بالسيرفر",
-            });
-        }
+    // the customer did something here that moves the avatar: this device leads now
+    const takeLead = () => {
+        followRef.current = null;
+        if (avatarMeshRef.current) avatarMeshRef.current.userData.drivenAt = performance.now();
     };
 
-    const handleCreateRental = async () => {
-        if (!token) {
-            setRentalMessage("يجب تسجيل الدخول أولاً");
-            setRentalMessageType("error");
-            return;
+    const placeAvatar = (position, rotation) => {
+        const mesh = avatarMeshRef.current;
+        if (mesh) {
+            mesh.position.set(position[0], position[1], position[2]);
+            mesh.rotation.y = rotation;
         }
-
-        if (!activeStore?.storeId) {
-            setRentalMessage("لم يتم تحديد المحل");
-            setRentalMessageType("error");
-            return;
-        }
-
-        if (rentalLoading) return;
-
-        setRentalLoading(true);
-        setRentalMessage("");
-        setRentalMessageType("");
-
-        try {
-            const response = await fetch(
-                `${API_BASE_URL}/api/vendor/rentals`,
-                {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json",
-                        Authorization: `Bearer ${token}`,
-                        Accept: "application/json",
-                    },
-                    body: JSON.stringify({
-                        store_id: Number(activeStore.storeId),
-                    }),
-                }
-            );
-
-            const result = await response.json();
-
-            if (!response.ok || !result.success) {
-                throw new Error(
-                    result.message || "تعذر إرسال طلب الحجز"
-                );
-            }
-
-            setRentalRequest(result.data?.rental || result.data);
-
-            setRentalMessage(
-                result.message || "تم إرسال طلب حجز المحل بنجاح، وهو الآن في انتظار موافقة الإدارة"
-            );
-
-            setRentalMessageType("success");
-
-        } catch (error) {
-            console.error("Create rental error:", error);
-
-            setRentalMessage(error.message || "حدث خطأ أثناء إرسال طلب الحجز");
-            setRentalMessageType("error");
-
-        } finally {
-            setRentalLoading(false);
-        }
+        setAvatarPos(position);
+        takeLead();
     };
 
-    const loadStoreReviews = async (storeId) => {
-        if (!storeId) return;
+    const stayInMall = () => {
+        placeAvatar(INSIDE_DOOR, 0);
+        setAtDoor(false);
+    };
 
-        setReviewsLoading(true);
-        setReviewsError("");
+    const leaveMall = async () => {
+        if (visitorKind === "customer") await logout(); // the server forgets the place too
+        else forgetPlace(user);
+        window.location.replace(visitorKind === "vendor" ? "/vendor" : "/");
+    };
 
-        try {
-            const response = await fetch(
-                `${API_BASE_URL}/api/reviews/store?store_id=${encodeURIComponent(storeId)}`,
-                {
-                    headers: {
-                        Accept: "application/json",
-                    },
-                }
-            );
+const checkStoreAccess = async (store) => {
+    // a rental request belongs to the store it was sent for
+    setRentalRequest(null);
+    setRentalMessage("");
 
-            const result = await response.json();
+    if (!token) {
+        setActiveStore({
+            ...store,
+            accessError: t("يجب تسجيل الدخول أولاً"),
+            canEnter: false,
+        });
+        return;
+    }
 
-            if (!response.ok || !result.success) {
-                throw new Error(
-                    result.message || "تعذر تحميل تقييمات المتجر"
-                );
-            }
-
-            // Response::success يرجع البيانات داخل data
-            const data = result.data || {};
-            const summary = data.summary || {};
-
-            setStoreReviews(
-                Array.isArray(data.reviews) ? data.reviews : []
-            );
-
-            setStoreReviewsSummary({
-                average_rating: Number(summary.average_rating || 0),
-                reviews_count: Number(summary.reviews_count || 0),
-                rating_breakdown: {
-                    1: Number(summary.rating_breakdown?.[1] || 0),
-                    2: Number(summary.rating_breakdown?.[2] || 0),
-                    3: Number(summary.rating_breakdown?.[3] || 0),
-                    4: Number(summary.rating_breakdown?.[4] || 0),
-                    5: Number(summary.rating_breakdown?.[5] || 0),
+    try {
+        const response = await fetch(
+            `${API_BASE_URL}/api/mall/store/access?store_id=${store.storeId}`,
+            {
+                method: "GET",
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                    Accept: "application/json",
                 },
-            });
-        } catch (error) {
-            console.error("Store reviews error:", error);
-            setReviewsError(error.message);
-        } finally {
-            setReviewsLoading(false);
-        }
-    };
-
-    const enterStore = (store) => {
-        if (!store) return;
-
-        const entrancePosition = getStoreEntrancePosition(store, true);
-
-        if (avatarMeshRef.current) {
-            avatarMeshRef.current.position.set(
-                entrancePosition[0],
-                entrancePosition[1],
-                entrancePosition[2]
-            );
-        }
-
-        setAvatarPos(entrancePosition);
-
-        setActiveStore(store);
-        setIsInsideStore(true);
-
-        setNearbyStore(null);
-        setNearEscalator(null);
-    };
-
-    const exitStore = () => {
-        if (!activeStore) return;
-
-        const exitPosition = getStoreEntrancePosition(
-            activeStore,
-            false
+            }
         );
 
-        if (avatarMeshRef.current) {
-            avatarMeshRef.current.position.set(
-                exitPosition[0],
-                exitPosition[1],
-                exitPosition[2]
+        const result = await response.json();
+
+        if (!response.ok || !result.success) {
+            setActiveStore({
+                ...store,
+                canEnter: false,
+                accessError:
+                    result.message || t("حدث خطأ أثناء التحقق من صلاحية الدخول"),
+            });
+            return;
+        }
+
+        const access = result.data;
+
+        setActiveStore({
+            ...store,
+            ...access,
+            canEnter: access.can_enter,
+            canOpenRental: access.can_open_rental,
+            accessType: access.access_type,
+            accessMessage: access.message,
+            accessError: null,
+        });
+    } catch (error) {
+        console.error("Store access check failed:", error);
+
+        setActiveStore({
+            ...store,
+            canEnter: false,
+            accessError: t("تعذر الاتصال بالسيرفر"),
+        });
+    }
+};
+
+const handleCreateRental = async () => {
+    if (!token) {
+        setRentalMessage(t("يجب تسجيل الدخول أولاً"));
+        setRentalMessageType("error");
+        return;
+    }
+
+    if (!activeStore?.storeId) {
+        setRentalMessage(t("لم يتم تحديد المحل"));
+        setRentalMessageType("error");
+        return;
+    }
+
+    if (rentalLoading) return;
+
+    setRentalLoading(true);
+    setRentalMessage("");
+    setRentalMessageType("");
+
+    try {
+        const result = (await requestRental(activeStore.storeId)).data;
+
+        setRentalRequest(result.data?.rental || result.data);
+
+        setRentalMessage(
+            t("تم إرسال طلب حجز المحل بنجاح، وهو الآن في انتظار موافقة الإدارة")
+        );
+
+        setRentalMessageType("success");
+
+    } catch (error) {
+        console.error("Create rental error:", error);
+
+        setRentalMessage(
+            error.response ? readApiError(error).message : error.message || t("حدث خطأ أثناء إرسال طلب الحجز")
+        );
+        setRentalMessageType("error");
+
+    } finally {
+        setRentalLoading(false);
+    }
+};
+
+const loadStoreReviews = async (storeId) => {
+    if (!storeId) return;
+
+    setReviewsLoading(true);
+    setReviewsError("");
+
+    try {
+        const response = await fetch(
+            `${API_BASE_URL}/api/reviews/store?store_id=${encodeURIComponent(storeId)}`,
+            {
+                headers: {
+                    Accept: "application/json",
+                },
+            }
+        );
+
+        const result = await response.json();
+
+        if (!response.ok || !result.success) {
+            throw new Error(
+                result.message || t("تعذر تحميل تقييمات المتجر")
             );
         }
 
-        setAvatarPos(exitPosition);
+        // Response::success يرجع البيانات داخل data
+        const data = result.data || {};
+        const summary = data.summary || {};
 
-        setIsInsideStore(false);
-        setActiveStore(null);
-        setNearbyStore(null);
-        setNearEscalator(null);
-    };
+        setStoreReviews(
+            Array.isArray(data.reviews) ? data.reviews : []
+        );
+
+        setStoreReviewsSummary({
+            average_rating: Number(summary.average_rating || 0),
+            reviews_count: Number(summary.reviews_count || 0),
+            rating_breakdown: {
+                1: Number(summary.rating_breakdown?.[1] || 0),
+                2: Number(summary.rating_breakdown?.[2] || 0),
+                3: Number(summary.rating_breakdown?.[3] || 0),
+                4: Number(summary.rating_breakdown?.[4] || 0),
+                5: Number(summary.rating_breakdown?.[5] || 0),
+            },
+        });
+    } catch (error) {
+        console.error("Store reviews error:", error);
+        setReviewsError(error.message);
+    } finally {
+        setReviewsLoading(false);
+    }
+};
+
+    const enterStore = (store) => {
+    if (!store) return;
+
+    placeAvatar(getStoreEntrancePosition(store, true), store.rotation + Math.PI);
+    justEntered.current = true;
+
+    setActiveStore(store);
+    setIsInsideStore(true);
+
+    setNearbyStore(null);
+    setNearEscalator(null);
+};
+
+const exitStore = () => {
+    if (!activeStore) return;
+
+    // a tried-on product is worn for this store visit only
+    setAvatarCustomization((p) => withoutTryOn(p));
+
+    placeAvatar(getStoreEntrancePosition(activeStore, false), activeStore.rotation);
+
+    setIsInsideStore(false);
+    setActiveStore(null);
+    setNearbyStore(null);
+    setNearEscalator(null);
+};
 
     const triggerAction = () => {
-        if (isTransitioning) return;
+        if (isTransitioning || atDoor) return;
+
+        // inside a store E leaves it (same as the "خروج من المحل" button)
+        if (isInsideStore && activeStore) {
+            exitStore();
+            return;
+        }
 
         if (nearEscalator) {
+            takeLead();
             setIsTransitioning(true);
-            setTargetPos(nearEscalator.target);
+            setRidePath(nearEscalator.path);
         } else if (nearbyStore) {
-            checkStoreAccess(nearbyStore);
-        }
+    checkStoreAccess(nearbyStore);
+}
     };
 
     useEffect(() => {
@@ -2109,96 +1960,97 @@ export default function Mall() {
 
         window.addEventListener("keydown", handleKeyDown);
         return () => window.removeEventListener("keydown", handleKeyDown);
-    }, [nearEscalator, nearbyStore, isTransitioning]);
+    }, [nearEscalator, nearbyStore, isTransitioning, isInsideStore, activeStore, atDoor]);
 
     useEffect(() => {
-        if (!activeStore?.storeId || isInsideStore) return;
+    if (!activeStore?.storeId || isInsideStore) return;
 
-        loadStoreReviews(activeStore.storeId);
-    }, [activeStore?.storeId, isInsideStore]);
+    loadStoreReviews(activeStore.storeId);
+}, [activeStore?.storeId, isInsideStore]);
 
     const handleAddToCart = async () => {
-        if (!token) {
-            setCartMessage("يجب تسجيل الدخول أولاً لإضافة المنتج للسلة");
-            setCartMessageType("error");
-            return;
-        }
+    if (!token) {
+        setCartMessage(t("يجب تسجيل الدخول أولاً لإضافة المنتج للسلة"));
+        setCartMessageType("error");
+        return;
+    }
 
-        if (!selectedProduct) return;
+    if (!selectedProduct) return;
 
-        const quantity = Number(cartQuantity);
+    const quantity = Number(cartQuantity);
 
-        if (!Number.isInteger(quantity) || quantity < 1) {
-            setCartMessage("من فضلك أدخل كمية صحيحة");
-            setCartMessageType("error");
-            return;
-        }
+    if (!Number.isInteger(quantity) || quantity < 1) {
+        setCartMessage(t("من فضلك أدخل كمية صحيحة"));
+        setCartMessageType("error");
+        return;
+    }
 
-        // المنتج الذي لديه Variants يجب اختيار أحدها
-        if (
-            selectedProductVariants.length > 0 &&
-            !selectedVariant
-        ) {
-            setCartMessage("من فضلك اختر مواصفات المنتج أولاً");
-            setCartMessageType("error");
-            return;
-        }
+    // المنتج الذي لديه Variants يجب اختيار أحدها
+    if (
+        selectedProductVariants.length > 0 &&
+        !selectedVariant
+    ) {
+        setCartMessage(t("من فضلك اختر مواصفات المنتج أولاً"));
+        setCartMessageType("error");
+        return;
+    }
 
-        const availableStock = selectedVariant
-            ? Number(selectedVariant.stock_quantity)
-            : Number(selectedProduct.stock_quantity);
+    const availableStock = selectedVariant
+        ? Number(selectedVariant.stock_quantity)
+        : Number(selectedProduct.stock_quantity);
 
-        if (quantity > availableStock) {
-            setCartMessage(`الكمية المطلوبة أكبر من المخزون المتاح (${availableStock})`);
-            setCartMessageType("error");
-            return;
-        }
+    if (quantity > availableStock) {
+        setCartMessage(t("الكمية المطلوبة أكبر من المخزون المتاح ({0})", availableStock));
+        setCartMessageType("error");
+        return;
+    }
 
-        setCartLoading(true);
-        setCartMessage("");
+    setCartLoading(true);
+    setCartMessage("");
 
-        try {
-            const response = await fetch(
-                `${API_BASE_URL}/api/customer/cart/items`,
-                {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json",
-                        Authorization: `Bearer ${token}`,
-                        Accept: "application/json",
-                    },
-                    body: JSON.stringify({
-                        product_id: Number(selectedProduct.product_id),
-                        variant_id: selectedVariant
-                            ? Number(selectedVariant.variant_id)
-                            : null,
-                        quantity,
-                        color_id: selectedVariant?.color_id ?? null,
-                    }),
-                }
-            );
-
-            const result = await response.json();
-
-            if (!response.ok || !result.success) {
-                throw new Error(result.message || "فشل إضافة المنتج للسلة");
+    try {
+        const response = await fetch(
+            `${API_BASE_URL}/api/customer/cart/items`,
+            {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${token}`,
+                    Accept: "application/json",
+                },
+                body: JSON.stringify({
+                    product_id: Number(selectedProduct.product_id),
+                    variant_id: selectedVariant
+                        ? Number(selectedVariant.variant_id)
+                        : null,
+                    quantity,
+                    color_id: selectedVariant?.color_id ?? null,
+                }),
             }
+        );
 
-            setCartMessage(result.message || "تمت إضافة المنتج للسلة بنجاح");
-            setCartMessageType("success");
-            setCartQuantity(1);
+        const result = await response.json();
 
-        } catch (error) {
-            console.error("Add to cart error:", error);
-            setCartMessage(error.message || "حدث خطأ أثناء إضافة المنتج");
-            setCartMessageType("error");
-        } finally {
-            setCartLoading(false);
+        if (!response.ok || !result.success) {
+            throw new Error(result.message || t("فشل إضافة المنتج للسلة"));
         }
-    };
+
+        setCartMessage(result.message || t("تمت إضافة المنتج للسلة بنجاح"));
+        setCartMessageType("success");
+        setCartQuantity(1);
+
+    } catch (error) {
+        console.error("Add to cart error:", error);
+        setCartMessage(error.message || t("حدث خطأ أثناء إضافة المنتج"));
+        setCartMessageType("error");
+    } finally {
+        setCartLoading(false);
+    }
+};
 
     return (
         <div
+            className="mall-root"
             style={{
                 width: "100vw",
                 height: "100vh",
@@ -2208,261 +2060,327 @@ export default function Mall() {
             }}
         >
 
+            {!isReady && !is3DLost && <LoadingScreen over />}
+            {atDoor && <ExitDoor kind={visitorKind} onLeave={leaveMall} onStay={stayInMall} />}
+
             <audio
-                ref={audioRef}
-                preload="auto"
-                muted={!isMusicEnabled}
-                style={{ display: "none" }}
-            />
+    ref={audioRef}
+    preload="auto"
+    muted={!isMusicEnabled}
+    style={{ display: "none" }}
+/>
 
-            {toastNotification && (
-                <div
-                    style={{
-                        position: "absolute",
-                        top: "50%",
-                        right: "20px",
-                        transform: "translateY(-50%)",
-                        zIndex: 1000,
-                        width: "min(350px, calc(100vw - 40px))",
-                        padding: "18px",
-                        borderRadius: "15px",
-                        background: "rgba(15, 23, 42, 0.97)",
-                        border: "1px solid rgba(124, 60, 255, 0.8)",
-                        boxShadow: "0 8px 30px rgba(0,0,0,0.5)",
-                        color: "#fff",
-                        direction: "rtl",
-                        animation: "notificationSlideIn 0.4s ease",
-                    }}
-                >
-                    <div
-                        style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: "10px",
-                            marginBottom: "10px",
-                        }}
-                    >
-                        <span style={{ fontSize: "25px" }}>🔔</span>
+{toastNotification && (
+    <div
+        style={{
+            position: "absolute",
+            top: "50%",
+            right: "20px",
+            transform: "translateY(-50%)",
+            zIndex: 1000,
+            width: "min(350px, calc(100vw - 40px))",
+            padding: "18px",
+            borderRadius: "15px",
+            background: "rgba(15, 23, 42, 0.97)",
+            border: "1px solid rgba(124, 60, 255, 0.8)",
+            boxShadow: "0 8px 30px rgba(0,0,0,0.5)",
+            color: "#fff",
+            direction: dir(),
+            animation: "notificationSlideIn 0.4s ease",
+        }}
+    >
+        <div
+            style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "10px",
+                marginBottom: "10px",
+            }}
+        >
+            <span style={{ fontSize: "25px" }}>🔔</span>
 
-                        <strong style={{ color: "#c4b5fd", fontSize: "16px" }}>
-                            {toastNotification.title || "إشعار جديد"}
-                        </strong>
+            <strong style={{ color: "#c4b5fd", fontSize: "16px" }}>
+                {toastNotification.title || t("إشعار جديد")}
+            </strong>
 
-                    </div>
+        </div>
 
-                    <p
-                        style={{
-                            margin: 0,
-                            color: "#e2e8f0",
-                            fontSize: "14px",
-                            lineHeight: 1.8,
-                            overflowWrap: "anywhere",
-                        }}
-                    >
-                        {toastNotification.message || "لديك إشعار جديد"}
-                    </p>
+        <p
+            style={{
+                margin: 0,
+                color: "#e2e8f0",
+                fontSize: "14px",
+                lineHeight: 1.8,
+                overflowWrap: "anywhere",
+            }}
+        >
+            {toastNotification.message || t("لديك إشعار جديد")}
+        </p>
 
-                    <div
-                        style={{
-                            marginTop: "12px",
-                            height: "3px",
-                            borderRadius: "5px",
-                            background: "rgba(124, 60, 255, 0.25)",
-                            overflow: "hidden",
-                        }}
-                    >
-                        <div
-                            style={{
-                                width: "100%",
-                                height: "100%",
-                                background: "#a78bfa",
-                            }}
-                        />
-                    </div>
-                </div>
-            )}
-            {isMobile && !isIntroWalking && (
-                <VirtualJoystick onMove={setJoystickInput} />
-            )}
-
-            <MiniMap stores={storesRef.current} avatarPos={avatarPos} />
-
-            {/* Player Dashboard
-                (بيفضل متركّب دايماً ويتخفّى بـ display عشان VoiceChat
-                مايتقفلش لما اللوحة تتقفل أو يتفتح تفاصيل منتج) */}
+        <div
+            style={{
+                marginTop: "12px",
+                height: "3px",
+                borderRadius: "5px",
+                background: "rgba(124, 60, 255, 0.25)",
+                overflow: "hidden",
+            }}
+        >
             <div
                 style={{
+                    width: "100%",
+                    height: "100%",
+                    background: "#a78bfa",
+                }}
+            />
+        </div>
+    </div>
+)}
+            {isMobile && !isIntroWalking && !atDoor && !selectedProduct && !showPlayerPanel && <VirtualJoystick onMove={setJoystickInput} />}
+
+            {/* On phone widths the minimap is hidden while a panel/product is open
+                (and inside stores) so it never overlaps the HUD / exit buttons. */}
+            {!isInsideStore && !(narrow && (selectedProduct || showPlayerPanel)) && (
+                <MiniMap stores={storesRef.current} avatarPos={avatarPos} />
+            )}
+
+            {/* زرار تخصيص شكل الأفاتار */}
+            
+{/* Player Dashboard. It stays mounted and is only hidden, so the microphone (VoiceChat)
+    is not switched off when the panel is closed or a product is open. */}
+    <div
+        style={{
+            display: selectedProduct ? "none" : "block",
+            position: "absolute",
+            top: narrow ? "10px" : "20px",
+            left: narrow ? "10px" : "20px",
+            zIndex: 260,
+            width: showPlayerPanel
+                ? (narrow ? "min(280px, calc(100vw - 20px))" : "280px")
+                : "auto",
+            direction: dir(),
+            color: "#fff",
+            fontFamily: "Arial, sans-serif",
+        }}
+    >
+        {/* Toggle Button */}
+        <button
+            onClick={() => setShowPlayerPanel((prev) => !prev)}
+            style={{
+                width: showPlayerPanel ? "100%" : "52px",
+                height: "48px",
+                borderRadius: "12px",
+                background: "rgba(15,23,42,0.95)",
+                border: "1px solid rgba(124,60,255,0.7)",
+                color: "#fff",
+                cursor: "pointer",
+                fontSize: "15px",
+                fontWeight: "bold",
+                boxShadow: "0 4px 15px rgba(0,0,0,0.4)",
+            }}
+        >
+            {showPlayerPanel ? t("✕ إغلاق لوحة اللاعب") : "👤"}
+        </button>
+
+        {/* a muted mall is silent without a visible reason, so say it and offer the way back */}
+        {!isMusicEnabled && !showPlayerPanel && (
+            <button
+                type="button"
+                onClick={() => setIsMusicEnabled(true)}
+                style={{
                     position: "absolute",
-                    top: "20px",
-                    left: "20px",
-                    zIndex: 260,
-                    width: showPlayerPanel ? "280px" : "auto",
-                    direction: "rtl",
+                    top: "58px",
+                    left: 0,
+                    whiteSpace: "nowrap",
+                    padding: "10px 14px",
+                    borderRadius: "12px",
+                    background: "rgba(185,28,28,0.95)",
+                    border: "1px solid rgba(252,165,165,0.8)",
                     color: "#fff",
-                    fontFamily: "Arial, sans-serif",
-                    display: selectedProduct ? "none" : "block",
+                    cursor: "pointer",
+                    fontSize: "14px",
+                    fontWeight: "bold",
+                    boxShadow: "0 4px 15px rgba(0,0,0,0.4)",
                 }}
             >
-                {/* Toggle Button */}
-                <button
-                    onClick={() => setShowPlayerPanel((prev) => !prev)}
-                    style={{
-                        width: showPlayerPanel ? "100%" : "52px",
-                        height: "48px",
-                        borderRadius: "12px",
-                        background: "rgba(15,23,42,0.95)",
-                        border: "1px solid rgba(124,60,255,0.7)",
-                        color: "#fff",
-                        cursor: "pointer",
-                        fontSize: "15px",
-                        fontWeight: "bold",
-                        boxShadow: "0 4px 15px rgba(0,0,0,0.4)",
-                    }}
-                >
-                    {showPlayerPanel ? "✕ إغلاق لوحة اللاعب" : "👤"}
-                </button>
+                {t("🔇 الصوت مقفول، اضغط لتشغيله")}
+            </button>
+        )}
 
-                {/* Dashboard Content */}
+        {/* Dashboard Content */}
+            <div
+                style={{
+                    display: showPlayerPanel ? "block" : "none",
+                    marginTop: "10px",
+                    padding: "18px",
+                    borderRadius: "16px",
+                    background: "rgba(15,23,42,0.96)",
+                    border: "1px solid rgba(124,60,255,0.6)",
+                    boxShadow: "0 8px 30px rgba(0,0,0,0.5)",
+                    backdropFilter: "blur(12px)",
+                    maxHeight: narrow ? "calc(100dvh - 92px)" : undefined,
+                    overflowY: narrow ? "auto" : undefined,
+                    boxSizing: "border-box",
+                }}
+            >
+                {/* Player Info */}
                 <div
                     style={{
-                        display: showPlayerPanel ? "block" : "none",
-                        marginTop: "10px",
-                        padding: "18px",
-                        borderRadius: "16px",
-                        background: "rgba(15,23,42,0.96)",
-                        border: "1px solid rgba(124,60,255,0.6)",
-                        boxShadow: "0 8px 30px rgba(0,0,0,0.5)",
-                        backdropFilter: "blur(12px)",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "12px",
+                        paddingBottom: "16px",
+                        borderBottom: "1px solid rgba(255,255,255,0.12)",
                     }}
                 >
-                    {/* Player Info */}
                     <div
                         style={{
+                            width: "52px",
+                            height: "52px",
+                            flexShrink: 0,
+                            borderRadius: "50%",
+                            background: "linear-gradient(135deg,#7c3cff,#d946ef)",
                             display: "flex",
                             alignItems: "center",
-                            gap: "12px",
-                            paddingBottom: "16px",
-                            borderBottom: "1px solid rgba(255,255,255,0.12)",
+                            justifyContent: "center",
+                            fontSize: "27px",
+                            border: "2px solid #c084fc",
                         }}
                     >
-                        <div
-                            style={{
-                                width: "52px",
-                                height: "52px",
-                                flexShrink: 0,
-                                borderRadius: "50%",
-                                background: "linear-gradient(135deg,#7c3cff,#d946ef)",
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "center",
-                                fontSize: "27px",
-                                border: "2px solid #c084fc",
-                            }}
-                        >
-                            🧑
-                        </div>
-
-                        <div style={{ minWidth: 0 }}>
-                            <strong
-                                style={{
-                                    display: "block",
-                                    fontSize: "16px",
-                                    overflow: "hidden",
-                                    textOverflow: "ellipsis",
-                                }}
-                            >
-                                {user?.username || user?.name || user?.email || "Player"}
-                            </strong>
-
-                            <small style={{ color: "#c084fc" }}>
-                                {user?.account_type || user?.role || "Customer"}
-                            </small>
-                        </div>
+                        🧑
                     </div>
 
-                    {/* Player Actions */}
-                    <div
-                        style={{
-                            display: "flex",
-                            flexDirection: "column",
-                            gap: "9px",
-                            marginTop: "16px",
-                        }}
-                    >
-                        <button
-                            onClick={() => setShowCustomizer(true)}
-                            style={playerButtonStyle}
-                        >
-                            🧑 تخصيص شكل الأفاتار
-                        </button>
-
-                        <button
-                            type="button"
-                            onClick={() => setIsMusicEnabled((prev) => !prev)}
+                    <div style={{ minWidth: 0 }}>
+                        <strong
                             style={{
-                                ...playerButtonStyle,
-                                background: isMusicEnabled
-                                    ? "rgba(16,185,129,0.15)"
-                                    : "rgba(239,68,68,0.15)",
-                                border: isMusicEnabled
-                                    ? "1px solid rgba(16,185,129,0.5)"
-                                    : "1px solid rgba(239,68,68,0.5)",
+                                display: "block",
+                                fontSize: "16px",
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
                             }}
                         >
-                            {isMusicEnabled
-                                ? "🔊 إيقاف الموسيقى"
-                                : "🔇 تشغيل الموسيقى"}
-                        </button>
+                            {user?.username || user?.name || user?.email || t("Player")}
+                        </strong>
 
-                        {/* زرار الميكروفون */}
-                        <VoiceChat positionRef={positionRef} />
-
-                        <button
-                            type="button"
-                            onClick={() => {
-                                setShowCart(true);
-                                setShowPlayerPanel(false);
-                            }}
-                            style={playerButtonStyle}
-                        >
-                            🛒 السلة
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => {
-                                setShowMyOrders(true);
-                                setShowPlayerPanel(false);
-                            }}
-                            style={playerButtonStyle}
-                        >
-                            📦 طلباتي
-                        </button>
+                        <small style={{ color: "#c084fc" }}>
+                            {t(user?.account_type || user?.role || "Customer")}
+                        </small>
                     </div>
+                </div>
 
-                    {/* Mall Status */}
-                    <div
-                        style={{
-                            marginTop: "16px",
-                            padding: "11px",
-                            borderRadius: "10px",
-                            background: "rgba(124,60,255,0.12)",
-                            textAlign: "center",
-                            fontSize: "12px",
-                            color: "#c4b5fd",
-                        }}
+                {/* Player Actions */}
+                <div
+                    style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "9px",
+                        marginTop: "16px",
+                    }}
+                >
+                    <button
+                        onClick={() => setShowCustomizer(true)}
+                        style={playerButtonStyle}
                     >
-                        🏬 GAMEMALL ONLINE
-                        <div style={{ marginTop: "5px", color: "#aaa" }}>
-                            {avatarPos[1] < 3 ? "الدور الأرضي" : "الدور الثاني"}
-                        </div>
+                        {t("🧑 تخصيص شكل الأفاتار")}
+                    </button>
+
+                    <button
+                        onClick={() => { window.location.href = "/avatar"; }}
+                        style={playerButtonStyle}
+                    >
+                        {t("🪞 شاشة الأفاتار")}
+                    </button>
+
+
+                    <button
+    type="button"
+    onClick={(event) => {
+        event.currentTarget.blur(); // or the next Space / Enter would switch it again
+        setIsMusicEnabled((prev) => !prev);
+    }}
+    style={{
+        ...playerButtonStyle,
+        background: isMusicEnabled
+            ? "rgba(16,185,129,0.15)"
+            : "rgba(239,68,68,0.15)",
+        border: isMusicEnabled
+            ? "1px solid rgba(16,185,129,0.5)"
+            : "1px solid rgba(239,68,68,0.5)",
+    }}
+>
+    {isMusicEnabled
+        ? t("🔊 إيقاف الموسيقى")
+        : t("🔇 تشغيل الموسيقى")}
+</button>
+
+                    <LangSwitch style={playerButtonStyle} />
+
+                    {VOICE_CHAT_ON && (
+                        <VoiceChat
+                            positionRef={positionRef}
+                            user={token ? user : null}
+                            panelOpen={showPlayerPanel && !selectedProduct}
+                            buttonStyle={playerButtonStyle}
+                        />
+                    )}
+
+                    <button
+    type="button"
+    onClick={() => {
+        setShowCart(true);
+        setShowPlayerPanel(false);
+    }}
+    style={playerButtonStyle}
+>
+    {t("🛒 السلة")}
+</button>
+                    <button
+    type="button"
+    onClick={() => {
+        setShowMyOrders(true);
+        setShowPlayerPanel(false);
+    }}
+    style={playerButtonStyle}
+>
+    {t("📦 طلباتي")}
+</button>
+                </div>
+
+                {/* Mall Status */}
+                <div
+                    style={{
+                        marginTop: "16px",
+                        padding: "11px",
+                        borderRadius: "10px",
+                        background: "rgba(124,60,255,0.12)",
+                        textAlign: "center",
+                        fontSize: "12px",
+                        color: "#c4b5fd",
+                    }}
+                >
+                    {t("🏬 XCity Mall ONLINE")}
+                    <div style={{ marginTop: "5px", color: "#aaa" }}>
+                        {avatarPos[1] < 3 ? t("الدور الأرضي") : t("الدور الثاني")}
                     </div>
                 </div>
             </div>
+    </div>
 
+
+            {showTryOn && selectedProduct && avatarCustomization && (
+                <TryOnPanel
+                    product={selectedProduct}
+                    profile={avatarCustomization}
+                    user={user}
+                    onClose={() => setShowTryOn(false)}
+                    onSaved={setAvatarCustomization}
+                />
+            )}
 
             {showCustomizer && (
                 <AvatarCustomizer
-                    initialCustomization={avatarCustomization || DEFAULT_CUSTOMIZATION}
+                    initialProfile={avatarCustomization}
+                    saving={avatarSaving}
                     onConfirm={handleCustomizationConfirm}
                     onCancel={
                         avatarCustomization
@@ -2473,18 +2391,18 @@ export default function Mall() {
             )}
 
             {showCart && (
-                <CartPanel
-                    token={token}
-                    onClose={() => setShowCart(false)}
-                />
-            )}
+    <CartPanel
+        token={token}
+        onClose={() => setShowCart(false)}
+    />
+)}
 
-            {showMyOrders && (
-                <MyOrders
-                    token={token}
-                    onClose={() => setShowMyOrders(false)}
-                />
-            )}
+{showMyOrders && (
+    <MyOrders
+        token={token}
+        onClose={() => setShowMyOrders(false)}
+    />
+)}
 
             {(nearEscalator || nearbyStore) && !isTransitioning && (
                 <button
@@ -2514,27 +2432,30 @@ export default function Mall() {
                 <div
                     style={{
                         position: "absolute",
-                        bottom: "40px",
+                        bottom: isMobile ? "160px" : "40px",
                         left: "50%",
                         transform: "translateX(-50%)",
                         zIndex: 200,
+                        maxWidth: "calc(100vw - 24px)",
+                        boxSizing: "border-box",
+                        textAlign: "center",
                         background: "rgba(15,23,42,0.9)",
                         color: "#fff",
-                        padding: "14px 28px",
+                        padding: narrow ? "12px 16px" : "14px 28px",
                         borderRadius: "12px",
                         border: "2px solid #10b981",
                         boxShadow: "0 0 20px rgba(16,185,129,0.6)",
-                        fontSize: "18px",
+                        fontSize: narrow ? "15px" : "18px",
                         fontWeight: "bold",
                     }}
                 >
-                    اضغط{" "}
-                    <span style={{ color: "#10b981", fontSize: "22px" }}>
+                    {t("اضغط")}{" "}
+                    <span style={{ color: "#10b981", fontSize: narrow ? "19px" : "22px" }}>
                         [ E ]
                     </span>{" "}
                     {nearEscalator.direction === "UP"
-                        ? "للصعود للدور الثاني ⬆️"
-                        : "للنزول للدور الأرضي ⬇️"}
+                        ? t("للصعود للدور الثاني ⬆️")
+                        : t("للنزول للدور الأرضي ⬇️")}
                 </div>
             )}
 
@@ -2542,40 +2463,43 @@ export default function Mall() {
                 <div
                     style={{
                         position: "absolute",
-                        bottom: "40px",
+                        bottom: isMobile ? "160px" : "40px",
                         left: "50%",
                         transform: "translateX(-50%)",
                         zIndex: 200,
+                        maxWidth: "calc(100vw - 24px)",
+                        boxSizing: "border-box",
+                        textAlign: "center",
                         background: "rgba(15,23,42,0.9)",
                         color: "#fff",
-                        padding: "14px 28px",
+                        padding: narrow ? "12px 16px" : "14px 28px",
                         borderRadius: "12px",
                         border: "2px solid #7c3cff",
                         boxShadow: "0 0 20px rgba(124,60,255,0.6)",
-                        fontSize: "18px",
+                        fontSize: narrow ? "15px" : "18px",
                         fontWeight: "bold",
                     }}
                 >
-                    اضغط{" "}
-                    <span style={{ color: "#7c3cff", fontSize: "22px" }}>
+                    {t("اضغط")}{" "}
+                    <span style={{ color: "#7c3cff", fontSize: narrow ? "19px" : "22px" }}>
                         [ E ]
                     </span>{" "}
-                    للدخول إلى {nearbyStore.storeName || nearbyStore.id}
+                    {t("للدخول إلى")} {nearbyStore.storeName || nearbyStore.id}
                 </div>
             )}
 
             {activeStore && !isInsideStore && (
-                <div
-                    style={{
-                        position: "absolute",
-                        inset: 0,
-                        zIndex: 300,
-                        background: "rgba(0,0,0,0.85)",
-                        display: "flex",
-                        justifyContent: "center",
-                        alignItems: "center",
-                    }}
-                >
+    <div
+        style={{
+            position: "absolute",
+            inset: 0,
+            zIndex: 300,
+            background: "rgba(0,0,0,0.85)",
+            display: "flex",
+            justifyContent: "center",
+            alignItems: "center",
+        }}
+    >
                     <div
                         style={{
                             background: "#1a1d24",
@@ -2591,8 +2515,8 @@ export default function Mall() {
                     >
                         {activeStore.shopLogo && (
                             <img
-                                src={getStoreLogoUrl(activeStore.shopLogo)}
-                                alt="Store Logo"
+                               src={getStoreLogoUrl(activeStore.shopLogo)}
+                                alt={t("Store Logo")}
                                 style={{
                                     width: "90px",
                                     height: "90px",
@@ -2609,894 +2533,1059 @@ export default function Mall() {
 
                         <p style={{ color: "#7c3cff", fontWeight: "bold" }}>
                             {activeStore.shopSpecializes ||
-                                "متجر متعدّد الأغراض"}
+                                t("متجر متعدّد الأغراض")}
                         </p>
-                        {/* Store Rating */}
-                        <div
-                            style={{
-                                margin: "14px 0",
-                                padding: "13px",
-                                borderRadius: "12px",
-                                background: "rgba(124,60,255,0.12)",
-                                border: "1px solid rgba(124,60,255,0.3)",
-                                direction: "rtl",
-                            }}
-                        >
-                            <div
-                                style={{
-                                    display: "flex",
-                                    alignItems: "center",
-                                    justifyContent: "center",
-                                    gap: "10px",
-                                }}
-                            >
-                                <strong
-                                    style={{
-                                        fontSize: "25px",
-                                        color: "#fbbf24",
-                                    }}
-                                >
-                                    {reviewsLoading
-                                        ? "..."
-                                        : storeReviewsSummary.average_rating.toFixed(1)}
-                                </strong>
+{/* Store Rating */}
+<div
+    style={{
+        margin: "14px 0",
+        padding: "13px",
+        borderRadius: "12px",
+        background: "rgba(124,60,255,0.12)",
+        border: "1px solid rgba(124,60,255,0.3)",
+        direction: dir(),
+    }}
+>
+    <div
+        style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: "10px",
+        }}
+    >
+        <strong
+            style={{
+                fontSize: "25px",
+                color: "#fbbf24",
+            }}
+        >
+            {reviewsLoading
+                ? "..."
+                : storeReviewsSummary.average_rating.toFixed(1)}
+        </strong>
 
-                                <span style={{ color: "#fbbf24", fontSize: "20px" }}>
-                                    {"★".repeat(
-                                        Math.round(storeReviewsSummary.average_rating)
-                                    )}
-                                    {"☆".repeat(
-                                        5 - Math.round(storeReviewsSummary.average_rating)
-                                    )}
-                                </span>
-                            </div>
+        <span style={{ color: "#fbbf24", fontSize: "20px" }}>
+            {"★".repeat(
+                Math.round(storeReviewsSummary.average_rating)
+            )}
+            {"☆".repeat(
+                5 - Math.round(storeReviewsSummary.average_rating)
+            )}
+        </span>
+    </div>
 
-                            <p
-                                style={{
-                                    color: "#cbd5e1",
-                                    fontSize: "12px",
-                                    margin: "5px 0 10px",
-                                    textAlign: "center",
-                                }}
-                            >
-                                {reviewsLoading
-                                    ? "جاري تحميل التقييمات..."
-                                    : `${storeReviewsSummary.reviews_count} تقييم من العملاء`}
-                            </p>
+    <p
+        style={{
+            color: "#cbd5e1",
+            fontSize: "12px",
+            margin: "5px 0 10px",
+            textAlign: "center",
+        }}
+    >
+        {reviewsLoading
+            ? t("جاري تحميل التقييمات...")
+            : t("{0} تقييم من العملاء", storeReviewsSummary.reviews_count)}
+    </p>
 
-                            <button
-                                type="button"
-                                onClick={() => setShowStoreReviews(true)}
-                                style={{
-                                    width: "100%",
-                                    padding: "9px",
-                                    borderRadius: "8px",
-                                    border: "1px solid #a78bfa",
-                                    background: "rgba(124,60,255,0.2)",
-                                    color: "#ddd6fe",
-                                    cursor: "pointer",
-                                    fontWeight: "bold",
-                                }}
-                            >
-                                ⭐ مشاهدة آراء العملاء
-                            </button>
-                        </div>
+    <button
+        type="button"
+        onClick={() => setShowStoreReviews(true)}
+        style={{
+            width: "100%",
+            padding: "9px",
+            borderRadius: "8px",
+            border: "1px solid #a78bfa",
+            background: "rgba(124,60,255,0.2)",
+            color: "#ddd6fe",
+            cursor: "pointer",
+            fontWeight: "bold",
+        }}
+    >
+        {t("⭐ مشاهدة آراء العملاء")}
+    </button>
+</div>
                         <div
                             style={{
                                 background: "#252932",
                                 padding: "12px",
                                 borderRadius: "10px",
                                 margin: "15px 0",
-                                textAlign: "right",
+                                textAlign: "start",
                             }}
                         >
-
+                            
                             {activeStore.canOpenRental && (
                                 <>
-                                    <p style={{ margin: "4px 0", color: "#ccc" }}>
-                                        رمز المحل: <b>{activeStore.storeCode}</b>
-                                    </p>
-                                    <p style={{ margin: "4px 0", color: "#ccc" }}>
-                                        الإيجار الشهري:{" "}
-                                        <b style={{ color: "#4ade80" }}>
-                                            {activeStore.monthlyRent?.toLocaleString("ar-EG", {
-                                                minimumFractionDigits: 0,
-                                                maximumFractionDigits: 2,
-                                            })}{" "}
-                                            ج.م
-                                        </b>
-                                    </p></>)}
                             <p style={{ margin: "4px 0", color: "#ccc" }}>
-                                الحالة:{" "}
+                                {t("رمز المحل:")} <b>{activeStore.storeCode}</b>
+                            </p>
+                            <p style={{ margin: "4px 0", color: "#ccc" }}>
+    {t("الإيجار الشهري:")}{" "}
+    <b style={{ color: "#4ade80" }}>
+        {activeStore.monthlyRent?.toLocaleString(locale(), {
+            minimumFractionDigits: 0,
+            maximumFractionDigits: 2,
+        })}{" "}
+        {t("ج.م")}
+    </b>
+</p></>)}
+                            <p style={{ margin: "4px 0", color: "#ccc" }}>
+                                {t("الحالة:")}{" "}
                                 <b
                                     style={{
                                         color:
                                             activeStore.storeStatus ===
-                                                "AVAILABLE"
+                                            "AVAILABLE"
                                                 ? "#10b981"
                                                 : "#ef4444",
                                     }}
                                 >
                                     {activeStore.storeStatus ===
-                                        "AVAILABLE"
-                                        ? "متاح للحجز"
-                                        : "محجوز"}
+                                    "AVAILABLE"
+                                        ? t("متاح للحجز")
+                                        : t("محجوز")}
                                 </b>
                             </p>
                         </div>
 
                         {activeStore.canEnter && (
-                            <p
-                                style={{
-                                    color: "#10b981",
-                                    fontWeight: "bold",
-                                    marginTop: "12px",
-                                }}
-                            >
-                                ✓ يمكنك الدخول إلى هذا المحل
-                            </p>
-                        )}
+    <p
+        style={{
+            color: "#10b981",
+            fontWeight: "bold",
+            marginTop: "12px",
+        }}
+    >
+        {t("✓ يمكنك الدخول إلى هذا المحل")}
+    </p>
+)}
 
-                        {activeStore.accessError && (
-                            <p
-                                style={{
-                                    color: "#ef4444",
-                                    fontWeight: "bold",
-                                    marginTop: "12px",
-                                }}
-                            >
-                                {activeStore.accessError}
-                            </p>
-                        )}
+{activeStore.accessError && (
+    <p
+        style={{
+            color: "#ef4444",
+            fontWeight: "bold",
+            marginTop: "12px",
+        }}
+    >
+        {activeStore.accessError}
+    </p>
+)}
 
                         <div
-                            style={{
-                                display: "flex",
-                                gap: "10px",
-                                justifyContent: "center",
-                                marginTop: "20px",
-                            }}
-                        >
-                            {activeStore.canEnter && (
-                                <button
-                                    onClick={() => enterStore(activeStore)}
-                                    style={{
-                                        padding: "12px 24px",
-                                        borderRadius: "10px",
-                                        border: "none",
-                                        background: "#10b981",
-                                        color: "#fff",
-                                        fontWeight: "bold",
-                                        cursor: "pointer",
-                                    }}
-                                >
-                                    دخول المحل
-                                </button>
-                            )}
+    style={{
+        display: "flex",
+        flexWrap: "wrap",
+        gap: "10px",
+        justifyContent: "center",
+        marginTop: "20px",
+    }}
+>
+   {activeStore.canEnter && (
+    <button
+        onClick={() => enterStore(activeStore)}
+        style={{
+            padding: "12px 24px",
+            borderRadius: "10px",
+            border: "none",
+            background: "#10b981",
+            color: "#fff",
+            fontWeight: "bold",
+            cursor: "pointer",
+        }}
+    >
+        {t("دخول المحل")}
+    </button>
+)}
 
-                            {activeStore.canOpenRental && !rentalRequest && (
-                                <button
-                                    type="button"
-                                    onClick={handleCreateRental}
-                                    disabled={rentalLoading}
-                                    style={{
-                                        padding: "12px 24px",
-                                        borderRadius: "10px",
-                                        border: "none",
-                                        background: rentalLoading ? "#555" : "#7c3cff",
-                                        color: "#fff",
-                                        fontWeight: "bold",
-                                        cursor: rentalLoading ? "not-allowed" : "pointer",
-                                        opacity: rentalLoading ? 0.7 : 1,
-                                    }}
-                                >
-                                    {rentalLoading ? "جاري إرسال الطلب..." : "حجز المحل"}
-                                </button>
-                            )}
+    {activeStore.canOpenRental && vendorBlocked && (
+    <p style={{ color: "#fbbf24", fontSize: "13px", lineHeight: 1.7 }}>
+        {vendorStatus(user) === "rejected"
+            ? t("لم تتم الموافقة على حساب البائع، لذلك لا يمكنك حجز محل.")
+            : t("حسابك في انتظار موافقة الإدارة. يمكنك حجز محل بعد الموافقة.")}
+    </p>
+)}
 
-                            {rentalMessage && (
-                                <div
-                                    style={{
-                                        marginTop: "15px",
-                                        padding: "12px",
-                                        borderRadius: "10px",
-                                        background:
-                                            rentalMessageType === "success"
-                                                ? "rgba(16,185,129,0.12)"
-                                                : "rgba(239,68,68,0.12)",
-                                        border:
-                                            rentalMessageType === "success"
-                                                ? "1px solid rgba(16,185,129,0.4)"
-                                                : "1px solid rgba(239,68,68,0.4)",
-                                        color:
-                                            rentalMessageType === "success"
-                                                ? "#4ade80"
-                                                : "#f87171",
-                                        fontSize: "13px",
-                                        lineHeight: 1.7,
-                                    }}
-                                >
-                                    {rentalMessage}
-                                </div>
-                            )}
-                            <button
-                                onClick={() => setActiveStore(null)}
-                                style={{
-                                    padding: "12px 24px",
-                                    borderRadius: "10px",
-                                    border: "1px solid rgba(255,255,255,0.2)",
-                                    background: "rgba(255,255,255,0.08)",
-                                    color: "#fff",
-                                    fontWeight: "bold",
-                                    cursor: "pointer",
-                                }}
-                            >
-                                إغلاق
-                            </button>
-                        </div>
+    {activeStore.canOpenRental && !vendorBlocked && !rentalRequest && (
+    <button
+        type="button"
+        onClick={handleCreateRental}
+        disabled={rentalLoading}
+        style={{
+            padding: "12px 24px",
+            borderRadius: "10px",
+            border: "none",
+            background: rentalLoading ? "#555" : "#7c3cff",
+            color: "#fff",
+            fontWeight: "bold",
+            cursor: rentalLoading ? "not-allowed" : "pointer",
+            opacity: rentalLoading ? 0.7 : 1,
+        }}
+    >
+        {rentalLoading ? t("جاري إرسال الطلب...") : t("حجز المحل")}
+    </button>
+)}
+
+{rentalMessage && (
+    <div
+        style={{
+            marginTop: "15px",
+            padding: "12px",
+            borderRadius: "10px",
+            background:
+                rentalMessageType === "success"
+                    ? "rgba(16,185,129,0.12)"
+                    : "rgba(239,68,68,0.12)",
+            border:
+                rentalMessageType === "success"
+                    ? "1px solid rgba(16,185,129,0.4)"
+                    : "1px solid rgba(239,68,68,0.4)",
+            color:
+                rentalMessageType === "success"
+                    ? "#4ade80"
+                    : "#f87171",
+            fontSize: "13px",
+            lineHeight: 1.7,
+        }}
+    >
+        {rentalMessage}
+    </div>
+)}
+    <button
+        onClick={() => setActiveStore(null)}
+        style={{
+            padding: "12px 24px",
+            borderRadius: "10px",
+            border: "1px solid rgba(255,255,255,0.2)",
+            background: "rgba(255,255,255,0.08)",
+            color: "#fff",
+            fontWeight: "bold",
+            cursor: "pointer",
+        }}
+    >
+        {t("إغلاق")}
+    </button>
+</div>
                     </div>
                 </div>
             )}
 
-            {isInsideStore && activeStore && (
-                <>
-                    {/* Product Details Sidebar */}
-                    {selectedProduct && (
+{isInsideStore && activeStore && (
+    <>
+        {/* leave the store: this button, the E key, or walking out of the door */}
+        {!selectedProduct && (
+            <button
+                onClick={exitStore}
+                style={{
+                    position: "absolute",
+                    top: narrow ? "10px" : "20px",
+                    left: "50%",
+                    transform: "translateX(-50%)",
+                    zIndex: 230,
+                    padding: narrow ? "9px 14px" : "10px 20px",
+                    borderRadius: "10px",
+                    border: "1px solid rgba(255,255,255,0.2)",
+                    background: "rgba(15,23,42,0.9)",
+                    color: "#fff",
+                    cursor: "pointer",
+                    fontWeight: "bold",
+                    fontSize: narrow ? "13px" : "14px",
+                    whiteSpace: "nowrap",
+                }}
+            >
+                {t("← خروج من المحل (E)")}
+            </button>
+        )}
+
+        {/* every product of the store in a list: open any product (and Try on) without walking to it */}
+        {!selectedProduct && (
+            <div
+                style={{
+                    position: "absolute",
+                    left: isMobile ? "16px" : "20px",
+                    bottom: isMobile ? "160px" : "20px",
+                    zIndex: 230,
+                    width: showStoreProducts ? "min(340px, calc(100vw - 32px))" : "auto",
+                    maxHeight: isMobile ? "40vh" : "60vh",
+                    overflowY: "auto",
+                    borderRadius: "14px",
+                    background: "rgba(15, 23, 42, 0.94)",
+                    border: "1px solid rgba(124, 60, 255, 0.6)",
+                    color: "#fff",
+                    direction: dir(),
+                    boxSizing: "border-box",
+                }}
+            >
+                <button
+                    onClick={() => setShowStoreProducts((v) => !v)}
+                    style={{
+                        width: "100%",
+                        padding: "12px 16px",
+                        background: "transparent",
+                        border: "none",
+                        color: "#fff",
+                        fontWeight: 700,
+                        fontSize: "15px",
+                        cursor: "pointer",
+                        textAlign: "start",
+                    }}
+                >
+                    {t("🛍️ منتجات المحل (")}{storeProducts.length}) {showStoreProducts ? "▾" : "▸"}
+                </button>
+
+                {showStoreProducts && (
+                    <div style={{ padding: "0 10px 10px" }}>
+                        {storeProducts.length === 0 && (
+                            <div style={{ padding: "8px", opacity: 0.7 }}>{t("جاري التحميل...")}</div>
+                        )}
+
+                        {storeProducts.map((product) => {
+                            const image = product.image
+                                ? `${SERVER_BASE_URL}/${String(product.image).replace(/^\/+/, "")}`
+                                : null;
+                            const tryOn = product.tryon_status === "ready";
+
+                            return (
+                                <button
+                                    key={product.product_id}
+                                    onClick={() => {
+                                        setShowStoreProducts(false);
+                                        setSelectedProduct(product);
+                                        setSelectedProductVariants([]);
+                                        setSelectedVariant(null);
+                                        setSelectedImageIndex(0);
+                                        setCartQuantity(1);
+                                        setCartMessage("");
+                                        setCartMessageType("");
+                                        readActiveVariants(product).then((variants) => {
+                                            // not when another product was opened meanwhile
+                                            if (selectedProductRef.current === product) setSelectedProductVariants(variants);
+                                        });
+                                    }}
+                                    style={{
+                                        display: "flex",
+                                        alignItems: "center",
+                                        gap: "10px",
+                                        width: "100%",
+                                        padding: "8px",
+                                        marginTop: "6px",
+                                        borderRadius: "10px",
+                                        background: "rgba(255,255,255,0.06)",
+                                        border: "1px solid rgba(255,255,255,0.08)",
+                                        color: "#fff",
+                                        cursor: "pointer",
+                                        textAlign: "start",
+                                    }}
+                                >
+                                    {image ? (
+                                        <img
+                                            src={image}
+                                            alt=""
+                                            loading="lazy"
+                                            style={{ width: "44px", height: "44px", objectFit: "cover", borderRadius: "8px", flexShrink: 0 }}
+                                        />
+                                    ) : (
+                                        <div style={{ width: "44px", height: "44px", borderRadius: "8px", background: "#252936", flexShrink: 0 }} />
+                                    )}
+                                    <span style={{ flex: 1 }}>
+                                        {pick(product.product_name_ar, product.product_name_en) || product.product_name || `#${product.product_id}`}
+                                    </span>
+                                    {tryOn && (
+                                        <span style={{ fontSize: "11px", padding: "3px 7px", borderRadius: "999px", background: "#7c3cff" }}>
+                                            {t("👕 تجربة")}
+                                        </span>
+                                    )}
+                                </button>
+                            );
+                        })}
+                    </div>
+                )}
+            </div>
+        )}
+
+        {/* Product Details Sidebar */}
+        {selectedProduct && (
+            
+            <div
+                style={{
+                    position: "absolute",
+                    top: narrow ? "10px" : "90px",
+                    left: narrow ? "12px" : "20px",
+                    bottom: narrow ? "12px" : "20px",
+                    width: narrow ? "min(390px, calc(100vw - 24px))" : "min(390px, calc(100vw - 40px))",
+                    zIndex: 240,
+                    overflowY: "auto",
+                    padding: "18px",
+                    borderRadius: "16px",
+                    background: "rgba(15, 23, 42, 0.96)",
+                    border: "1px solid rgba(124, 60, 255, 0.6)",
+                    color: "#fff",
+                    boxSizing: "border-box",
+                }}
+            >
+                <button
+                    onClick={() => {
+    setSelectedProduct(null);
+    setSelectedProductVariants([]);
+    setSelectedVariant(null);
+    setSelectedImageIndex(0);
+     setCartQuantity(1);
+    setCartMessage("");
+    setCartMessageType("");
+}}
+                    style={{
+                        float: dir() === "rtl" ? "left" : "right",
+                        background: "transparent",
+                        border: "none",
+                        color: "#fff",
+                        cursor: "pointer",
+                        fontSize: "20px",
+                    }}
+                >
+                    ✕
+                </button>
+                    
+                <h3
+                    style={{
+                        color: "#c4b5fd",
+                        marginTop: 0,
+                        marginBottom: "18px",
+                    }}
+                >
+                    {t("تفاصيل المنتج")}
+                </h3>
+
+                {(() => {
+    const images = Array.isArray(selectedProduct.images)
+        ? selectedProduct.images
+        : [];
+
+    const imageList = images
+        .map((image) => {
+            const path =
+                (typeof image === "string" ? image : null) ||
+                image?.image_url ||
+                image?.image_path ||
+                image?.image;
+
+            if (!path || typeof path !== "string") return null;
+
+            if (/^https?:\/\//i.test(path)) return path;
+
+            let cleanPath = path.replace(/^\/+/, "");
+
+            if (cleanPath.startsWith("gamemall/server/")) {
+                cleanPath = cleanPath.slice("gamemall/server/".length);
+            } else if (cleanPath.startsWith("server/")) {
+                cleanPath = cleanPath.slice("server/".length);
+            }
+
+            return `${SERVER_BASE_URL}/${cleanPath}`;
+        })
+        .filter(Boolean);
+
+    const fallbackPath =
+        selectedProduct.image_url ||
+        selectedProduct.image_path ||
+        selectedProduct.product_image ||
+        selectedProduct.image;
+
+    const fallbackUrl = fallbackPath
+        ? /^https?:\/\//i.test(fallbackPath)
+            ? fallbackPath
+            : `${SERVER_BASE_URL}/${fallbackPath.replace(/^\/+/, "")}`
+        : null;
+
+    const galleryImages = imageList.length
+        ? imageList
+        : fallbackUrl
+            ? [fallbackUrl]
+            : [];
+
+    const currentImage =
+        galleryImages[selectedImageIndex] ||
+        galleryImages[0];
+
+    return (
+        <div style={{ marginBottom: "18px" }}>
+            {currentImage ? (
+                <img
+                    src={currentImage}
+                    alt={
+                        pick(selectedProduct.product_name_ar, selectedProduct.product_name_en) ||
+                        t("Product")
+                    }
+                    onError={(e) => {
+                        console.error(
+                            "Product image failed:",
+                            e.currentTarget.src
+                        );
+                    }}
+                    style={{
+                        width: "100%",
+                        height: "230px",
+                        objectFit: "contain",
+                        background: "#080d18",
+                        border: "1px solid rgba(124,60,255,0.3)",
+                        borderRadius: "12px",
+                        display: "block",
+                    }}
+                />
+            ) : (
+                <div
+                    style={{
+                        height: "230px",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        background: "#080d18",
+                        borderRadius: "12px",
+                        color: "#aaa",
+                    }}
+                >
+                    {t("لا توجد صورة للمنتج")}
+                </div>
+            )}
+
+            {galleryImages.length > 1 && (
+                <div
+                    style={{
+                        display: "flex",
+                        gap: "8px",
+                        marginTop: "10px",
+                        overflowX: "auto",
+                        paddingBottom: "5px",
+                    }}
+                >
+                    {galleryImages.map((image, index) => (
+                        <button
+                            key={`${image}-${index}`}
+                            onClick={() => setSelectedImageIndex(index)}
+                            style={{
+                                flex: "0 0 68px",
+                                width: "68px",
+                                height: "62px",
+                                padding: "3px",
+                                borderRadius: "8px",
+                                overflow: "hidden",
+                                cursor: "pointer",
+                                border:
+                                    selectedImageIndex === index
+                                        ? "2px solid #a855f7"
+                                        : "1px solid #3b4255",
+                                background: "#080d18",
+                                boxShadow:
+                                    selectedImageIndex === index
+                                        ? "0 0 10px rgba(124,60,255,0.5)"
+                                        : "none",
+                            }}
+                        >
+                            <img
+                                src={image}
+                                alt={t("صورة {0}", index + 1)}
+                                style={{
+                                    width: "100%",
+                                    height: "100%",
+                                    objectFit: "contain",
+                                }}
+                            />
+                        </button>
+                    ))}
+                </div>
+            )}
+
+            {galleryImages.length > 1 && (
+                <small
+                    style={{
+                        display: "block",
+                        textAlign: "center",
+                        color: "#a78bfa",
+                        marginTop: "7px",
+                    }}
+                >{t("الصورة {0} من {1}", selectedImageIndex + 1, galleryImages.length)}</small>
+            )}
+        </div>
+    );
+})()}
+
+                {selectedProductVariants.length > 0 && (
+    <div
+        style={{
+            marginTop: "22px",
+            direction: dir(),
+        }}
+    >
+        <h3
+            style={{
+                color: "#c4b5fd",
+                fontSize: "17px",
+                marginBottom: "14px",
+            }}
+        >
+            {t("اختار المواصفات")}
+        </h3>
+
+        <div
+            style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: "10px",
+            }}
+        >
+            {selectedProductVariants.map((variant) => {
+                const isSelected =
+                    Number(selectedVariant?.variant_id) ===
+                    Number(variant.variant_id);
+
+                return (
+                    <button
+                        key={variant.variant_id}
+                        type="button"
+                        onClick={() => setSelectedVariant(variant)}
+                        style={{
+                            width: "100%",
+                            boxSizing: "border-box",
+                            padding: "13px",
+                            textAlign: "start",
+                            borderRadius: "11px",
+                            cursor: "pointer",
+                            color: "#fff",
+                            background: isSelected
+                                ? "rgba(124,60,255,0.2)"
+                                : "rgba(30,38,58,0.85)",
+                            border: isSelected
+                                ? "2px solid #a855f7"
+                                : "1px solid rgba(255,255,255,0.12)",
+                            boxShadow: isSelected
+                                ? "0 0 12px rgba(124,60,255,0.2)"
+                                : "none",
+                        }}
+                    >
+                        <div
+                            style={{
+                                display: "flex",
+                                flexWrap: "wrap",
+                                gap: "7px",
+                                marginBottom: "12px",
+                            }}
+                        >
+                            {(variant.attributes || []).map((attribute) => (
+                                <span
+                                    key={attribute.attribute_id}
+                                    style={{
+                                        display: "inline-flex",
+                                        flexDirection: "column",
+                                        gap: "4px",
+                                        padding: "7px 9px",
+                                        borderRadius: "7px",
+                                        background: "rgba(0,0,0,0.25)",
+                                        minWidth: "75px",
+                                        maxWidth: "100%",
+                                    }}
+                                >
+                                    <small
+                                        style={{
+                                            color: "#a78bfa",
+                                            fontSize: "11px",
+                                        }}
+                                    >
+                                        {pick(attribute.attribute_name_ar, attribute.attribute_name_en)}
+                                    </small>
+
+                                    <strong
+                                        style={{
+                                            fontSize: "12px",
+                                            overflowWrap: "anywhere",
+                                        }}
+                                    >
+                                        {pick(attribute.value_name_ar, attribute.value_name_en)}
+                                    </strong>
+                                </span>
+                            ))}
+                        </div>
 
                         <div
                             style={{
-                                position: "absolute",
-                                top: "90px",
-                                left: "20px",
-                                bottom: "20px",
-                                width: "min(390px, calc(100vw - 40px))",
-                                zIndex: 240,
-                                overflowY: "auto",
-                                padding: "18px",
-                                borderRadius: "16px",
-                                background: "rgba(15, 23, 42, 0.96)",
-                                border: "1px solid rgba(124, 60, 255, 0.6)",
-                                color: "#fff",
-                                boxSizing: "border-box",
+                                display: "flex",
+                                justifyContent: "space-between",
+                                alignItems: "center",
+                                flexWrap: "wrap",
+                                gap: "8px",
                             }}
                         >
-                            <button
-                                onClick={() => {
-                                    setSelectedProduct(null);
-                                    setSelectedProductVariants([]);
-                                    setSelectedVariant(null);
-                                    setSelectedImageIndex(0);
-                                    setCartQuantity(1);
-                                    setCartMessage("");
-                                    setCartMessageType("");
-                                }}
-                                style={{
-                                    float: "left",
-                                    background: "transparent",
-                                    border: "none",
-                                    color: "#fff",
-                                    cursor: "pointer",
-                                    fontSize: "20px",
-                                }}
-                            >
-                                ✕
-                            </button>
-
-                            <h3
-                                style={{
-                                    color: "#c4b5fd",
-                                    marginTop: 0,
-                                    marginBottom: "18px",
-                                }}
-                            >
-                                تفاصيل المنتج
-                            </h3>
-
                             {(() => {
-                                const images = Array.isArray(selectedProduct.images)
-                                    ? selectedProduct.images
-                                    : [];
+    const price = getCustomerPrice(variant, selectedProduct);
 
-                                const imageList = images
-                                    .map((image) => {
-                                        const path =
-                                            (typeof image === "string" ? image : null) ||
-                                            image?.image_url ||
-                                            image?.image_path ||
-                                            image?.image;
+    return (
+        <div
+            style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "flex-start",
+                gap: "4px",
+            }}
+        >
+            <strong
+                style={{
+                    color: price.hasDiscount ? "#4ade80" : "#d8b4fe",
+                    fontSize: "16px",
+                }}
+            >
+                {price.finalPrice.toLocaleString(locale(), {
+                    maximumFractionDigits: 2,
+                })}{" "}
+                {t("ج.م")}
+            </strong>
 
-                                        if (!path || typeof path !== "string") return null;
-
-                                        if (/^https?:\/\//i.test(path)) return path;
-
-                                        let cleanPath = path.replace(/^\/+/, "");
-
-                                        if (cleanPath.startsWith("gamemall/server/")) {
-                                            cleanPath = cleanPath.slice("gamemall/server/".length);
-                                        } else if (cleanPath.startsWith("server/")) {
-                                            cleanPath = cleanPath.slice("server/".length);
-                                        }
-
-                                        return `${SERVER_BASE_URL}/${cleanPath}`;
-                                    })
-                                    .filter(Boolean);
-
-                                const fallbackPath =
-                                    selectedProduct.image_url ||
-                                    selectedProduct.image_path ||
-                                    selectedProduct.product_image ||
-                                    selectedProduct.image;
-
-                                const fallbackUrl = fallbackPath
-                                    ? /^https?:\/\//i.test(fallbackPath)
-                                        ? fallbackPath
-                                        : `${SERVER_BASE_URL}/${fallbackPath.replace(/^\/+/, "")}`
-                                    : null;
-
-                                const galleryImages = imageList.length
-                                    ? imageList
-                                    : fallbackUrl
-                                        ? [fallbackUrl]
-                                        : [];
-
-                                const currentImage =
-                                    galleryImages[selectedImageIndex] ||
-                                    galleryImages[0];
-
-                                return (
-                                    <div style={{ marginBottom: "18px" }}>
-                                        {currentImage ? (
-                                            <img
-                                                src={currentImage}
-                                                alt={
-                                                    selectedProduct.product_name_ar ||
-                                                    selectedProduct.product_name_en ||
-                                                    "Product"
-                                                }
-                                                onError={(e) => {
-                                                    console.error(
-                                                        "Product image failed:",
-                                                        e.currentTarget.src
-                                                    );
-                                                }}
-                                                style={{
-                                                    width: "100%",
-                                                    height: "230px",
-                                                    objectFit: "contain",
-                                                    background: "#080d18",
-                                                    border: "1px solid rgba(124,60,255,0.3)",
-                                                    borderRadius: "12px",
-                                                    display: "block",
-                                                }}
-                                            />
-                                        ) : (
-                                            <div
-                                                style={{
-                                                    height: "230px",
-                                                    display: "flex",
-                                                    alignItems: "center",
-                                                    justifyContent: "center",
-                                                    background: "#080d18",
-                                                    borderRadius: "12px",
-                                                    color: "#aaa",
-                                                }}
-                                            >
-                                                لا توجد صورة للمنتج
-                                            </div>
-                                        )}
-
-                                        {galleryImages.length > 1 && (
-                                            <div
-                                                style={{
-                                                    display: "flex",
-                                                    gap: "8px",
-                                                    marginTop: "10px",
-                                                    overflowX: "auto",
-                                                    paddingBottom: "5px",
-                                                }}
-                                            >
-                                                {galleryImages.map((image, index) => (
-                                                    <button
-                                                        key={`${image}-${index}`}
-                                                        onClick={() => setSelectedImageIndex(index)}
-                                                        style={{
-                                                            flex: "0 0 68px",
-                                                            width: "68px",
-                                                            height: "62px",
-                                                            padding: "3px",
-                                                            borderRadius: "8px",
-                                                            overflow: "hidden",
-                                                            cursor: "pointer",
-                                                            border:
-                                                                selectedImageIndex === index
-                                                                    ? "2px solid #a855f7"
-                                                                    : "1px solid #3b4255",
-                                                            background: "#080d18",
-                                                            boxShadow:
-                                                                selectedImageIndex === index
-                                                                    ? "0 0 10px rgba(124,60,255,0.5)"
-                                                                    : "none",
-                                                        }}
-                                                    >
-                                                        <img
-                                                            src={image}
-                                                            alt={`صورة ${index + 1}`}
-                                                            style={{
-                                                                width: "100%",
-                                                                height: "100%",
-                                                                objectFit: "contain",
-                                                            }}
-                                                        />
-                                                    </button>
-                                                ))}
-                                            </div>
-                                        )}
-
-                                        {galleryImages.length > 1 && (
-                                            <small
-                                                style={{
-                                                    display: "block",
-                                                    textAlign: "center",
-                                                    color: "#a78bfa",
-                                                    marginTop: "7px",
-                                                }}
-                                            >
-                                                الصورة {selectedImageIndex + 1} من {galleryImages.length}
-                                            </small>
-                                        )}
-                                    </div>
-                                );
-                            })()}
-
-                            {selectedProductVariants.length > 0 && (
-                                <div
-                                    style={{
-                                        marginTop: "22px",
-                                        direction: "rtl",
-                                    }}
-                                >
-                                    <h3
-                                        style={{
-                                            color: "#c4b5fd",
-                                            fontSize: "17px",
-                                            marginBottom: "14px",
-                                        }}
-                                    >
-                                        اختار المواصفات
-                                    </h3>
-
-                                    <div
-                                        style={{
-                                            display: "flex",
-                                            flexDirection: "column",
-                                            gap: "10px",
-                                        }}
-                                    >
-                                        {selectedProductVariants.map((variant) => {
-                                            const isSelected =
-                                                Number(selectedVariant?.variant_id) ===
-                                                Number(variant.variant_id);
-
-                                            return (
-                                                <button
-                                                    key={variant.variant_id}
-                                                    type="button"
-                                                    onClick={() => setSelectedVariant(variant)}
-                                                    style={{
-                                                        width: "100%",
-                                                        boxSizing: "border-box",
-                                                        padding: "13px",
-                                                        textAlign: "right",
-                                                        borderRadius: "11px",
-                                                        cursor: "pointer",
-                                                        color: "#fff",
-                                                        background: isSelected
-                                                            ? "rgba(124,60,255,0.2)"
-                                                            : "rgba(30,38,58,0.85)",
-                                                        border: isSelected
-                                                            ? "2px solid #a855f7"
-                                                            : "1px solid rgba(255,255,255,0.12)",
-                                                        boxShadow: isSelected
-                                                            ? "0 0 12px rgba(124,60,255,0.2)"
-                                                            : "none",
-                                                    }}
-                                                >
-                                                    <div
-                                                        style={{
-                                                            display: "flex",
-                                                            flexWrap: "wrap",
-                                                            gap: "7px",
-                                                            marginBottom: "12px",
-                                                        }}
-                                                    >
-                                                        {(variant.attributes || []).map((attribute) => (
-                                                            <span
-                                                                key={attribute.attribute_id}
-                                                                style={{
-                                                                    display: "inline-flex",
-                                                                    flexDirection: "column",
-                                                                    gap: "4px",
-                                                                    padding: "7px 9px",
-                                                                    borderRadius: "7px",
-                                                                    background: "rgba(0,0,0,0.25)",
-                                                                    minWidth: "75px",
-                                                                    maxWidth: "100%",
-                                                                }}
-                                                            >
-                                                                <small
-                                                                    style={{
-                                                                        color: "#a78bfa",
-                                                                        fontSize: "11px",
-                                                                    }}
-                                                                >
-                                                                    {attribute.attribute_name_ar}
-                                                                </small>
-
-                                                                <strong
-                                                                    style={{
-                                                                        fontSize: "12px",
-                                                                        overflowWrap: "anywhere",
-                                                                    }}
-                                                                >
-                                                                    {attribute.value_name_ar ||
-                                                                        attribute.value_name_en}
-                                                                </strong>
-                                                            </span>
-                                                        ))}
-                                                    </div>
-
-                                                    <div
-                                                        style={{
-                                                            display: "flex",
-                                                            justifyContent: "space-between",
-                                                            alignItems: "center",
-                                                            flexWrap: "wrap",
-                                                            gap: "8px",
-                                                        }}
-                                                    >
-                                                        {(() => {
-                                                            const price = getCustomerPrice(variant, selectedProduct);
-
-                                                            return (
-                                                                <div
-                                                                    style={{
-                                                                        display: "flex",
-                                                                        flexDirection: "column",
-                                                                        alignItems: "flex-start",
-                                                                        gap: "4px",
-                                                                    }}
-                                                                >
-                                                                    <strong
-                                                                        style={{
-                                                                            color: price.hasDiscount ? "#4ade80" : "#d8b4fe",
-                                                                            fontSize: "16px",
-                                                                        }}
-                                                                    >
-                                                                        {price.finalPrice.toLocaleString("ar-EG", {
-                                                                            maximumFractionDigits: 2,
-                                                                        })}{" "}
-                                                                        ج.م
-                                                                    </strong>
-
-                                                                    {price.hasDiscount && (
-                                                                        <>
-                                                                            <span
-                                                                                style={{
-                                                                                    color: "#94a3b8",
-                                                                                    textDecoration: "line-through",
-                                                                                    fontSize: "12px",
-                                                                                }}
-                                                                            >
-                                                                                {price.originalPrice.toLocaleString("ar-EG")} ج.م
-                                                                            </span>
-
-                                                                            <span
-                                                                                style={{
-                                                                                    color: "#fbbf24",
-                                                                                    fontSize: "11px",
-                                                                                    fontWeight: "bold",
-                                                                                }}
-                                                                            >
-                                                                                توفير{" "}
-                                                                                {price.discountAmount.toLocaleString("ar-EG", {
-                                                                                    maximumFractionDigits: 2,
-                                                                                })}{" "}
-                                                                                ج.م
-                                                                            </span>
-                                                                        </>
-                                                                    )}
-                                                                </div>
-                                                            );
-                                                        })()}
-
-                                                        <small style={{ color: "#cbd5e1" }}>
-                                                            المتاح: {Number(variant.stock_quantity)}
-                                                        </small>
-                                                    </div>
-
-                                                    {isSelected && (
-                                                        <div
-                                                            style={{
-                                                                color: "#c4b5fd",
-                                                                fontSize: "12px",
-                                                                marginTop: "9px",
-                                                            }}
-                                                        >
-                                                            ✓ تم اختيار هذه المواصفات
-                                                        </div>
-                                                    )}
-                                                </button>
-                                            );
-                                        })}
-                                    </div>
-                                </div>
-                            )}
-
-                            {selectedProductVariants.length === 0 && (
-                                <div
-                                    style={{
-                                        marginTop: "18px",
-                                        padding: "14px",
-                                        borderRadius: "12px",
-                                        background: "rgba(30,38,58,0.85)",
-                                        border: "1px solid rgba(255,255,255,0.12)",
-                                        direction: "rtl",
-                                    }}
-                                >
-                                    <h3
-                                        style={{
-                                            color: "#c4b5fd",
-                                            fontSize: "16px",
-                                            marginTop: 0,
-                                            marginBottom: "12px",
-                                        }}
-                                    >
-                                        بيانات المنتج
-                                    </h3>
-
-                                    <div
-                                        style={{
-                                            display: "flex",
-                                            justifyContent: "space-between",
-                                            gap: "10px",
-                                            marginBottom: "10px",
-                                        }}
-                                    >
-                                        <span style={{ color: "#cbd5e1" }}>السعر</span>
-
-                                        {(() => {
-                                            const price = getCustomerPrice(selectedProduct);
-
-                                            return (
-                                                <div
-                                                    style={{
-                                                        display: "flex",
-                                                        flexDirection: "column",
-                                                        alignItems: "flex-start",
-                                                        gap: "5px",
-                                                    }}
-                                                >
-                                                    <strong
-                                                        style={{
-                                                            color: price.hasDiscount ? "#4ade80" : "#d8b4fe",
-                                                            fontSize: "17px",
-                                                        }}
-                                                    >
-                                                        {price.finalPrice.toLocaleString("ar-EG", {
-                                                            maximumFractionDigits: 2,
-                                                        })}{" "}
-                                                        ج.م
-                                                    </strong>
-
-                                                    {price.hasDiscount && (
-                                                        <>
-                                                            <span
-                                                                style={{
-                                                                    color: "#94a3b8",
-                                                                    textDecoration: "line-through",
-                                                                    fontSize: "12px",
-                                                                }}
-                                                            >
-                                                                {price.originalPrice.toLocaleString("ar-EG")} ج.م
-                                                            </span>
-
-                                                            <span
-                                                                style={{
-                                                                    color: "#fbbf24",
-                                                                    fontSize: "12px",
-                                                                    fontWeight: "bold",
-                                                                }}
-                                                            >
-                                                                توفير{" "}
-                                                                {price.discountAmount.toLocaleString("ar-EG")} ج.م
-                                                            </span>
-                                                        </>
-                                                    )}
-                                                </div>
-                                            );
-                                        })()}
-                                    </div>
-
-                                    <div
-                                        style={{
-                                            display: "flex",
-                                            justifyContent: "space-between",
-                                            gap: "10px",
-                                        }}
-                                    >
-                                        <span style={{ color: "#cbd5e1" }}>المخزون</span>
-
-                                        <strong>
-                                            {selectedProduct.stock_quantity ?? "غير محدد"}
-                                        </strong>
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* Add to Cart */}
-                            <div
-                                style={{
-                                    marginTop: "22px",
-                                    direction: "rtl",
-                                    borderTop: "1px solid rgba(255,255,255,0.12)",
-                                    paddingTop: "18px",
-                                }}
-                            >
-                                <label
-                                    style={{
-                                        display: "block",
-                                        color: "#c4b5fd",
-                                        marginBottom: "10px",
-                                        fontWeight: "bold",
-                                    }}
-                                >
-                                    الكمية
-                                </label>
-
-                                <input
-                                    type="number"
-                                    min="1"
-                                    max={
-                                        selectedVariant
-                                            ? Number(selectedVariant.stock_quantity)
-                                            : Number(selectedProduct.stock_quantity)
-                                    }
-                                    value={cartQuantity}
-                                    onChange={(e) => {
-                                        setCartQuantity(e.target.value);
-                                        setCartMessage("");
-                                    }}
-                                    style={{
-                                        width: "100%",
-                                        boxSizing: "border-box",
-                                        padding: "12px",
-                                        borderRadius: "9px",
-                                        background: "#080d18",
-                                        color: "#fff",
-                                        border: "1px solid rgba(124,60,255,0.5)",
-                                        outline: "none",
-                                        marginBottom: "14px",
-                                    }}
-                                />
-
-                                <button
-                                    type="button"
-                                    onClick={handleAddToCart}
-                                    disabled={cartLoading}
-                                    style={{
-                                        width: "100%",
-                                        padding: "14px",
-                                        border: "none",
-                                        borderRadius: "10px",
-                                        background: cartLoading ? "#555" : "#7c3cff",
-                                        color: "#fff",
-                                        fontWeight: "bold",
-                                        fontSize: "15px",
-                                        cursor: cartLoading ? "not-allowed" : "pointer",
-                                        boxShadow: "0 0 15px rgba(124,60,255,0.3)",
-                                    }}
-                                >
-                                    {cartLoading ? "جاري الإضافة..." : "🛒 أضف إلى السلة"}
-                                </button>
-
-                                {cartMessage && (
-                                    <div
-                                        style={{
-                                            marginTop: "12px",
-                                            padding: "11px",
-                                            borderRadius: "8px",
-                                            background:
-                                                cartMessageType === "success"
-                                                    ? "rgba(16,185,129,0.12)"
-                                                    : "rgba(239,68,68,0.12)",
-                                            color:
-                                                cartMessageType === "success"
-                                                    ? "#10b981"
-                                                    : "#f87171",
-                                            fontSize: "13px",
-                                            textAlign: "center",
-                                        }}
-                                    >
-                                        {cartMessage}
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-                    )}
-
-                    {/* Exit Store Button */}
-                    <button
-                        onClick={() => {
-                            setSelectedProduct(null);
-                            setSelectedImageIndex(0);
-                            exitStore();
-                        }}
+            {price.hasDiscount && (
+                <>
+                    <span
                         style={{
-                            position: "absolute",
-                            top: "90px",
-                            right: "20px",
-                            zIndex: 240,
-                            padding: "10px 16px",
-                            border: 0,
-                            borderRadius: "8px",
-                            background: "#7c3cff",
-                            color: "#fff",
-                            cursor: "pointer",
+                            color: "#94a3b8",
+                            textDecoration: "line-through",
+                            fontSize: "12px",
                         }}
                     >
-                        الخروج من المتجر
-                    </button>
+                        {price.originalPrice.toLocaleString(locale())} {t("ج.م")}
+                    </span>
+
+                    <span
+                        style={{
+                            color: "#fbbf24",
+                            fontSize: "11px",
+                            fontWeight: "bold",
+                        }}
+                    >{t("توفير {0} ج.م", price.discountAmount.toLocaleString(locale(), {
+                            maximumFractionDigits: 2,
+                        }))}</span>
                 </>
             )}
+        </div>
+    );
+})()}
+
+                            <small style={{ color: "#cbd5e1" }}>{t("المتاح: {0}", Number(variant.stock_quantity))}</small>
+                        </div>
+
+                        {isSelected && (
+                            <div
+                                style={{
+                                    color: "#c4b5fd",
+                                    fontSize: "12px",
+                                    marginTop: "9px",
+                                }}
+                            >
+                                {t("✓ تم اختيار هذه المواصفات")}
+                            </div>
+                        )}
+                    </button>
+                );
+            })}
+        </div>
+    </div>
+)}
+
+{selectedProductVariants.length === 0 && (
+    <div
+        style={{
+            marginTop: "18px",
+            padding: "14px",
+            borderRadius: "12px",
+            background: "rgba(30,38,58,0.85)",
+            border: "1px solid rgba(255,255,255,0.12)",
+            direction: dir(),
+        }}
+    >
+        <h3
+            style={{
+                color: "#c4b5fd",
+                fontSize: "16px",
+                marginTop: 0,
+                marginBottom: "12px",
+            }}
+        >
+            {t("بيانات المنتج")}
+        </h3>
+
+        <div
+            style={{
+                display: "flex",
+                justifyContent: "space-between",
+                gap: "10px",
+                marginBottom: "10px",
+            }}
+        >
+            <span style={{ color: "#cbd5e1" }}>{t("السعر")}</span>
+
+            {(() => {
+    const price = getCustomerPrice(selectedProduct);
+
+    return (
+        <div
+            style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "flex-start",
+                gap: "5px",
+            }}
+        >
+            <strong
+                style={{
+                    color: price.hasDiscount ? "#4ade80" : "#d8b4fe",
+                    fontSize: "17px",
+                }}
+            >
+                {price.finalPrice.toLocaleString(locale(), {
+                    maximumFractionDigits: 2,
+                })}{" "}
+                {t("ج.م")}
+            </strong>
+
+            {price.hasDiscount && (
+                <>
+                    <span
+                        style={{
+                            color: "#94a3b8",
+                            textDecoration: "line-through",
+                            fontSize: "12px",
+                        }}
+                    >
+                        {price.originalPrice.toLocaleString(locale())} {t("ج.م")}
+                    </span>
+
+                    <span
+                        style={{
+                            color: "#fbbf24",
+                            fontSize: "12px",
+                            fontWeight: "bold",
+                        }}
+                    >{t("توفير {0} ج.م", price.discountAmount.toLocaleString(locale()))}</span>
+                </>
+            )}
+        </div>
+    );
+})()}
+        </div>
+
+        <div
+            style={{
+                display: "flex",
+                justifyContent: "space-between",
+                gap: "10px",
+            }}
+        >
+            <span style={{ color: "#cbd5e1" }}>{t("المخزون")}</span>
+
+            <strong>
+                {selectedProduct.stock_quantity ?? t("غير محدد")}
+            </strong>
+        </div>
+    </div>
+)}
+
+{/* Add to Cart */}
+<div
+    style={{
+        marginTop: "22px",
+        direction: dir(),
+        borderTop: "1px solid rgba(255,255,255,0.12)",
+        paddingTop: "18px",
+    }}
+>
+    <label
+        style={{
+            display: "block",
+            color: "#c4b5fd",
+            marginBottom: "10px",
+            fontWeight: "bold",
+        }}
+    >
+        {t("الكمية")}
+    </label>
+
+    <input
+        type="number"
+        min="1"
+        max={
+            selectedVariant
+                ? Number(selectedVariant.stock_quantity)
+                : Number(selectedProduct.stock_quantity)
+        }
+        value={cartQuantity}
+        onChange={(e) => {
+            setCartQuantity(e.target.value);
+            setCartMessage("");
+        }}
+        style={{
+            width: "100%",
+            boxSizing: "border-box",
+            padding: "12px",
+            borderRadius: "9px",
+            background: "#080d18",
+            color: "#fff",
+            border: "1px solid rgba(124,60,255,0.5)",
+            outline: "none",
+            marginBottom: "14px",
+        }}
+    />
+
+    {canTryOn(selectedProduct, avatarCustomization) && (
+        <button
+            type="button"
+            onClick={() => setShowTryOn(true)}
+            style={{
+                width: "100%",
+                padding: "13px",
+                marginBottom: "10px",
+                borderRadius: "10px",
+                border: "1px solid #a78bfa",
+                background: "transparent",
+                color: "#e9d5ff",
+                fontWeight: "bold",
+                fontSize: "15px",
+                cursor: "pointer",
+            }}
+        >
+            {t("👕 جرّبه على شخصيتك")}
+        </button>
+    )}
+
+    <button
+        type="button"
+        onClick={handleAddToCart}
+        disabled={cartLoading}
+        style={{
+            width: "100%",
+            padding: "14px",
+            border: "none",
+            borderRadius: "10px",
+            background: cartLoading ? "#555" : "#7c3cff",
+            color: "#fff",
+            fontWeight: "bold",
+            fontSize: "15px",
+            cursor: cartLoading ? "not-allowed" : "pointer",
+            boxShadow: "0 0 15px rgba(124,60,255,0.3)",
+        }}
+    >
+        {cartLoading ? t("جاري الإضافة...") : t("🛒 أضف إلى السلة")}
+    </button>
+
+    {cartMessage && (
+        <div
+            style={{
+                marginTop: "12px",
+                padding: "11px",
+                borderRadius: "8px",
+                background:
+                    cartMessageType === "success"
+                        ? "rgba(16,185,129,0.12)"
+                        : "rgba(239,68,68,0.12)",
+                color:
+                    cartMessageType === "success"
+                        ? "#10b981"
+                        : "#f87171",
+                fontSize: "13px",
+                textAlign: "center",
+            }}
+        >
+            {cartMessage}
+        </div>
+    )}
+</div>
+            </div>
+        )}
+
+        {/* Exit Store Button (desktop; on phone widths the top exit button is
+            always reachable so it never sits on top of the product sheet) */}
+        {!narrow && (
+        <button
+            onClick={() => {
+                setSelectedProduct(null);
+                setSelectedImageIndex(0);
+                exitStore();
+            }}
+            style={{
+                position: "absolute",
+                top: "90px",
+                right: "20px",
+                zIndex: 240,
+                padding: "10px 16px",
+                border: 0,
+                borderRadius: "8px",
+                background: "#7c3cff",
+                color: "#fff",
+                cursor: "pointer",
+            }}
+        >
+            {t("الخروج من المتجر")}
+        </button>
+        )}
+    </>
+)}
+            {is3DLost && (
+                <div role="alert" dir="auto" style={{ position: "absolute", inset: 0, zIndex: 250, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "14px", padding: "20px", textAlign: "center", background: "#0b0f1a", color: "#fff", fontFamily: "Arial, sans-serif" }}>
+                    <p style={{ margin: 0 }}>{t("توقف عرض المول ثلاثي الأبعاد. أعد تحميل الصفحة.")}</p>
+                    <button type="button" onClick={() => window.location.reload()} style={{ padding: "12px 24px", borderRadius: "10px", border: 0, background: "#7c3cff", color: "#fff", fontWeight: "bold", cursor: "pointer" }}>{t("Reload")}</button>
+                </div>
+            )}
             <Canvas
+                onCreated={({ gl }) => {
+                    gl.domElement.addEventListener("webglcontextlost", (e) => {
+                        e.preventDefault(); // lets the browser give the context back
+                        setIs3DLost(true);
+                    });
+                    gl.domElement.addEventListener("webglcontextrestored", () => setIs3DLost(false));
+                }}
                 camera={{
                     position: [0, 4, -77],
                     fov: 65,
                 }}
                 dpr={[1, 1.25]}
-                onCreated={({ gl }) => {
-                    gl.domElement.addEventListener("webglcontextlost", (e) => {
-                        e.preventDefault(); // يسمح باستعادة الـ context
-                    });
-                    gl.domElement.addEventListener("webglcontextrestored", () => {
-                        console.log("WebGL context restored");
-                    });
-                }}
             >
-                <MallScene
+                {/* The scene waits for its own fonts and models here. Without this the whole page is
+                    suspended while they load, and in dev (StrictMode) React then runs the canvas
+                    clean-up again when the page comes back: WebGL is lost and the mall stays white. */}
+                <Suspense fallback={null}>
+                {start && <MallScene
                     groundStores={groundStores}
                     secondStores={secondStores}
                     onAvatarMove={handleAvatarMove}
                     isTransitioning={isTransitioning}
-                    targetPos={targetPos}
+                    ridePath={ridePath}
                     avatarMeshRef={avatarMeshRef}
                     onEscalatorComplete={() => {
                         setIsTransitioning(false);
                         setNearEscalator(null);
                     }}
                     controlsRef={controlsRef}
-                    canMove={canMoveEffective}
+                    canMove={canMoveNow}
                     joystickInput={isIntroWalking ? INTRO_JOYSTICK : joystickInput}
-                    activeStore={activeStore}
-                    onExitStore={exitStore}
-
-
-                    avatarCustomization={avatarCustomization}
-                    isInsideStore={isInsideStore}
-                    avatarStartPosition={avatarStartPosition}
                     introActive={isIntroWalking}
                     onIntroComplete={() => setIsIntroWalking(false)}
-
+                    activeStore={activeStore}
+                    onExitStore={exitStore}
+                        
+                   
+                    avatarCustomization={avatarCustomization}
+                    isInsideStore={isInsideStore}
+                    start={start}
+                    followRef={followRef}
+                    otherPlayers={otherPlayers}
+                    
+                    onLayoutLoaded={setStoreLayout}
                     onProductSelect={(product, variants = []) => {
-                        setSelectedProduct(product);
-                        setSelectedProductVariants(variants);
-                        setSelectedVariant(null);
-                        setSelectedImageIndex(0);
+    setShowStoreProducts(false);
+    setSelectedProduct(product);
+    setSelectedProductVariants(variants);
+    setSelectedVariant(null);
+    setSelectedImageIndex(0);
 
-                        setCartQuantity(1);
-                        setCartMessage("");
-                        setCartMessageType("");
-                    }} />
+    setCartQuantity(1);
+    setCartMessage("");
+    setCartMessageType("");
+}}        />}
+                </Suspense>
 
                 <OrbitControls
                     ref={controlsRef}
@@ -3504,207 +3593,205 @@ export default function Mall() {
                     dampingFactor={0.08}
                     rotateSpeed={0.7}
                     zoomSpeed={1.0}
+                    enablePan={false}
                     minPolarAngle={0.1}
                     maxPolarAngle={Math.PI / 2.05}
-                    minDistance={2}
-                    maxDistance={isInsideStore ? 6 : 12}
+                    maxDistance={12}
                 />
             </Canvas>
 
             {showStoreReviews && activeStore && (
-                <div
+    <div
+        style={{
+            position: "absolute",
+            inset: 0,
+            zIndex: 500,
+            background: "rgba(0,0,0,0.8)",
+            display: "flex",
+            justifyContent: "center",
+            alignItems: "center",
+            padding: "15px",
+        }}
+    >
+        <div
+            style={{
+                width: "min(550px, 100%)",
+                maxHeight: "85vh",
+                overflowY: "auto",
+                background: "#151b2b",
+                border: "1px solid rgba(124,60,255,0.5)",
+                borderRadius: "18px",
+                padding: "22px",
+                color: "#fff",
+                direction: dir(),
+                boxSizing: "border-box",
+            }}
+        >
+            <div
+                style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    marginBottom: "20px",
+                }}
+            >
+                <h2 style={{ margin: 0, color: "#c4b5fd" }}>
+                    {t("آراء العملاء")}
+                </h2>
+
+                <button
+                    onClick={() => setShowStoreReviews(false)}
                     style={{
-                        position: "absolute",
-                        inset: 0,
-                        zIndex: 500,
-                        background: "rgba(0,0,0,0.8)",
-                        display: "flex",
-                        justifyContent: "center",
-                        alignItems: "center",
-                        padding: "15px",
+                        background: "transparent",
+                        border: "none",
+                        color: "#fff",
+                        fontSize: "24px",
+                        cursor: "pointer",
                     }}
                 >
-                    <div
-                        style={{
-                            width: "min(550px, 100%)",
-                            maxHeight: "85vh",
-                            overflowY: "auto",
-                            background: "#151b2b",
-                            border: "1px solid rgba(124,60,255,0.5)",
-                            borderRadius: "18px",
-                            padding: "22px",
-                            color: "#fff",
-                            direction: "rtl",
-                            boxSizing: "border-box",
-                        }}
+                    ✕
+                </button>
+            </div>
+
+            <h3 style={{ margin: "0 0 5px" }}>
+                {activeStore.storeName}
+            </h3>
+
+            <div
+                style={{
+                    textAlign: "center",
+                    padding: "20px",
+                    background: "rgba(124,60,255,0.12)",
+                    borderRadius: "12px",
+                    marginBottom: "18px",
+                }}
+            >
+                <div
+                    style={{
+                        fontSize: "36px",
+                        color: "#fbbf24",
+                        fontWeight: "bold",
+                    }}
+                >
+                    {storeReviewsSummary.average_rating.toFixed(1)}
+                </div>
+
+                <div style={{ color: "#fbbf24", fontSize: "24px" }}>
+                    {"★".repeat(
+                        Math.round(storeReviewsSummary.average_rating)
+                    )}
+                    {"☆".repeat(
+                        5 - Math.round(storeReviewsSummary.average_rating)
+                    )}
+                </div>
+
+                <small style={{ color: "#cbd5e1" }}>{t("{0} تقييم", storeReviewsSummary.reviews_count)}</small>
+            </div>
+
+            {reviewsLoading ? (
+                <p style={{ textAlign: "center", color: "#c4b5fd" }}>
+                    {t("جاري تحميل التقييمات...")}
+                </p>
+            ) : reviewsError ? (
+                <div style={{ textAlign: "center", color: "#f87171" }}>
+                    <p>{reviewsError}</p>
+                    <button
+                        onClick={() => loadStoreReviews(activeStore.storeId)}
+                        style={playerButtonStyle}
                     >
+                        {t("إعادة المحاولة")}
+                    </button>
+                </div>
+            ) : storeReviews.length === 0 ? (
+                <p
+                    style={{
+                        textAlign: "center",
+                        color: "#aaa",
+                        padding: "25px",
+                    }}
+                >
+                    {t("لا توجد تقييمات لهذا المتجر حتى الآن.")}
+                </p>
+            ) : (
+                <div
+                    style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "12px",
+                    }}
+                >
+                    {storeReviews.map((review) => (
                         <div
+                            key={review.review_id}
                             style={{
-                                display: "flex",
-                                justifyContent: "space-between",
-                                alignItems: "center",
-                                marginBottom: "20px",
-                            }}
-                        >
-                            <h2 style={{ margin: 0, color: "#c4b5fd" }}>
-                                آراء العملاء
-                            </h2>
-
-                            <button
-                                onClick={() => setShowStoreReviews(false)}
-                                style={{
-                                    background: "transparent",
-                                    border: "none",
-                                    color: "#fff",
-                                    fontSize: "24px",
-                                    cursor: "pointer",
-                                }}
-                            >
-                                ✕
-                            </button>
-                        </div>
-
-                        <h3 style={{ margin: "0 0 5px" }}>
-                            {activeStore.storeName}
-                        </h3>
-
-                        <div
-                            style={{
-                                textAlign: "center",
-                                padding: "20px",
-                                background: "rgba(124,60,255,0.12)",
+                                padding: "15px",
+                                background: "#20283a",
                                 borderRadius: "12px",
-                                marginBottom: "18px",
+                                border: "1px solid rgba(255,255,255,0.08)",
                             }}
                         >
-                            <div
-                                style={{
-                                    fontSize: "36px",
-                                    color: "#fbbf24",
-                                    fontWeight: "bold",
-                                }}
-                            >
-                                {storeReviewsSummary.average_rating.toFixed(1)}
-                            </div>
-
-                            <div style={{ color: "#fbbf24", fontSize: "24px" }}>
-                                {"★".repeat(
-                                    Math.round(storeReviewsSummary.average_rating)
-                                )}
-                                {"☆".repeat(
-                                    5 - Math.round(storeReviewsSummary.average_rating)
-                                )}
-                            </div>
-
-                            <small style={{ color: "#cbd5e1" }}>
-                                {storeReviewsSummary.reviews_count} تقييم
-                            </small>
-                        </div>
-
-                        {reviewsLoading ? (
-                            <p style={{ textAlign: "center", color: "#c4b5fd" }}>
-                                جاري تحميل التقييمات...
-                            </p>
-                        ) : reviewsError ? (
-                            <div style={{ textAlign: "center", color: "#f87171" }}>
-                                <p>{reviewsError}</p>
-                                <button
-                                    onClick={() => loadStoreReviews(activeStore.storeId)}
-                                    style={playerButtonStyle}
-                                >
-                                    إعادة المحاولة
-                                </button>
-                            </div>
-                        ) : storeReviews.length === 0 ? (
-                            <p
-                                style={{
-                                    textAlign: "center",
-                                    color: "#aaa",
-                                    padding: "25px",
-                                }}
-                            >
-                                لا توجد تقييمات لهذا المتجر حتى الآن.
-                            </p>
-                        ) : (
                             <div
                                 style={{
                                     display: "flex",
-                                    flexDirection: "column",
-                                    gap: "12px",
+                                    justifyContent: "space-between",
+                                    gap: "10px",
+                                    flexWrap: "wrap",
                                 }}
                             >
-                                {storeReviews.map((review) => (
-                                    <div
-                                        key={review.review_id}
-                                        style={{
-                                            padding: "15px",
-                                            background: "#20283a",
-                                            borderRadius: "12px",
-                                            border: "1px solid rgba(255,255,255,0.08)",
-                                        }}
-                                    >
-                                        <div
-                                            style={{
-                                                display: "flex",
-                                                justifyContent: "space-between",
-                                                gap: "10px",
-                                                flexWrap: "wrap",
-                                            }}
-                                        >
-                                            <strong style={{ color: "#c4b5fd" }}>
-                                                {review.reviewer_label ||
-                                                    "عميل موثّق"}
-                                            </strong>
+                                <strong style={{ color: "#c4b5fd" }}>
+                                    {review.reviewer_label ||
+                                        t("عميل موثّق")}
+                                </strong>
 
-                                            <span style={{ color: "#999", fontSize: "11px" }}>
-                                                {review.created_at
-                                                    ? new Date(
-                                                        review.created_at
-                                                    ).toLocaleDateString("ar-EG")
-                                                    : ""}
-                                            </span>
-                                        </div>
-
-                                        <div
-                                            style={{
-                                                color: "#fbbf24",
-                                                margin: "8px 0",
-                                                fontSize: "18px",
-                                            }}
-                                        >
-                                            {"★".repeat(
-                                                Math.max(
-                                                    0,
-                                                    Math.min(5, Number(review.rating) || 0)
-                                                )
-                                            )}
-                                            {"☆".repeat(
-                                                5 - Math.max(
-                                                    0,
-                                                    Math.min(5, Number(review.rating) || 0)
-                                                )
-                                            )}
-                                        </div>
-
-                                        <p
-                                            style={{
-                                                color: "#e2e8f0",
-                                                fontSize: "14px",
-                                                lineHeight: 1.7,
-                                                margin: 0,
-                                                overflowWrap: "anywhere",
-                                            }}
-                                        >
-                                            {review.review_text ||
-                                                "لم يكتب العميل تعليقًا."}
-                                        </p>
-                                    </div>
-                                ))}
+                                <span style={{ color: "#999", fontSize: "11px" }}>
+                                    {review.created_at
+                                        ? new Date(
+                                            review.created_at
+                                        ).toLocaleDateString(locale())
+                                        : ""}
+                                </span>
                             </div>
-                        )}
-                    </div>
+
+                            <div
+                                style={{
+                                    color: "#fbbf24",
+                                    margin: "8px 0",
+                                    fontSize: "18px",
+                                }}
+                            >
+                                {"★".repeat(
+                                    Math.max(
+                                        0,
+                                        Math.min(5, Number(review.rating) || 0)
+                                    )
+                                )}
+                                {"☆".repeat(
+                                    5 - Math.max(
+                                        0,
+                                        Math.min(5, Number(review.rating) || 0)
+                                    )
+                                )}
+                            </div>
+
+                            <p
+                                style={{
+                                    color: "#e2e8f0",
+                                    fontSize: "14px",
+                                    lineHeight: 1.7,
+                                    margin: 0,
+                                    overflowWrap: "anywhere",
+                                }}
+                            >
+                                {review.review_text ||
+                                    t("لم يكتب العميل تعليقًا.")}
+                            </p>
+                        </div>
+                    ))}
                 </div>
             )}
+        </div>
+    </div>
+)}
         </div>
     );
 }

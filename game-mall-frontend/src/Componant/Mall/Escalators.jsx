@@ -1,128 +1,101 @@
-import { useMemo, useRef, useEffect } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
+import { ESCALATOR, ESCALATORS, UPPER_Y } from "./mallPlan";
 
-function EscalatorSteps({ stepsCount, width, height, length, angle }) {
+const RUN = ESCALATOR.topX - ESCALATOR.footX;
+const RISE = UPPER_Y;
+const SLOPE = Math.hypot(RUN, RISE);
+const ANGLE = -Math.atan2(RISE, RUN);
+const STEPS = 26;
+const WIDTH = ESCALATOR.width;
+
+function EscalatorSteps() {
     const meshRef = useRef();
-
-    // إعداد الماتريكس لكل درجة باستخدام Instancing
     const dummy = useMemo(() => new THREE.Object3D(), []);
 
     useEffect(() => {
         if (!meshRef.current) return;
-
-        for (let i = 0; i < stepsCount; i++) {
-            const t = i / (stepsCount - 1);
-            const z = -length / 2 + t * length;
-            const y = t * height;
-
-            dummy.position.set(0, y + 0.35, z);
-            dummy.rotation.set(angle, 0, 0);
+        const stepRise = RISE / STEPS;
+        for (let i = 0; i < STEPS; i++) {
+            // the middle of each tread lies on the line the avatar rides along
+            dummy.position.set(0, (i + 0.5) * stepRise - 0.15, ((i + 0.5) * RUN) / STEPS);
             dummy.updateMatrix();
-
             meshRef.current.setMatrixAt(i, dummy.matrix);
         }
         meshRef.current.instanceMatrix.needsUpdate = true;
-    }, [stepsCount, length, height, angle, dummy]);
+        meshRef.current.computeBoundingSphere();
+    }, [dummy]);
 
     return (
-        <instancedMesh
-            ref={meshRef}
-            args={[null, null, stepsCount]}
-        >
-            <boxGeometry args={[width * 0.78, 0.14, 0.45]} />
-            <meshStandardMaterial
-                color="#8d96a3"
-                metalness={0.85}
-                roughness={0.22}
-            />
+        <instancedMesh ref={meshRef} args={[null, null, STEPS]}>
+            <boxGeometry args={[WIDTH - 0.1, 0.3, RUN / STEPS + 0.02]} />
+            <meshStandardMaterial color="#9aa3b0" metalness={0.5} roughness={0.35} />
         </instancedMesh>
     );
 }
 
-function Escalator({ position, rotation = 0 }) {
-    const width = 3.2;
-    const length = 13;
-    const height = 5.5;
-    const stepsCount = 24;
-
-    const angle = -Math.atan2(height, length);
+/** Local axes: the foot is at the origin and the stairs climb towards +z. */
+function Escalator({ position, rotation }) {
+    const posts = Array.from({ length: 6 }, (_, i) => -SLOPE / 2 + (i * SLOPE) / 5);
 
     return (
         <group position={position} rotation={[0, rotation, 0]}>
+            <EscalatorSteps />
 
-            {/* ================= BODY ================= */}
-            <mesh position={[0, height / 2, 0]} rotation={[angle, 0, 0]}>
-                <boxGeometry args={[width, 0.55, length]} />
-                <meshStandardMaterial color="#252b36" metalness={0.75} roughness={0.28} />
+            {/* everything that lies along the slope */}
+            <group position={[0, RISE / 2, RUN / 2]} rotation={[ANGLE, 0, 0]}>
+                <mesh position={[0, -0.5, 0]}>
+                    <boxGeometry args={[WIDTH + 0.3, 0.5, SLOPE]} />
+                    <meshStandardMaterial color="#252b36" metalness={0.6} roughness={0.35} />
+                </mesh>
+
+                {[-1, 1].map((side) => {
+                    const x = side * (WIDTH / 2 + 0.06);
+                    return (
+                        <group key={side}>
+                            <mesh position={[x, -0.05, 0]}>
+                                <boxGeometry args={[0.18, 0.5, SLOPE]} />
+                                <meshStandardMaterial color="#525c6c" metalness={0.6} roughness={0.3} />
+                            </mesh>
+                            <mesh position={[x, 0.6, 0]}>
+                                <boxGeometry args={[0.05, 0.85, SLOPE]} />
+                                <meshStandardMaterial
+                                    color="#8fd0f5"
+                                    transparent
+                                    opacity={0.42}
+                                    roughness={0.08}
+                                    metalness={0.2}
+                                    depthWrite={false}
+                                />
+                            </mesh>
+                            {posts.map((z) => (
+                                <mesh key={z} position={[x, 0.6, z]}>
+                                    <boxGeometry args={[0.07, 0.85, 0.07]} />
+                                    <meshStandardMaterial color="#c3cad4" metalness={0.6} roughness={0.3} />
+                                </mesh>
+                            ))}
+                            <mesh position={[x, 1.06, 0]}>
+                                <boxGeometry args={[0.16, 0.1, SLOPE + 0.3]} />
+                                <meshStandardMaterial color="#171b25" metalness={0.5} roughness={0.4} />
+                            </mesh>
+                            <mesh position={[side * (WIDTH / 2 + 0.17), 0.12, 0]}>
+                                <boxGeometry args={[0.05, 0.06, SLOPE]} />
+                                <meshStandardMaterial color="#7c3cff" emissive="#7c3cff" emissiveIntensity={2} />
+                            </mesh>
+                        </group>
+                    );
+                })}
+            </group>
+
+            {/* landings, flush with the floors */}
+            <mesh position={[0, 0, -0.85]}>
+                <boxGeometry args={[WIDTH + 0.3, 0.06, 1.7]} />
+                <meshStandardMaterial color="#8d96a3" metalness={0.4} roughness={0.5} />
             </mesh>
-
-            {/* ================= STEPS (INSTANCED) ================= */}
-            <EscalatorSteps
-                stepsCount={stepsCount}
-                width={width}
-                height={height}
-                length={length}
-                angle={angle}
-            />
-
-            {/* ================= LEFT & RIGHT GLASS ================= */}
-            <mesh position={[-(width / 2) - 0.08, height / 2 + 0.85, 0]} rotation={[angle, 0, 0]}>
-                <boxGeometry args={[0.08, 1.8, length]} />
-                <meshPhysicalMaterial
-                    color="#9edfff"
-                    transparent
-                    opacity={0.22}
-                    roughness={0.05}
-                    metalness={0.3}
-                    transmission={0.2}
-                />
+            <mesh position={[0, RISE + 0.01, RUN + 0.8]}>
+                <boxGeometry args={[WIDTH + 0.3, 0.06, 1.7]} />
+                <meshStandardMaterial color="#8d96a3" metalness={0.4} roughness={0.5} />
             </mesh>
-
-            <mesh position={[width / 2 + 0.08, height / 2 + 0.85, 0]} rotation={[angle, 0, 0]}>
-                <boxGeometry args={[0.08, 1.8, length]} />
-                <meshPhysicalMaterial
-                    color="#9edfff"
-                    transparent
-                    opacity={0.22}
-                    roughness={0.05}
-                    metalness={0.3}
-                    transmission={0.2}
-                />
-            </mesh>
-
-            {/* ================= HANDRAILS ================= */}
-            <mesh position={[-(width / 2) - 0.12, height / 2 + 1.75, 0]} rotation={[angle, 0, 0]}>
-                <boxGeometry args={[0.16, 0.16, length + 0.5]} />
-                <meshStandardMaterial color="#171b25" metalness={0.9} roughness={0.18} />
-            </mesh>
-
-            <mesh position={[width / 2 + 0.12, height / 2 + 1.75, 0]} rotation={[angle, 0, 0]}>
-                <boxGeometry args={[0.16, 0.16, length + 0.5]} />
-                <meshStandardMaterial color="#171b25" metalness={0.9} roughness={0.18} />
-            </mesh>
-
-            {/* ================= LED STRIPS ================= */}
-            <mesh position={[-(width / 2) - 0.16, height / 2 + 0.25, 0]} rotation={[angle, 0, 0]}>
-                <boxGeometry args={[0.08, 0.08, length]} />
-                <meshStandardMaterial color="#7c3cff" emissive="#7c3cff" emissiveIntensity={2} />
-            </mesh>
-
-            <mesh position={[width / 2 + 0.16, height / 2 + 0.25, 0]} rotation={[angle, 0, 0]}>
-                <boxGeometry args={[0.08, 0.08, length]} />
-                <meshStandardMaterial color="#7c3cff" emissive="#7c3cff" emissiveIntensity={2} />
-            </mesh>
-
-            {/* ================= LOWER & UPPER LANDINGS ================= */}
-            <mesh position={[0, 0.08, -length / 2 - 1.4]}>
-                <boxGeometry args={[width + 1.6, 0.16, 2.8]} />
-                <meshStandardMaterial color="#c7cbd1" roughness={0.5} />
-            </mesh>
-
-            <mesh position={[0, height + 0.08, length / 2 + 1.4]}>
-                <boxGeometry args={[width + 1.6, 0.16, 2.8]} />
-                <meshStandardMaterial color="#c7cbd1" roughness={0.5} />
-            </mesh>
-
         </group>
     );
 }
@@ -130,11 +103,13 @@ function Escalator({ position, rotation = 0 }) {
 export default function Escalators() {
     return (
         <group>
-            {/* LEFT ESCALATOR */}
-            <Escalator position={[-27, 0, 0]} rotation={Math.PI / 2} />
-
-            {/* RIGHT ESCALATOR */}
-            <Escalator position={[27, 0, 0]} rotation={-Math.PI / 2} />
+            {ESCALATORS.map((esc) => (
+                <Escalator
+                    key={esc.id}
+                    position={[esc.side * ESCALATOR.footX, 0, 0]}
+                    rotation={(esc.side * Math.PI) / 2}
+                />
+            ))}
         </group>
     );
 }

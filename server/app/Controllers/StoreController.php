@@ -4,6 +4,7 @@ namespace App\Controllers;
 
 use App\Services\StoreService;
 use App\Core\Response;
+use App\Core\ApiException;
 use App\Core\Auth;
 use RuntimeException;
 use Throwable;
@@ -238,6 +239,8 @@ class StoreController
                 'Store created successfully',
                 201
             );
+        } catch (ApiException $e) {
+            Response::fail($e);
         } catch (Throwable $e) {
             Response::error(
                 $e->getMessage(),

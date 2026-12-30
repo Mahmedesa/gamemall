@@ -184,6 +184,7 @@ class VoiceSignal
                 pos_z
             FROM voice_presence
             WHERE presence_id = :receiver_id
+              AND customer_id != :my_customer_id
               AND mic_enabled = 1
               AND last_seen_at >=
                   UTC_TIMESTAMP(3) - INTERVAL 8 SECOND
@@ -192,6 +193,7 @@ class VoiceSignal
 
         $stmt->execute([
             ':receiver_id' => $receiverPresenceId,
+            ':my_customer_id' => $identity['customer_id'], // the same customer on a second device
         ]);
 
         $receiver = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -234,7 +236,8 @@ class VoiceSignal
 
     /**
      * Get pending signals addressed to the authenticated customer.
-     * Signals are consumed once.
+     * Signals are consumed once. No FOR UPDATE: it also locked both customers' presence rows,
+     * and two customers asking at the same moment could deadlock. A client asks one at a time.
      */
     public function getPendingSignals(
         int $receiverPresenceId,
@@ -289,7 +292,6 @@ class VoiceSignal
 
     ORDER BY s.signal_id ASC
     LIMIT 100
-    FOR UPDATE
 ");
 
 $stmt->execute([

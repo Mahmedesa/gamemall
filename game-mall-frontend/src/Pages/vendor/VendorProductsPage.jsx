@@ -5,6 +5,7 @@ import ProductTryOnManager from "./ProductTryOnManager";
 import { classifyTryOn, TRYON_STATUS, TRYON_TYPES, TRYON_TYPE_LABEL } from "../../avatar/tryonTypes";
 import { useAuth } from "../../context/AuthContext";
 import { API_ROOT, SERVER_ROOT } from "../../Api/serverBase";
+import { dir, locale, pick, t } from "../../i18n";
 
 
 const API_BASE_URL = API_ROOT;
@@ -50,7 +51,7 @@ async function apiRequest(url, token, options = {}) {
 
         throw new Error(
 
-            result.message || `Request failed (${response.status})`
+            result.message || t("Request failed ({0})", response.status)
 
         );
 
@@ -104,7 +105,7 @@ const [reviewsError, setReviewsError] = useState("");
     const loadProducts = useCallback(async () => {
 
         if (!storeId) {
-            setError("Store ID is missing.");
+            setError(t("Store ID is missing."));
             setLoading(false);
             return;
         }
@@ -121,7 +122,7 @@ const [reviewsError, setReviewsError] = useState("");
             const data = result.data;
             setProducts(Array.isArray(data) ? data : data?.products || []);
         } catch (err) {
-            setError(err.message || "Failed to load products.");
+            setError(err.message || t("Failed to load products."));
         } finally {
             setLoading(false);
         }
@@ -144,7 +145,7 @@ const [reviewsError, setReviewsError] = useState("");
         setReviewsData(result.data);
     } catch (err) {
         setReviewsError(
-            err.message || "Could not load product reviews."
+            err.message || t("Could not load product reviews.")
         );
     } finally {
         setReviewsLoading(false);
@@ -212,7 +213,7 @@ discount_value: product.discount_value ?? "",
 
         if (!form.product_name_ar.trim() && !form.product_name_en.trim()) {
 
-            setError("Enter the product name in Arabic or English.");
+            setError(t("Enter the product name in Arabic or English."));
 
             return;
 
@@ -222,7 +223,7 @@ discount_value: product.discount_value ?? "",
 
         if (form.selling_price === "" || Number(form.selling_price) < 0) {
 
-            setError("Enter a valid product price.");
+            setError(t("Enter a valid product price."));
 
             return;
 
@@ -233,7 +234,7 @@ discount_value: product.discount_value ?? "",
     const sellingPrice = Number(form.selling_price);
 
     if (!Number.isFinite(discountValue) || discountValue <= 0) {
-        setError("Enter a valid discount value.");
+        setError(t("Enter a valid discount value."));
         return;
     }
 
@@ -241,7 +242,7 @@ discount_value: product.discount_value ?? "",
         form.discount_type === "percentage" &&
         discountValue > 100
     ) {
-        setError("Percentage discount cannot exceed 100%.");
+        setError(t("Percentage discount cannot exceed 100%."));
         return;
     }
 
@@ -249,7 +250,7 @@ discount_value: product.discount_value ?? "",
         form.discount_type === "fixed" &&
         discountValue >= sellingPrice
     ) {
-        setError("Fixed discount must be less than the product price.");
+        setError(t("Fixed discount must be less than the product price."));
         return;
     }
 }
@@ -344,7 +345,7 @@ body.append(
 
 
 
-            setMessage(editingId ? "Product updated." : "Product created.");
+            setMessage(editingId ? t("Product updated.") : t("Product created."));
 
             resetForm();
 
@@ -352,7 +353,7 @@ body.append(
 
         } catch (err) {
 
-            setError(err.message || "Could not save the product.");
+            setError(err.message || t("Could not save the product."));
 
         } finally {
 
@@ -370,7 +371,7 @@ body.append(
 
         const confirmed = window.confirm(
 
-            `Delete "${product.product_name_en || product.product_name_ar}"?`
+            t('Delete "{0}"?', pick(product.product_name_ar, product.product_name_en))
 
         );
 
@@ -420,11 +421,11 @@ body.append(
 
 
 
-            setMessage("Product deleted.");
+            setMessage(t("Product deleted."));
 
         } catch (err) {
 
-            setError(err.message || "Could not delete the product.");
+            setError(err.message || t("Could not delete the product."));
 
         }
 
@@ -500,7 +501,7 @@ body.append(
 
         <main
 
-            dir="ltr"
+            dir={dir()}
 
             style={{
 
@@ -540,13 +541,9 @@ body.append(
 
                 <div>
 
-                    <h1 style={{ margin: 0 }}>Product Management</h1>
+                    <h1 style={{ margin: 0 }}>{t("Product Management")}</h1>
 
-                    <p style={{ color: "#a1a1aa" }}>
-
-                        Store ID: {storeId}
-
-                    </p>
+                    <p style={{ color: "#a1a1aa" }}>{t("Store ID: {0}", storeId)}</p>
 
                 </div>
 
@@ -560,7 +557,7 @@ body.append(
 
                 >
 
-                    Back to Store Editor
+                    {t("Back to Store Editor")}
 
                 </Link>
 
@@ -650,7 +647,7 @@ body.append(
 
                 <h2 style={{ marginTop: 0 }}>
 
-                    {editingId ? "Edit Product" : "Add Product"}
+                    {editingId ? t("Edit Product") : t("Add Product")}
 
                 </h2>
 
@@ -674,7 +671,7 @@ body.append(
 
                         <label style={labelStyle}>
 
-                            اسم المنتج بالعربي
+                            {t("اسم المنتج بالعربي")}
 
                             <input
 
@@ -686,7 +683,7 @@ body.append(
 
                                 onChange={handleChange}
 
-                                dir="rtl"
+                                dir={dir()}
 
                             />
 
@@ -696,7 +693,7 @@ body.append(
 
                         <label style={labelStyle}>
 
-                            Product Name (English)
+                            {t("Product Name (English)")}
 
                             <input
 
@@ -716,7 +713,7 @@ body.append(
 
                         <label style={labelStyle}>
 
-                            السعر
+                            {t("السعر")}
 
                             <input
 
@@ -763,11 +760,11 @@ body.append(
     >
         <div>
             <h3 style={{ margin: "0 0 6px", color: "#e9d5ff" }}>
-                Product Discount
+                {t("Product Discount")}
             </h3>
 
             <small style={{ color: "#a1a1aa" }}>
-                Set an optional discount for this product and all its variants.
+                {t("Set an optional discount for this product and all its variants.")}
             </small>
         </div>
 
@@ -797,7 +794,7 @@ body.append(
                 }}
             />
 
-            Enable Discount
+            {t("Enable Discount")}
         </label>
     </div>
 
@@ -812,7 +809,7 @@ body.append(
                 }}
             >
                 <label style={labelStyle}>
-                    Discount Type
+                    {t("Discount Type")}
 
                     <select
                         name="discount_type"
@@ -821,17 +818,17 @@ body.append(
                         style={inputStyle}
                     >
                         <option value="percentage">
-                            Percentage (%)
+                            {t("Percentage (%)")}
                         </option>
 
                         <option value="fixed">
-                            Fixed Amount (EGP)
+                            {t("Fixed Amount (EGP)")}
                         </option>
                     </select>
                 </label>
 
                 <label style={labelStyle}>
-                    Discount Value
+                    {t("Discount Value")}
 
                     <input
                         type="number"
@@ -847,8 +844,8 @@ body.append(
                         onChange={handleChange}
                         placeholder={
                             form.discount_type === "percentage"
-                                ? "Example: 10"
-                                : "Example: 150"
+                                ? t("Example: 10")
+                                : t("Example: 150")
                         }
                         style={inputStyle}
                         required
@@ -875,7 +872,7 @@ body.append(
                         }}
                     >
                         <p style={{ margin: "0 0 8px", color: "#a1a1aa" }}>
-                            Price Preview
+                            {t("Price Preview")}
                         </p>
 
                         <div
@@ -891,24 +888,20 @@ body.append(
                                     color: "#a1a1aa",
                                     textDecoration: "line-through",
                                 }}
-                            >
-                                {preview.originalPrice.toLocaleString(
-                                    undefined,
+                            >{t("{0} EGP", preview.originalPrice.toLocaleString(
+                                    locale(),
                                     { maximumFractionDigits: 2 }
-                                )} EGP
-                            </span>
+                                ))}</span>
 
                             <strong
                                 style={{
                                     color: "#86efac",
                                     fontSize: 22,
                                 }}
-                            >
-                                {preview.finalPrice.toLocaleString(
-                                    undefined,
+                            >{t("{0} EGP", preview.finalPrice.toLocaleString(
+                                    locale(),
                                     { maximumFractionDigits: 2 }
-                                )} EGP
-                            </strong>
+                                ))}</strong>
 
                             {preview.discountAmount > 0 && (
                                 <span
@@ -916,13 +909,10 @@ body.append(
                                         color: "#fca5a5",
                                         fontSize: 13,
                                     }}
-                                >
-                                    You save{" "}
-                                    {preview.discountAmount.toLocaleString(
-                                        undefined,
+                                >{t("You save {0} EGP", preview.discountAmount.toLocaleString(
+                                        locale(),
                                         { maximumFractionDigits: 2 }
-                                    )} EGP
-                                </span>
+                                    ))}</span>
                             )}
                         </div>
                     </div>
@@ -936,7 +926,7 @@ body.append(
 
                         <label style={labelStyle}>
 
-                            الكمية المتاحة
+                            {t("الكمية المتاحة")}
 
                             <input
 
@@ -962,7 +952,7 @@ body.append(
 
                         <label style={labelStyle}>
 
-                            الوصف بالعربي
+                            {t("الوصف بالعربي")}
 
                             <textarea
 
@@ -974,7 +964,7 @@ body.append(
 
                                 onChange={handleChange}
 
-                                dir="rtl"
+                                dir={dir()}
 
                             />
 
@@ -984,7 +974,7 @@ body.append(
 
                         <label style={labelStyle}>
 
-                            Description (English)
+                            {t("Description (English)")}
 
                             <textarea
 
@@ -1003,7 +993,7 @@ body.append(
 
 
                         <label style={labelStyle}>
-                            صور المنتج (يمكن اختيار أكثر من صورة)
+                            {t("صور المنتج (يمكن اختيار أكثر من صورة)")}
                             <input
                                 style={inputStyle}
                                 type="file"
@@ -1013,15 +1003,15 @@ body.append(
                                 onChange={handleChange}
                             />
                             <small style={{ color: "#a1a1aa" }}>
-                                JPG, PNG or WebP — الحد الأقصى 5 MB لكل صورة
+                                {t("JPG, PNG or WebP — الحد الأقصى 5 MB لكل صورة")}
                             </small>
                             <small style={{ color: "#c4b5fd", lineHeight: 1.6 }}>
-                                لتجربة الـ 3D: قطعة واحدة، صورة من الأمام، خلفية سادة، والقطعة كلها ظاهرة.
+                                {t("لتجربة الـ 3D: قطعة واحدة، صورة من الأمام، خلفية سادة، والقطعة كلها ظاهرة.")}
                             </small>
                         </label>
 
                         <label style={labelStyle}>
-                            نوع تجربة الـ 3D
+                            {t("نوع تجربة الـ 3D")}
                             <select
                                 style={inputStyle}
                                 name="tryon_type"
@@ -1029,20 +1019,20 @@ body.append(
                                 onChange={handleChange}
                             >
                                 <option value="">
-                                    {editingId ? "بدون تغيير" : "تلقائي من الاسم"}
+                                    {editingId ? t("بدون تغيير") : t("تلقائي من الاسم")}
                                     {(() => {
                                         const detected = classifyTryOn(`${form.product_name_en} ${form.product_name_ar}`);
-                                        return detected ? ` (${TRYON_TYPE_LABEL[detected]})` : "";
+                                        return detected ? ` (${t(TRYON_TYPE_LABEL[detected])})` : "";
                                     })()}
                                 </option>
-                                {editingId && <option value="auto">تلقائي من الاسم</option>}
+                                {editingId && <option value="auto">{t("تلقائي من الاسم")}</option>}
                                 {TRYON_TYPES.map(([value, label]) => (
-                                    <option key={value} value={value}>{label}</option>
+                                    <option key={value} value={value}>{t(label)}</option>
                                 ))}
-                                <option value="none">بدون تجربة 3D</option>
+                                <option value="none">{t("بدون تجربة 3D")}</option>
                             </select>
                             <small style={{ color: "#a1a1aa" }}>
-                                القطع اللي ليها نوع بتتبني 3D تلقائي بعد الحفظ وتظهر للعملاء بعد موافقتك.
+                                {t("القطع اللي ليها نوع بتتبني 3D تلقائي بعد الحفظ وتظهر للعملاء بعد موافقتك.")}
                             </small>
                         </label>
 
@@ -1117,13 +1107,13 @@ body.append(
 
                             {saving
 
-                                ? "Saving..."
+                                ? t("Saving...")
 
                                 : editingId
 
-                                ? "Save Changes"
+                                ? t("Save Changes")
 
-                                : "Add Product"}
+                                : t("Add Product")}
 
                         </button>
 
@@ -1153,7 +1143,7 @@ body.append(
 
                             >
 
-                                Cancel Edit
+                                {t("Cancel Edit")}
 
                             </button>
 
@@ -1183,7 +1173,7 @@ body.append(
 
                 >
 
-                    <h2>Products ({products.length})</h2>
+                    <h2>{t("Products ({0})", products.length)}</h2>
 
                     <button
 
@@ -1207,7 +1197,7 @@ body.append(
 
                     >
 
-                        Refresh
+                        {t("Refresh")}
 
                     </button>
 
@@ -1217,13 +1207,13 @@ body.append(
 
                 {loading ? (
 
-                    <p>Loading products...</p>
+                    <p>{t("Loading products...")}</p>
 
                 ) : products.length === 0 ? (
 
                     <p style={{ color: "#a1a1aa" }}>
 
-                        No products found for this store yet.
+                        {t("No products found for this store yet.")}
 
                     </p>
 
@@ -1283,20 +1273,20 @@ body.append(
                                         <button
                                             type="button"
                                             onClick={() => { setSelectedProduct(product); setDetailImageIndex(safeIndex); }}
-                                            aria-label="View product details"
+                                            aria-label={t("View product details")}
                                             style={{ display: "block", width: "100%", padding: 0, border: 0, background: "transparent", cursor: "pointer" }}
                                         >
                                             <img
                                                 src={getImageUrl(primaryImage)}
-                                                alt={product.product_name_en || product.product_name_ar || "Product"}
+                                                alt={pick(product.product_name_ar, product.product_name_en) || t("Product")}
                                                 style={{ width: "100%", height: 170, objectFit: "contain", background: "#090912", borderRadius: 8 }}
                                             />
                                         </button>
                                         {galleryImages.length > 1 && (
                                             <>
-                                                <button type="button" aria-label="Previous image" onClick={() => setSelectedImageIndexes((old) => ({ ...old, [product.product_id]: (safeIndex - 1 + galleryImages.length) % galleryImages.length }))}
+                                                <button type="button" aria-label={t("Previous image")} onClick={() => setSelectedImageIndexes((old) => ({ ...old, [product.product_id]: (safeIndex - 1 + galleryImages.length) % galleryImages.length }))}
                                                     style={{ position: "absolute", left: 7, top: "50%", transform: "translateY(-50%)", border: 0, borderRadius: "50%", width: 30, height: 30, background: "#111827dd", color: "white", cursor: "pointer" }}>‹</button>
-                                                <button type="button" aria-label="Next image" onClick={() => setSelectedImageIndexes((old) => ({ ...old, [product.product_id]: (safeIndex + 1) % galleryImages.length }))}
+                                                <button type="button" aria-label={t("Next image")} onClick={() => setSelectedImageIndexes((old) => ({ ...old, [product.product_id]: (safeIndex + 1) % galleryImages.length }))}
                                                     style={{ position: "absolute", right: 7, top: "50%", transform: "translateY(-50%)", border: 0, borderRadius: "50%", width: 30, height: 30, background: "#111827dd", color: "white", cursor: "pointer" }}>›</button>
                                             </>
                                         )}
@@ -1323,7 +1313,7 @@ body.append(
 
                                     >
 
-                                        No image
+                                        {t("No image")}
 
                                     </div>
 
@@ -1335,8 +1325,8 @@ body.append(
                                             <img
                                                 key={image.image_id || image.image_url}
                                                 src={getImageUrl(image.image_url)}
-                                                alt={product.product_name_en || product.product_name_ar || "Product"}
-                                                title={Number(image.is_default) === 1 ? "Default image" : "Product image"}
+                                                alt={pick(product.product_name_ar, product.product_name_en) || t("Product")}
+                                                title={Number(image.is_default) === 1 ? t("Default image") : t("Product image")}
                                                 onClick={() => setSelectedImageIndexes((old) => ({ ...old, [product.product_id]: galleryImages.indexOf(image) }))}
                                                 style={{
                                                     width: 48,
@@ -1354,10 +1344,10 @@ body.append(
 
                                 <h3
                                     onClick={() => { setSelectedProduct(product); setDetailImageIndex(safeIndex); }}
-                                    title="View product details"
+                                    title={t("View product details")}
                                     style={{ cursor: "pointer", color: "#e9d5ff" }}
                                 >
-                                    {product.product_name_ar || product.product_name_en || "Unnamed product"}
+                                    {pick(product.product_name_ar, product.product_name_en) || t("Unnamed product")}
                                 </h3>
 
 
@@ -1390,9 +1380,7 @@ body.append(
                         color: "#86efac",
                         fontSize: 19,
                     }}
-                >
-                    {pricePreview.finalPrice.toLocaleString()} EGP
-                </strong>
+                >{t("{0} EGP", pricePreview.finalPrice.toLocaleString(locale()))}</strong>
 
                 <span
                     style={{
@@ -1400,9 +1388,7 @@ body.append(
                         textDecoration: "line-through",
                         fontSize: 13,
                     }}
-                >
-                    {pricePreview.originalPrice.toLocaleString()} EGP
-                </span>
+                >{t("{0} EGP", pricePreview.originalPrice.toLocaleString(locale()))}</span>
             </div>
 
             <span
@@ -1416,23 +1402,17 @@ body.append(
                     fontSize: 12,
                 }}
             >
-                Discount Active
+                {t("Discount Active")}
             </span>
         </>
     ) : (
-        <strong style={{ color: "#c4b5fd" }}>
-            {pricePreview.originalPrice.toLocaleString()} EGP
-        </strong>
+        <strong style={{ color: "#c4b5fd" }}>{t("{0} EGP", pricePreview.originalPrice.toLocaleString(locale()))}</strong>
     )}
 </div>
 
 
 
-                                <p style={{ color: "#a1a1aa" }}>
-
-                                    Stock: {product.stock_quantity ?? 0}
-
-                                </p>
+                                <p style={{ color: "#a1a1aa" }}>{t("Stock: {0}", product.stock_quantity ?? 0)}</p>
 
 
 
@@ -1442,7 +1422,7 @@ body.append(
                                         onClick={() => { setSelectedProduct(product); setDetailImageIndex(safeIndex); }}
                                         style={{ flex: "1 1 100%", padding: 10, border: "1px solid #7c3aed", borderRadius: 7, background: "#2e1065", color: "#fff", cursor: "pointer" }}
                                     >
-                                        View details
+                                        {t("View details")}
                                     </button>
 <button
     type="button"
@@ -1456,9 +1436,7 @@ body.append(
         color: (TRYON_STATUS[product.tryon_status] || TRYON_STATUS.none).color,
         cursor: "pointer",
     }}
->
-    👕 {(TRYON_STATUS[product.tryon_status] || TRYON_STATUS.none).text} · المقاسات
-</button>
+>{t("👕 {0} · المقاسات", (TRYON_STATUS[product.tryon_status] || TRYON_STATUS.none).text)}</button>
 
 <button
     type="button"
@@ -1473,7 +1451,7 @@ body.append(
         cursor: "pointer",
     }}
 >
-    Manage Variants
+    {t("Manage Variants")}
 </button>
 
 <button
@@ -1489,7 +1467,7 @@ body.append(
         cursor: "pointer",
     }}
 >
-    ⭐ Product Reviews
+    {t("⭐ Product Reviews")}
 </button>
                                     <button
 
@@ -1513,7 +1491,7 @@ body.append(
 
                                     >
 
-                                        Edit
+                                        {t("Edit")}
 
                                     </button>
 
@@ -1541,7 +1519,7 @@ body.append(
 
                                     >
 
-                                        Delete
+                                        {t("Delete")}
 
                                     </button>
 
@@ -1563,20 +1541,20 @@ body.append(
                     const detailImage = detailImages[imageIndex]?.image_url;
                     return (
                         <div role="presentation" onClick={() => setSelectedProduct(null)} style={{ position: "fixed", inset: 0, zIndex: 1000, background: "#000b", display: "grid", placeItems: "center", padding: 16 }}>
-                            <div role="dialog" aria-modal="true" aria-label="Product details" onClick={(event) => event.stopPropagation()} style={{ width: "min(760px, 100%)", maxHeight: "90vh", overflowY: "auto", background: "#11111d", border: "1px solid #34344a", borderRadius: 14, padding: 22, position: "relative" }}>
-                                <button type="button" onClick={() => setSelectedProduct(null)} aria-label="Close details" style={{ position: "absolute", top: 10, right: 10, border: 0, borderRadius: 8, background: "#27273a", color: "white", padding: "8px 12px", cursor: "pointer" }}>✕</button>
-                                <h2 style={{ marginTop: 4, paddingRight: 40 }}>{selectedProduct.product_name_ar || selectedProduct.product_name_en || "Product details"}</h2>
+                            <div role="dialog" aria-modal="true" aria-label={t("Product details")} onClick={(event) => event.stopPropagation()} style={{ width: "min(760px, 100%)", maxHeight: "90vh", overflowY: "auto", background: "#11111d", border: "1px solid #34344a", borderRadius: 14, padding: 22, position: "relative" }}>
+                                <button type="button" onClick={() => setSelectedProduct(null)} aria-label={t("Close details")} style={{ position: "absolute", top: 10, insetInlineEnd: 10, border: 0, borderRadius: 8, background: "#27273a", color: "white", padding: "8px 12px", cursor: "pointer" }}>✕</button>
+                                <h2 style={{ marginTop: 4, paddingInlineEnd: 40 }}>{pick(selectedProduct.product_name_ar, selectedProduct.product_name_en) || t("Product details")}</h2>
                                 {selectedProduct.product_name_ar && selectedProduct.product_name_en && <p style={{ color: "#a1a1aa" }}>{selectedProduct.product_name_en}</p>}
                                 {detailImage ? (
                                     <div style={{ position: "relative", marginTop: 12 }}>
-                                        <img src={getImageUrl(detailImage)} alt={selectedProduct.product_name_en || selectedProduct.product_name_ar || "Product"} style={{ width: "100%", height: 320, objectFit: "contain", background: "#090912", borderRadius: 10 }} />
+                                        <img src={getImageUrl(detailImage)} alt={pick(selectedProduct.product_name_ar, selectedProduct.product_name_en) || t("Product")} style={{ width: "100%", height: 320, objectFit: "contain", background: "#090912", borderRadius: 10 }} />
                                         {detailImages.length > 1 && <>
-                                            <button type="button" onClick={() => setDetailImageIndex((imageIndex - 1 + detailImages.length) % detailImages.length)} aria-label="Previous detail image" style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", border: 0, borderRadius: "50%", width: 38, height: 38, background: "#111827dd", color: "white", cursor: "pointer", fontSize: 24 }}>‹</button>
-                                            <button type="button" onClick={() => setDetailImageIndex((imageIndex + 1) % detailImages.length)} aria-label="Next detail image" style={{ position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)", border: 0, borderRadius: "50%", width: 38, height: 38, background: "#111827dd", color: "white", cursor: "pointer", fontSize: 24 }}>›</button>
+                                            <button type="button" onClick={() => setDetailImageIndex((imageIndex - 1 + detailImages.length) % detailImages.length)} aria-label={t("Previous detail image")} style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", border: 0, borderRadius: "50%", width: 38, height: 38, background: "#111827dd", color: "white", cursor: "pointer", fontSize: 24 }}>‹</button>
+                                            <button type="button" onClick={() => setDetailImageIndex((imageIndex + 1) % detailImages.length)} aria-label={t("Next detail image")} style={{ position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)", border: 0, borderRadius: "50%", width: 38, height: 38, background: "#111827dd", color: "white", cursor: "pointer", fontSize: 24 }}>›</button>
                                         </>}
                                     </div>
-                                ) : <p style={{ color: "#a1a1aa" }}>No image available.</p>}
-                                {detailImages.length > 1 && <div style={{ display: "flex", gap: 8, overflowX: "auto", marginTop: 10 }}>{detailImages.map((image, index) => <button type="button" key={image.image_id || image.image_url || index} onClick={() => setDetailImageIndex(index)} style={{ padding: 3, borderRadius: 7, border: index === imageIndex ? "2px solid #a78bfa" : "1px solid #34344a", background: "transparent", cursor: "pointer" }}><img src={getImageUrl(image.image_url)} alt={`Product image ${index + 1}`} style={{ display: "block", width: 64, height: 54, objectFit: "cover", borderRadius: 4 }} /></button>)}</div>}
+                                ) : <p style={{ color: "#a1a1aa" }}>{t("No image available.")}</p>}
+                                {detailImages.length > 1 && <div style={{ display: "flex", gap: 8, overflowX: "auto", marginTop: 10 }}>{detailImages.map((image, index) => <button type="button" key={image.image_id || image.image_url || index} onClick={() => setDetailImageIndex(index)} style={{ padding: 3, borderRadius: 7, border: index === imageIndex ? "2px solid #a78bfa" : "1px solid #34344a", background: "transparent", cursor: "pointer" }}><img src={getImageUrl(image.image_url)} alt={t("Product image {0}", index + 1)} style={{ display: "block", width: 64, height: 54, objectFit: "cover", borderRadius: 4 }} /></button>)}</div>}
                                {(() => {
     const pricePreview = calculateDiscountPreview(
         selectedProduct.selling_price,
@@ -1602,35 +1580,27 @@ body.append(
                                 color: "#86efac",
                                 fontSize: 25,
                             }}
-                        >
-                            {pricePreview.finalPrice.toLocaleString()} EGP
-                        </strong>
+                        >{t("{0} EGP", pricePreview.finalPrice.toLocaleString(locale()))}</strong>
 
                         <span
                             style={{
                                 color: "#a1a1aa",
                                 textDecoration: "line-through",
                             }}
-                        >
-                            {pricePreview.originalPrice.toLocaleString()} EGP
-                        </span>
+                        >{t("{0} EGP", pricePreview.originalPrice.toLocaleString(locale()))}</span>
                     </div>
 
-                    <p style={{ color: "#86efac", fontSize: 13 }}>
-                        You save {pricePreview.discountAmount.toLocaleString()} EGP
-                    </p>
+                    <p style={{ color: "#86efac", fontSize: 13 }}>{t("You save {0} EGP", pricePreview.discountAmount.toLocaleString(locale()))}</p>
                 </>
             ) : (
-                <strong style={{ color: "#c4b5fd", fontSize: 20 }}>
-                    {pricePreview.originalPrice.toLocaleString()} EGP
-                </strong>
+                <strong style={{ color: "#c4b5fd", fontSize: 20 }}>{t("{0} EGP", pricePreview.originalPrice.toLocaleString(locale()))}</strong>
             )}
         </div>
     );
 })()}
-                                <p style={{ color: "#a1a1aa" }}>Stock: {selectedProduct.stock_quantity ?? 0}</p>
-                                <h3>Description</h3>
-                                <p style={{ whiteSpace: "pre-wrap", lineHeight: 1.6 }}>{selectedProduct.description_ar || selectedProduct.description_en || "No description available."}</p>
+                                <p style={{ color: "#a1a1aa" }}>{t("Stock: {0}", selectedProduct.stock_quantity ?? 0)}</p>
+                                <h3>{t("Description")}</h3>
+                                <p style={{ whiteSpace: "pre-wrap", lineHeight: 1.6 }}>{pick(selectedProduct.description_ar, selectedProduct.description_en) || t("No description available.")}</p>
                             </div>
                         </div>
                     );
@@ -1670,7 +1640,7 @@ body.append(
         <div
             role="dialog"
             aria-modal="true"
-            aria-label="Product reviews"
+            aria-label={t("Product reviews")}
             onClick={(event) => event.stopPropagation()}
             style={{
                 width: "min(750px, 100%)",
@@ -1690,7 +1660,7 @@ body.append(
                 style={{
                     position: "absolute",
                     top: 14,
-                    right: 14,
+                    insetInlineEnd: 14,
                     border: 0,
                     borderRadius: 8,
                     background: "#27273a",
@@ -1702,18 +1672,17 @@ body.append(
                 ✕
             </button>
 
-            <h2 style={{ marginTop: 4, paddingRight: 45 }}>
-                Product Reviews
+            <h2 style={{ marginTop: 4, paddingInlineEnd: 45 }}>
+                {t("Product Reviews")}
             </h2>
 
             <p style={{ color: "#c4b5fd" }}>
-                {reviewsProduct.product_name_en ||
-                    reviewsProduct.product_name_ar}
+                {pick(reviewsProduct.product_name_ar, reviewsProduct.product_name_en)}
             </p>
 
             {reviewsLoading && (
                 <p style={{ color: "#a1a1aa" }}>
-                    Loading reviews...
+                    {t("Loading reviews...")}
                 </p>
             )}
 
@@ -1778,7 +1747,7 @@ body.append(
                                 </div>
 
                                 <p style={{ color: "#a1a1aa", marginBottom: 0 }}>
-                                    {count} {count === 1 ? "Review" : "Reviews"}
+                                    {count} {count === 1 ? t("Review") : t("Reviews")}
                                 </p>
                             </div>
 
@@ -1836,7 +1805,7 @@ body.append(
                                                     width: 25,
                                                     color: "#a1a1aa",
                                                     fontSize: 12,
-                                                    textAlign: "right",
+                                                    textAlign: "start",
                                                 }}
                                             >
                                                 {starCount}
@@ -1848,9 +1817,7 @@ body.append(
                         </div>
 
                         {/* Reviews List */}
-                        <h3 style={{ marginTop: 25 }}>
-                            Customer Feedback ({reviews.length})
-                        </h3>
+                        <h3 style={{ marginTop: 25 }}>{t("Customer Feedback ({0})", reviews.length)}</h3>
 
                         {reviews.length === 0 ? (
                             <div
@@ -1863,7 +1830,7 @@ body.append(
                                 }}
                             >
                                 <div style={{ fontSize: 35 }}>☆</div>
-                                No reviews for this product yet.
+                                {t("No reviews for this product yet.")}
                             </div>
                         ) : (
                             <div
@@ -1893,7 +1860,7 @@ body.append(
                                             }}
                                         >
                                             <strong style={{ color: "#c4b5fd" }}>
-                                                Verified Customer
+                                                {t("Verified Customer")}
                                             </strong>
 
                                             <span
@@ -1905,7 +1872,7 @@ body.append(
                                                 {review.created_at
                                                     ? new Date(
                                                         review.created_at.replace(" ", "T")
-                                                    ).toLocaleDateString()
+                                                    ).toLocaleDateString(locale())
                                                     : ""}
                                             </span>
                                         </div>
@@ -1941,7 +1908,7 @@ body.append(
                                                 marginBottom: 8,
                                             }}
                                         >
-                                            {review.review_text || "No written comment."}
+                                            {review.review_text || t("No written comment.")}
                                         </p>
 
                                         {Number(review.is_verified_purchase) === 1 && (
@@ -1951,7 +1918,7 @@ body.append(
                                                     fontSize: 12,
                                                 }}
                                             >
-                                                ✓ Verified Purchase
+                                                {t("✓ Verified Purchase")}
                                             </span>
                                         )}
                                     </article>

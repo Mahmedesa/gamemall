@@ -14,7 +14,7 @@
     height: 100%;
     overflow-y: auto;
     background: #151525;
-    border-left: 1px solid rgba(124, 60, 255, 0.4);
+    border-inline-start: 1px solid rgba(124, 60, 255, 0.4);
     color: #fff;
     padding: 22px;
     display: flex;
@@ -290,7 +290,7 @@
 .my-order-details-close {
     position: absolute;
     top: 15px;
-    left: 15px;
+    inset-inline-end: 15px;
     width: 32px;
     height: 32px;
     border: none;
@@ -431,7 +431,7 @@
 
 .tracking-line {
     position: absolute;
-    right: 15px;
+    inset-inline-start: 15px;
     top: 42px;
     width: 2px;
     height: 15px;
@@ -764,4 +764,8 @@
     .store-review-stars button {
         font-size: 29px;
     }
+}
+
+[dir="ltr"] .review-stars {
+    justify-content: flex-start;
 }

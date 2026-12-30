@@ -1,6 +1,7 @@
 import  { useMemo } from "react";
 import { Text } from "@react-three/drei";
 import * as THREE from "three";
+import { t } from "../../i18n";
 
 /* =========================================================================
    CURVED GLASS PANEL (Instanced optimization or combined logic)
@@ -54,7 +55,6 @@ function CurvedFacade({
                             opacity={0.24}
                             roughness={0.08}
                             metalness={0.45}
-                            transmission={0.25}
                             side={THREE.DoubleSide}
                         />
                     </mesh>
@@ -188,7 +188,7 @@ function EntranceCanopy() {
                 outlineWidth={0.045}
                 outlineColor="#7c3cff"
             >
-                GAMEMALL
+                {t("XCity Mall")}
             </Text>
 
             {/* Support columns */}
@@ -238,7 +238,7 @@ export default function MallFacade() {
             <CurvedFacade
                 radiusX={outerRadiusX - 1.5}
                 radiusZ={outerRadiusZ - 1.5}
-                y={5.7}
+                y={5.5}
                 height={secondHeight}
                 segments={48}
                 openingWidth={32}
