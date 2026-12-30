@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import api from "../../Api/axios";
 import { readApiError } from "../../Api/apiError";
 import { getAvailableStores, requestRental } from "../../Api/rentalApi";
+import PayBox from "../Payment/PayBox";
 import "./VendorPanels.css";
 import { dir, locale, t } from "../../i18n";
 
@@ -23,6 +24,7 @@ export default function VendorRentPanel({ rentals, onRentalsChanged }) {
     const [currencies, setCurrencies] = useState({});
     const [busy, setBusy] = useState(0);
     const [message, setMessage] = useState(null);
+    const [payError, setPayError] = useState(null); // { rentalId, text }
 
     useEffect(() => {
         let alive = true;
@@ -71,19 +73,20 @@ export default function VendorRentPanel({ rentals, onRentalsChanged }) {
     const pay = async (rentalId) => {
         setBusy(-rentalId); // below zero: a payment, not a request for a store
         setMessage(null);
+        setPayError(null);
         try {
             const r = await api.post("/api/vendor/rentals/paymob/start", { rental_id: rentalId });
             const url = r.data?.data?.checkout_url;
             if (!url) throw new Error(t("تعذر فتح صفحة الدفع. حاول مرة أخرى."));
             window.location.assign(url);
         } catch (err) {
-            setMessage({ error: true, text: errorText(err) });
+            setPayError({ rentalId, text: errorText(err) });
             setBusy(0);
         }
     };
 
     return (
-        <section className="vendor-rent" dir={dir()}>
+        <section id="vendor-rent" className="vendor-rent" dir={dir()}>
             {message && (
                 <p className={message.error ? "vendor-panel-error" : "vendor-panel-ok"} role="status">
                     {message.text}
@@ -101,9 +104,17 @@ export default function VendorRentPanel({ rentals, onRentalsChanged }) {
                                     {RENTAL_STATUS[r.rental_status] || r.rental_status}
                                 </span>
                                 {r.rental_status === "APPROVED" && (
-                                    <button type="button" onClick={() => pay(r.rental_id)} disabled={busy !== 0}>
-                                        {busy === -r.rental_id ? t("جاري فتح صفحة الدفع...") : t("ادفع الإيجار")}
-                                    </button>
+                                    <PayBox
+                                        what={t("إيجار {0} لمدة شهر", names[r.store_id] || t("محل رقم {0}", r.store_id))}
+                                        price={`${Number(r.monthly_rent).toLocaleString(locale())} ${r.currency_abbre || ""}`}
+                                        after={t("يبدأ عقدك ويفتح محلك من يوم الدفع، وسيصلك إشعار.")}
+                                        button={t("ادفع الإيجار")}
+                                        busyText={t("جاري فتح صفحة الدفع...")}
+                                        busy={busy === -r.rental_id}
+                                        disabled={busy !== 0}
+                                        error={payError?.rentalId === r.rental_id ? payError.text : ""}
+                                        onPay={() => pay(r.rental_id)}
+                                    />
                                 )}
                             </li>
                         ))}

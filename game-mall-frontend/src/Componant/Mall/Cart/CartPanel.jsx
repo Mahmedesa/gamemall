@@ -397,6 +397,7 @@ const handleCheckout = async () => {
         <h2>{t("تم إنشاء طلبك بنجاح!")}</h2>
 
         <p>{t("شكراً لتسوقك في XCity Mall. طلبك أصبح قيد المراجعة.")}</p>
+        <p>{t("ستدفع نقدًا عند استلام الطلب. تابع حالته من «طلباتي».")}</p>
 
         <div className="checkout-orders">
             <h3>{t("الطلبات الخاصة بك")}</h3>
@@ -639,6 +640,12 @@ const handleCheckout = async () => {
                     );
                 })}
             </div>
+
+            <ol className="checkout-steps">
+                <li>{t("اضغط «تأكيد الطلب». لا تدفع شيئًا الآن.")}</li>
+                <li>{t("يراجع المتجر طلبك ويجهزه، وتتابع حالته من «طلباتي».")}</li>
+                <li>{t("تدفع {0} نقدًا لمندوب التوصيل عند استلام الطلب.", formatPrice(cart.subtotal))}</li>
+            </ol>
         </div>
 
         <div className="checkout-section">

@@ -346,6 +346,8 @@ namespace {
                 if ($n === 0) {
                     foreach ($names as $i => $name) {
                         settings([$name => '']);
+                        $r = call('GET', '/api/payment/availability');
+                        check("no $name: the pages are told that cards are closed, and not why", $r['http'] === 200 && ($r['data'] ?? null) === ['card' => false], $r);
                         $lang = $i % 2 ? 'en' : 'ar';
                         $nothing("$kind: no $name: clear message ($lang), nothing saved", function () use ($press, $kind, $v, $id, $lang, $clear) {
                             $r = $press($kind, $v, $id, ["Cookie: xcity_lang=$lang"]);
@@ -363,6 +365,8 @@ namespace {
                     });
                 }
 
+                $r = call('GET', '/api/payment/availability');
+                check("$kind: the pages are told that cards are open", ($r['data'] ?? null) === ['card' => true], $r);
                 $r = $press($kind, $v, $id);
                 check("$kind: the request was kept: pay works now", $r['http'] === 200 && !empty($r['data']['checkout_url']), $r);
                 $start = $started($r);

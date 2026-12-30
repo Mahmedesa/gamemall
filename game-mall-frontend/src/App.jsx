@@ -12,6 +12,7 @@ import ApprovedVendor from "./Componant/Vendor/ApprovedVendor";
 // The mall and vendor pages (and the 3D code they use) load only when opened,
 // so the login page stays small and opens fast.
 const Mall = lazy(() => import("./Pages/Mall"));
+const PaymentReturn = lazy(() => import("./Pages/PaymentReturn"));
 const VendorDashboard = lazy(() => import("./Pages/vendor/VendorDashboard"));
 const VendorStoreEditor = lazy(() => import("./Componant/Mall/VendorStoreEditor"));
 const VendorProductsPage = lazy(() => import("./Pages/vendor/VendorProductsPage"));
@@ -74,7 +75,7 @@ function App() {
                 {/* Vendor */}
                 <Route
                     path="/vendor"
-                    element={<VendorDashboard />}
+                    element={<PaymentReturn><VendorDashboard /></PaymentReturn>}
                 />
 
                 <Route

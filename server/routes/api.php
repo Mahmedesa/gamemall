@@ -709,6 +709,9 @@ $router->get(
     
 ); 
 
+// public: only yes or no
+$router->get('/api/payment/availability', [PaymentController::class, 'availability']);
+
 $router->get('/api/currencies', [CurrencyController::class, 'currency']);
 
 /* * Get payment information * * GET /api/payment/order?order_id=1 * * Customer only */

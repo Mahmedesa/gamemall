@@ -33,6 +33,14 @@ class PaymobService
         }
     }
 
+    /** All settings are there. Says nothing about which one is missing. */
+    public static function isReady(): bool
+    {
+        $config = require dirname(__DIR__, 2) . '/config/Paymob.php';
+
+        return array_filter($config, fn ($value) => empty($value)) === [];
+    }
+
     /**
      * What a person sees when payment is not set up or Paymob does not answer.
      * The reason is only for the server's log.

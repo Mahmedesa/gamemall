@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../../Api/axios";
-import { readApiError } from "../../Api/apiError";
 import { SERVER_ROOT } from "../../Api/serverBase";
 import { useAuth } from "../../context/AuthContext";
 import { getVendorRentals } from "../../Api/rentalApi";
@@ -25,8 +24,6 @@ function VendorDashboard() {
   const [rentals, setRentals] = useState([]);
 const [notifications, setNotifications] = useState([]);
 const [rentalsLoading, setRentalsLoading] = useState(false);
-const [payingRentalId, setPayingRentalId] = useState(null);
-const [paymentError, setPaymentError] = useState(null); // { rentalId, text }
 const [notificationError, setNotificationError] = useState("");
 const [unreadCount, setUnreadCount] = useState(0);
 const [showNotifications, setShowNotifications] = useState(false);
@@ -219,37 +216,11 @@ const loadNotifications = async () => {
   }
 };
 
-const startRentalPayment = async (rentalId) => {
-  try {
-    setPayingRentalId(rentalId);
-    setPaymentError(null);
-
-    const response = await api.post(
-      "/api/vendor/rentals/paymob/start",
-      {
-        rental_id: rentalId,
-      }
-    );
-
-    const checkoutUrl =
-      response.data?.data?.checkout_url;
-
-    if (!checkoutUrl) {
-      throw new Error(t("رابط الدفع غير موجود في استجابة الخادم"));
-    }
-
-    window.location.href = checkoutUrl;
-
-  } catch (err) {
-    console.error("Rental payment failed:", err);
-
-    setPaymentError({
-      rentalId,
-      text: err.response ? readApiError(err).message : err.message || t("تعذر بدء عملية الدفع"),
-    });
-
-    setPayingRentalId(null);
-  }
+// the rent list shows what is paid, the price and the steps before the pay button
+const openRent = () => {
+  setShowRent(true);
+  setShowNotifications(false);
+  setTimeout(() => document.getElementById("vendor-rent")?.scrollIntoView({ behavior: "smooth" }), 80);
 };
 
 const markNotificationAsRead = async (notificationId) => {
@@ -453,31 +424,9 @@ const toggleNotifications = async () => {
 {notification.notification_type === "RENTAL_APPROVED" &&
   notification.related_type === "RENTAL" &&
   notification.related_id && (
-    <button
-      style={{
-        ...styles.payButton,
-        opacity:
-          payingRentalId === Number(notification.related_id)
-            ? 0.6
-            : 1,
-      }}
-      onClick={() =>
-        startRentalPayment(Number(notification.related_id))
-      }
-      disabled={
-        !approved ||
-        payingRentalId === Number(notification.related_id)
-      }
-    >
-      {payingRentalId === Number(notification.related_id)
-        ? t("جاري تحويلك إلى Paymob...")
-        : t("💳 ادفع الإيجار الآن")}
+    <button style={styles.payButton} onClick={openRent} disabled={!approved}>
+      {t("💳 ادفع الإيجار الآن")}
     </button>
-  )}
-{paymentError !== null &&
-  notification.notification_type === "RENTAL_APPROVED" &&
-  paymentError.rentalId === Number(notification.related_id) && (
-    <p role="alert" style={styles.paymentError}>{paymentError.text}</p>
   )}
                     
                   </div>
@@ -927,13 +876,6 @@ payButton: {
   color: "#fff",
   fontWeight: 700,
   cursor: "pointer",
-},
-
-paymentError: {
-  margin: "8px 0 0",
-  color: "#fca5a5",
-  fontSize: "13px",
-  lineHeight: 1.6,
 },
 
 notificationsSection: {

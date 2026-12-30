@@ -2,6 +2,8 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import api from "../../Api/axios";
+import { readApiError } from "../../Api/apiError";
+import PayBox from "../../Componant/Payment/PayBox";
 import "./AdvertisementPackages.css";
 import { locale, t } from "../../i18n";
 
@@ -15,6 +17,7 @@ function AdvertisementPackages() {
     const [packageData, setPackageData] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
+    const [payError, setPayError] = useState("");
     const [subscribing, setSubscribing] = useState(false);
 const [subscriptionResult, setSubscriptionResult] = useState(null);
 
@@ -64,7 +67,7 @@ const handleSubscribe = async () => {
 
     try {
         setSubscribing(true);
-        setError("");
+        setPayError("");
         setSubscriptionResult(null);
 
         // 1. Create independent advertisement subscription
@@ -114,9 +117,8 @@ const handleSubscribe = async () => {
         window.location.href = payment.checkout_url;
 
     } catch (err) {
-        setError(
-            err.response?.data?.message ||
-            err.message ||
+        setPayError(
+            (err.response ? readApiError(err).message : err.message) ||
             t("حدث خطأ أثناء إنشاء الاشتراك أو بدء الدفع.")
         );
 
@@ -248,16 +250,17 @@ const handleSubscribe = async () => {
                                         {t("تراجع إدارة المول كل إعلان قبل عرضه")}
                                     </li>
                                 </ul>                             
-<button
-    className="ad-subscribe-btn"
-    onClick={handleSubscribe}
-    disabled={!rentalId || subscribing}
->
-    {subscribing
-        ? t("جاري تجهيز الدفع...")
-        : t("اشترك وادفع الآن")}
-    <span>←</span>
-</button>
+<PayBox
+    what={t("اشتراك إعلاني لمدة شهر")}
+    price={`${formatPrice(packageData.monthly_price)} ${packageData.currency_code || packageData.currency_type_name || ""}`}
+    after={t("بعد تأكيد الدفع يبدأ الاشتراك وتضيف إعلانك، ثم تراجعه إدارة المول قبل عرضه.")}
+    button={t("اشترك وادفع الآن")}
+    busyText={t("جاري تجهيز الدفع...")}
+    busy={subscribing}
+    disabled={!rentalId}
+    error={payError}
+    onPay={handleSubscribe}
+/>
 
                             </article>
                         </div>

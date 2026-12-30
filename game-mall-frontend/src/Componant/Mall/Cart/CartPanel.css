@@ -579,3 +579,10 @@
     font-size: 1.05rem;
     font-weight: 700;
 }
+.checkout-steps {
+    margin: 12px 0 0;
+    padding-inline-start: 22px;
+    color: #c9c9d6;
+    font-size: 14px;
+    line-height: 1.8;
+}

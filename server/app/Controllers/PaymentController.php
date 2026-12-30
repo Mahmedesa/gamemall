@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Services\PaymentService;
+use App\Services\PaymobService;
 use App\Core\ApiException;
 use App\Core\Response;
 use App\Core\Auth;
@@ -23,6 +24,12 @@ class PaymentController
      *
      * GET /api/payment/methods
      */
+    /** Whether card payments can be made now, so the pages can say so before anybody tries. */
+    public function availability(): void
+    {
+        Response::success(['card' => PaymobService::isReady()]);
+    }
+
     public function methods(): void
     {
         try {
