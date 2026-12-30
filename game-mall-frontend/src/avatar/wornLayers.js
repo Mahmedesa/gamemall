@@ -13,6 +13,7 @@ import * as THREE from "three";
 
 const RAMP = 0.03;
 const WAIST_ROOM = 0.006;
+const COLLAR = 0.22; // so far below the neck joint skin can show in a collar
 const TRUNK = 0.25; // further from the middle are the sleeves: leave them alone
 
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
@@ -328,14 +329,23 @@ export function layerClothes(worn, skin) {
     }
     for (const m of tops) fitMesh(m, waist > -Infinity ? { below: waist - 0.12, from: waist, depth: 0.022 } : {});
     // in a long step the knee came out through the skirt
-    for (const m of skin) if (m.userData.xcRegion === "Leg") fitMesh(m, leg < Infinity ? { above: leg + 0.05 } : {});
+    // and tight trousers let the skin and the sock through round the ankle: draw them in a little
+    const ankle = { from: leg - 0.01, depth: 0.012, up: true };
+    for (const m of skin) {
+        if (m.userData.xcRegion === "Leg") fitMesh(m, leg < Infinity ? { above: leg + 0.05, ...ankle } : {});
+        // Shop clothes keep the torso's skin for the collar. Lower down nobody sees it, but it came
+        // out of the shirt's front and, below the shirt, out of the trousers at the back.
+        else if (m.userData.xcRegion === "Torso") {
+            fitMesh(m, hem < Infinity ? { below: jointAt(m, boneIndex(m, "Neck")).y - COLLAR } : {});
+        }
+    }
     // shorts and skirts end high: the whole sock stays
-    for (const m of of("shoes")) fitMesh(m, leg < 0.3 ? { above: leg + 0.03 } : {});
+    for (const m of of("shoes")) fitMesh(m, leg < 0.3 ? { above: leg + 0.03, ...(bottoms.length ? ankle : {}) } : {}); // a suit ends inside the shoe
 }
 
 // ------------------------------------------------------------------ skin
 
-const NECK_RADIUS = 0.085;
+const NECK_RADIUS = 0.115;
 const NECK_BELOW = 0.07;
 const skinParts = new WeakMap(); // loaded geometry -> its parts
 
