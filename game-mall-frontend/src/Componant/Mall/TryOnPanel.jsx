@@ -103,7 +103,7 @@ export default function TryOnPanel({ product, profile, user, onClose, onSaved })
     // Worn in the mall for this store visit only: never saved to the avatar
     // profile, so leaving the store or reloading brings the player's own look back.
     const keepWearing = () => {
-        onSaved?.(trial);
+        onSaved?.({ ...trial, ownOutfit: profile.ownOutfit || profile.outfit }); // to change back at the door
         onClose();
     };
 

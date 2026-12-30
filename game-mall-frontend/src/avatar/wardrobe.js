@@ -139,6 +139,10 @@ export function productIdOf(id) {
  */
 export function withoutTryOn(profile) {
     if (!profile?.outfit) return profile;
+    if (profile.ownOutfit) {
+        const { ownOutfit, fitLoose, ...rest } = profile; // eslint-disable-line no-unused-vars
+        return withoutTryOn({ ...rest, outfit: ownOutfit });
+    }
     const worn = parseWorn(profile.outfit);
     const own = worn.filter((w) => productIdOf(w.id) === null);
     if (own.length === worn.length) return profile;

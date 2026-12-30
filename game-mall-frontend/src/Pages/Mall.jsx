@@ -2428,7 +2428,7 @@ const exitStore = () => {
 
             {showCustomizer && (
                 <AvatarCustomizer
-                    initialProfile={avatarCustomization}
+                    initialProfile={withoutTryOn(avatarCustomization)}
                     saving={avatarSaving}
                     onConfirm={handleCustomizationConfirm}
                     onCancel={
