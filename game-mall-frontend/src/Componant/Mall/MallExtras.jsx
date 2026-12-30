@@ -133,13 +133,13 @@ export function SecurityGate({ avatarMeshRef, others = [] }) {
                 ))}
             </group>
             <mesh position={[0, GATE.height + 0.2, 0]} raycast={noHit}>
-                <boxGeometry args={[span * 2, 0.4, 0.8]} />
+                <boxGeometry args={[span * 2, 0.4, GATE.hz * 2]} />
                 <meshStandardMaterial color="#1f2937" metalness={0.5} roughness={0.35} />
             </mesh>
             {[-1, 1].map((s) => (
-                <group key={s} position={[0, GATE.height + 0.2, s * 0.41]} rotation={[0, s > 0 ? 0 : Math.PI, 0]}>
+                <group key={s} position={[0, GATE.height + 0.2, s * (GATE.hz + 0.01)]} rotation={[0, s > 0 ? 0 : Math.PI, 0]}>
                     <mesh position={[0, -0.17, 0]} material={lamp} raycast={noHit}><boxGeometry args={[span * 2, 0.05, 0.02]} /></mesh>
-                    <Text position={[0, 0.03, 0.02]} fontSize={0.2} color="#ffffff" anchorX="center" anchorY="middle">{t("بوابة الأمان")}</Text>
+                    <Text position={[0, 0.03, 0.02]} fontSize={0.27} color="#ffffff" anchorX="center" anchorY="middle">{t("بوابة الأمان")}</Text>
                 </group>
             ))}
             {/* closed on both sides of the gate */}

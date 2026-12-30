@@ -140,7 +140,7 @@ export const WC = {
 };
 
 // the security gate inside the main doors: only its posts stop the avatar
-export const GATE = { z: -53.2, posts: [-4.95, -1.65, 1.65, 4.95], hx: 0.15, hz: 0.4, height: 2.4 };
+export const GATE = { z: -53.2, posts: [-4.95, -1.65, 1.65, 4.95], hx: 0.15, hz: 0.25, height: 3.5 };
 
 const AD_SCREENS = [-9.5, 9.5].map((x) => ({ x, z: -44, hx: 1.75, hz: 0.1 }));
 
