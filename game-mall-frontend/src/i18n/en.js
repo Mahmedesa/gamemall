@@ -647,4 +647,23 @@ export default {
     "جاري الخروج...": "Leaving...",
     "البقاء في المول": "Stay in the mall",
     "ج.م": "EGP",
+
+    // payments to check (admin)
+    "مدفوعات تحتاج إلى مراجعة": "Payments to check",
+    "طلبات": "Orders",
+    "إيجارات": "Rent",
+    "إعلانات": "Adverts",
+    "طلب": "Order",
+    "إيجار": "Rent",
+    "إعلان": "Advert",
+    "نوع الدفعة": "Payment type",
+    "هذا الحساب ليس له دور مدير:": "This account has no admin role:",
+    "لا توجد مدفوعات تحتاج إلى مراجعة.": "No payments to check.",
+    "تم دفع هذه المبالغ دون أن يُفتح أي شيء مقابلها. هذه الصفحة للعرض فقط: رد المبلغ يتم من حسابكم في Paymob، ويبقى السجل هنا بعد ردّه.": "These payments were taken but nothing was opened for them. This page only shows them: refunds are made in your Paymob account, and the entry stays here after the refund.",
+    "العميل": "Customer",
+    "البائع": "Vendor",
+    "المحل": "Store",
+    "التاريخ": "Date",
+    "المرجع لدينا": "Our reference",
+    "رقم العملية في Paymob": "Paymob transaction number",
 };
