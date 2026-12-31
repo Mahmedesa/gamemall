@@ -41,6 +41,12 @@ class Response
         int $status = 400
     ): void {
 
+        // the database's own words are for the log, not for a customer
+        if (str_contains($message, 'SQLSTATE[')) {
+            error_log($message);
+            $message = 'Something went wrong on the server. Please try again later.';
+        }
+
         self::json([
             "success" => false,
             "message" => $message

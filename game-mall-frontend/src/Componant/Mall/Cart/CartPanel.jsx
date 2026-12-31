@@ -644,7 +644,7 @@ const handleCheckout = async () => {
             <ol className="checkout-steps">
                 <li>{t("اضغط «تأكيد الطلب». لا تدفع شيئًا الآن.")}</li>
                 <li>{t("يراجع المتجر طلبك ويجهزه، وتتابع حالته من «طلباتي».")}</li>
-                <li>{t("تدفع {0} نقدًا لمندوب التوصيل عند استلام الطلب.", formatPrice(cart.subtotal))}</li>
+                <li>{t("تدفع {0} نقدًا لمندوب التوصيل عند استلام الطلب.", formatPrice(cart.total_with_tax ?? cart.subtotal))}</li>
             </ol>
         </div>
 
@@ -679,9 +679,16 @@ const handleCheckout = async () => {
         </div>
     )}
 
+    {Number(cart.tax_total) > 0 && (
+        <div className="cart-summary-row">
+            <span>{t("الضريبة ({0}%)", Math.round(cart.tax_rate * 100))}</span>
+            <span>+ {formatPrice(cart.tax_total)}</span>
+        </div>
+    )}
+
     <div className="cart-summary-row cart-summary-final">
         <strong>{t("إجمالي الطلب")}</strong>
-        <strong>{formatPrice(cart.subtotal)}</strong>
+        <strong>{formatPrice(cart.total_with_tax ?? cart.subtotal)}</strong>
     </div>
 </div>
 
@@ -893,9 +900,16 @@ const hasDiscount =
         </div>
     )}
 
+    {Number(cart.tax_total) > 0 && (
+        <div className="cart-summary-row">
+            <span>{t("الضريبة ({0}%)", Math.round(cart.tax_rate * 100))}</span>
+            <span>+ {formatPrice(cart.tax_total)}</span>
+        </div>
+    )}
+
     <div className="cart-summary-row cart-summary-final">
-        <strong>{t("الإجمالي بعد الخصم")}</strong>
-        <strong>{formatPrice(cart.subtotal)}</strong>
+        <strong>{t("إجمالي الطلب")}</strong>
+        <strong>{formatPrice(cart.total_with_tax ?? cart.subtotal)}</strong>
     </div>
 </div>
 

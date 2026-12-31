@@ -55,6 +55,8 @@ class Lang
         'Address not found' => 'العنوان غير موجود.',
         'Address not found or does not belong to you' => 'العنوان غير موجود.',
         'full_address is required' => 'العنوان بالتفصيل مطلوب.',
+        'The postcode must be a number' => 'الرمز البريدي أرقام فقط.',
+        'Something went wrong on the server. Please try again later.' => 'حدث خطأ في الخادم. حاول مرة أخرى لاحقًا.',
         'full_address cannot be empty' => 'العنوان بالتفصيل مطلوب.',
         'A valid address_id is required' => 'اختر عنوان التوصيل.',
         'A valid address_id is required for checkout' => 'اختر عنوان التوصيل.',

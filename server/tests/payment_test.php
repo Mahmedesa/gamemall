@@ -239,6 +239,16 @@ namespace {
         $gov = row('SELECT gov_id g, city_id c FROM city ORDER BY city_id LIMIT 1');
         call('POST', '/api/customer/addresses', ['gov_id' => $gov['g'], 'city_id' => $gov['c'], 'full_address' => 'Test street 1', 'phone' => '01000000000', 'address_title' => 'Home', 'is_default' => 1], $customer);
         $address = (int) (call('GET', '/api/customer/addresses', null, $customer)['data'][0]['address_id'] ?? 0);
+        // the postcode is optional: the app sends "" for an empty one
+        $new = fn (mixed $zip) => call('POST', '/api/customer/addresses', ['full_address' => 'Test street 2', 'zip_code' => $zip], $customer);
+        $r = $new('');
+        check('address without a postcode is saved', $r['http'] < 300 && array_key_exists('zip_code', $r['data'] ?? []) && $r['data']['zip_code'] === null, $r);
+        $r = $new('١١٤٣١');
+        check('postcode in Arabic digits', (int) ($r['data']['zip_code'] ?? 0) === 11431, $r);
+        $r = $new('abc');
+        check('postcode with letters: a clear answer', $r['http'] === 422 && !str_contains(json_encode($r), 'SQLSTATE'), $r);
+        $r = call('POST', '/api/customer/addresses', ['full_address' => 'Test street 3', 'gov_id' => 999999], $customer);
+        check('database errors are not shown', $r['http'] >= 400 && !str_contains(json_encode($r), 'SQLSTATE'), $r);
 
         $admins = (int) row("SELECT COUNT(*) n FROM users u JOIN roles r ON r.roles_id = u.roles_id WHERE u.status = 'active' AND u.login_enabled = 1 AND LOWER(r.roles_name_EN) IN ('admin', 'super admin')")['n'];
         check('there are admins to tell', $admins > 0);
@@ -270,7 +280,9 @@ namespace {
             'order' => function (array $v) use ($customer, $address, $method): int {
                 $r = call('POST', '/api/vendor/products', ['store_id' => $v['unit'], 'product_name_ar' => 'Shirt', 'product_name_en' => 'Shirt', 'selling_price' => 100, 'purchase_price' => 50, 'stock_quantity' => 5, 'is_active' => 1], $v['token']);
                 call('POST', '/api/customer/cart/items', ['product_id' => (int) ($r['data']['product_id'] ?? 0), 'quantity' => 1], $customer);
+                $seen = (float) (call('GET', '/api/customer/cart', null, $customer)['data']['total_with_tax'] ?? -1);
                 $r = call('POST', '/api/customer/orders/checkout', ['address_id' => $address, 'payment_method_id' => $method, 'currency_type_id' => 2], $customer);
+                check('the basket showed what the order costs', $seen > 0 && abs($seen - (float) ($r['data'][0]['total_amount'] ?? 0)) < 0.001, [$seen, $r['data'][0]['total_amount'] ?? $r]);
                 return (int) ($r['data'][0]['order_id'] ?? 0);
             },
         ];

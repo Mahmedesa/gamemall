@@ -578,6 +578,7 @@ export default {
     "ملخص الحساب": "Payment summary",
     "المجموع الفرعي": "Subtotal",
     "الضريبة": "Tax",
+    "الضريبة ({0}%)": "Tax ({0}%)",
     "الشحن": "Shipping",
     "ملاحظات العميل": "Customer notes",
     "اسم المنتج بالعربي": "Product Name (Arabic)",

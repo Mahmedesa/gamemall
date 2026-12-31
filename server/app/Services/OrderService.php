@@ -51,7 +51,7 @@ class OrderService
         'CANCELLED'
     ];
     
-    private const TAX_RATE = 0.14;
+    public const TAX_RATE = 0.14;
 
     /*
     |--------------------------------------------------------------------------

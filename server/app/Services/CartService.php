@@ -249,6 +249,7 @@ public function getCart(array $authUser): array
     $subtotal = 0;
     $originalSubtotal = 0;
     $totalDiscount = 0;
+    $byStore = [];
 
     foreach ($items as &$item) {
         $product = $this->product->find(
@@ -355,11 +356,20 @@ public function getCart(array $authUser): array
         );
 
         $subtotal += $finalTotal;
+        $store = (int) ($product['store_id'] ?? 0);
+        $byStore[$store] = ($byStore[$store] ?? 0) + $finalTotal;
         $originalSubtotal += $originalTotal;
         $totalDiscount += $lineDiscount;
     }
 
     unset($item);
+
+    // the checkout makes one order for each store and adds the tax to each: the same here,
+    // so the customer sees before ordering what the orders will cost
+    $tax = 0;
+    foreach ($byStore as $storeTotal) {
+        $tax += round(round($storeTotal, 2) * OrderService::TAX_RATE, 2);
+    }
 
     return [
         'cart_id' => (int) $cart['carts_id'],
@@ -374,6 +384,12 @@ public function getCart(array $authUser): array
 
         // مجموع خصومات المنتجات
         'discount_total' => round($totalDiscount, 2),
+
+        'tax_rate' => OrderService::TAX_RATE,
+        'tax_total' => round($tax, 2),
+
+        // what the orders will cost
+        'total_with_tax' => round($subtotal + $tax, 2),
     ];
 }
 

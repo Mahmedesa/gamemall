@@ -67,6 +67,28 @@ class AddressService
     }
 
     /**
+     * The postcode is optional and a number in the database: the app sends "" when it is
+     * left empty, and an Arabic keyboard types Arabic digits.
+     */
+    private function zipCode(mixed $value): ?int
+    {
+        $zip = strtr(trim((string) $value), array_combine(
+            ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'],
+            range(0, 9)
+        ));
+
+        if ($zip === '') {
+            return null;
+        }
+
+        if (!preg_match('/^\d{1,9}$/', $zip)) {
+            throw new RuntimeException('The postcode must be a number', 422);
+        }
+
+        return (int) $zip;
+    }
+
+    /**
      * كل عناوين الكاستومر الحالي
      */
     public function list(array $authUser): array
@@ -111,7 +133,7 @@ class AddressService
             'gov_id' => $data['gov_id'] ?? null,
             'city_id' => $data['city_id'] ?? null,
             'full_address' => $fullAddress,
-            'zip_code' => $data['zip_code'] ?? null,
+            'zip_code' => $this->zipCode($data['zip_code'] ?? null),
             'cus_id' => $customerId
         ]);
 
@@ -162,7 +184,7 @@ class AddressService
         }
 
         if (array_key_exists('zip_code', $data)) {
-            $updateData['zip_code'] = $data['zip_code'];
+            $updateData['zip_code'] = $this->zipCode($data['zip_code']);
         }
 
         if (!empty($updateData)) {
