@@ -147,9 +147,7 @@ function Login() {
             {/* Top Branding */}
             <header className="login-brand">
 
-                <div className="brand-icon">
-                    X
-                </div>
+                <picture className="brand-icon"><source srcSet="/brand/xcity-tile-2.webp" type="image/webp" /><img src="/brand/xcity-tile-2.png" width="46" height="46" alt="" /></picture>
 
                 <div className="brand-text">
                     <h1>{t("XCity Mall")}</h1>

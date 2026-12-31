@@ -3,7 +3,7 @@ import { t } from "../i18n";
 export default function LoadingScreen({ over = false }) {
     return (
         <div className="xc-splash" role="status" aria-label={t("XCity Mall")} style={over ? { position: "absolute", inset: 0, zIndex: 900 } : undefined}>
-            <img src="/app-logo.svg" alt="" />
+            <picture><source srcSet="/brand/xcity-mall-logo-2.webp" type="image/webp" /><img src="/brand/xcity-mall-logo-2.png" width="560" height="560" alt="" /></picture>
             <span className="xc-splash-bar" />
         </div>
     );

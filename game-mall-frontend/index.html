@@ -2,19 +2,33 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/brand/favicon-32-2.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/brand/icon-192-2.png" />
+    <link rel="apple-touch-icon" href="/brand/apple-touch-icon-2.png" />
+    <link rel="manifest" href="/manifest.json" />
+    <meta name="theme-color" content="#05040d" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>XCity Mall</title>
     <meta name="description" content="XCity Mall is a virtual shopping mall you can walk through in 3D. Create an avatar, visit stores and shop." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="XCity Mall" />
+    <meta property="og:title" content="XCity Mall" />
+    <meta property="og:description" content="A virtual shopping mall you can walk through in 3D." />
+    <meta property="og:url" content="https://xcitymall.ddns.net/" />
+    <meta property="og:image" content="https://xcitymall.ddns.net/brand/share-2.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
     <style>
       .xc-splash { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 30px; background: #05040d; }
-      .xc-splash img { width: min(300px, 62vw); height: auto; }
+      .xc-splash img { width: min(260px, 58vw); height: auto; display: block; }
       .xc-splash-bar { width: 150px; height: 4px; border-radius: 4px; background: linear-gradient(90deg, #2a2145 0 35%, #7c3cff 50%, #2a2145 65% 100%) 0 0 / 300% 100%; animation: xc-splash 1.4s linear infinite; }
       @keyframes xc-splash { from { background-position: 100% 0; } to { background-position: 0 0; } }
     </style>
   </head>
   <body>
-    <div id="root"><div class="xc-splash"><img src="/app-logo.svg" alt="XCity Mall" /><span class="xc-splash-bar"></span></div></div>
+    <div id="root"><div class="xc-splash"><picture><source srcset="/brand/xcity-mall-logo-2.webp" type="image/webp" /><img src="/brand/xcity-mall-logo-2.png" width="560" height="560" alt="XCity Mall" /></picture><span class="xc-splash-bar"></span></div></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

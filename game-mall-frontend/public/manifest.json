@@ -1,0 +1,28 @@
+{
+  "name": "XCity Mall",
+  "short_name": "XCity Mall",
+  "start_url": "/",
+  "display": "browser",
+  "background_color": "#05040d",
+  "theme_color": "#05040d",
+  "icons": [
+    {
+      "src": "/brand/icon-192-2.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/brand/icon-512-2.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/brand/icon-maskable-512-2.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
