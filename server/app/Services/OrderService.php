@@ -53,6 +53,9 @@ class OrderService
     
     public const TAX_RATE = 0.14;
 
+    /** Egyptian pound in the table `currency` */
+    private const PRICE_CURRENCY = 2;
+
     /*
     |--------------------------------------------------------------------------
     | Allowed Status Transitions
@@ -519,6 +522,10 @@ private function calculateProductPrice(
         if (!$currency) {
             throw new RuntimeException('Invalid currency', 422);
         }
+
+        // All prices are in Egyptian pounds. The app up to 1.1 sent US dollars with the same
+        // number: with a card the bank would have charged the pounds as dollars.
+        $currencyTypeId = self::PRICE_CURRENCY;
 
         /*
         |--------------------------------------------------------------------------

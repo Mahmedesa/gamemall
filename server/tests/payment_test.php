@@ -281,8 +281,10 @@ namespace {
                 $r = call('POST', '/api/vendor/products', ['store_id' => $v['unit'], 'product_name_ar' => 'Shirt', 'product_name_en' => 'Shirt', 'selling_price' => 100, 'purchase_price' => 50, 'stock_quantity' => 5, 'is_active' => 1], $v['token']);
                 call('POST', '/api/customer/cart/items', ['product_id' => (int) ($r['data']['product_id'] ?? 0), 'quantity' => 1], $customer);
                 $seen = (float) (call('GET', '/api/customer/cart', null, $customer)['data']['total_with_tax'] ?? -1);
-                $r = call('POST', '/api/customer/orders/checkout', ['address_id' => $address, 'payment_method_id' => $method, 'currency_type_id' => 2], $customer);
+                $r = call('POST', '/api/customer/orders/checkout', ['address_id' => $address, 'payment_method_id' => $method, 'currency_type_id' => 1], $customer); // as the app up to 1.1 does
                 check('the basket showed what the order costs', $seen > 0 && abs($seen - (float) ($r['data'][0]['total_amount'] ?? 0)) < 0.001, [$seen, $r['data'][0]['total_amount'] ?? $r]);
+                $saved = (int) (row('SELECT currency_type_id FROM shop_payment_transactions WHERE order_id = ?', [(int) ($r['data'][0]['order_id'] ?? 0)])['currency_type_id'] ?? 0);
+                check('the order is in Egyptian pounds', $saved === 2, $saved);
                 return (int) ($r['data'][0]['order_id'] ?? 0);
             },
         ];
