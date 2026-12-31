@@ -303,6 +303,76 @@ function setRank(meshes, factor, units) {
     }
 }
 
+const spanned = new WeakMap(); // loaded geometry -> with a straight lower back
+
+/**
+ * The shirts are cut from the body itself, so at the back the hem went into the groove between the
+ * buttocks. Cloth goes straight across from one side to the other: also with every body shape.
+ */
+function spanBack(whole) {
+    if (spanned.has(whole)) return spanned.get(whole);
+    spanned.set(whole, whole);
+    const pos = whole.attributes.position;
+    const hem = boxOf(whole).min.y;
+    const rows = [];
+    const rowOf = (y) => Math.round((y - hem) / 0.01);
+    for (let i = 0; i < pos.count; i++) {
+        const at = rowOf(pos.getY(i));
+        if (at > 24 || Math.abs(pos.getX(i)) > TRUNK) continue;
+        for (let k = Math.max(0, at - 1); k <= at + 1; k++) (rows[k] ??= []).push(i);
+    }
+    const outer = rows.map((points) => {
+        const z = points.map((i) => pos.getZ(i));
+        const mid = (Math.min(...z) + Math.max(...z)) / 2;
+        const far = points.filter((i) => Math.abs(pos.getX(i)) < 0.14).reduce((a, i) => (a < 0 || pos.getZ(i) < pos.getZ(a) ? i : a), -1);
+        if (far < 0) return null;
+        const x = Math.abs(pos.getX(far));
+        const beside = points.filter((i) => pos.getZ(i) < mid && Math.abs(Math.abs(pos.getX(i)) - x) < 0.015);
+        return { mid, x, z: pos.getZ(far), beside };
+    });
+    const own = pos.clone();
+    const straight = new Set();
+    const normal = whole.attributes.normal.clone();
+    const moves = (whole.morphAttributes.position || []).map((m) => m.clone());
+    const outerMoves = moves.map((m) => outer.map((o) => o && {
+        z: Math.min(...o.beside.map((i) => m.getZ(i))),
+        x: o.beside.reduce((a, i) => a + m.getX(i) * Math.sign(pos.getX(i)), 0) / o.beside.length,
+    }));
+    for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const y = pos.getY(i);
+        const o = outer[rowOf(y)];
+        if (!o || pos.getZ(i) > o.mid || Math.abs(x) >= o.x) continue;
+        const k = 1 - smooth(clamp01((y - hem - 0.14) / 0.09));
+        if (k <= 0) continue;
+        own.setZ(i, lerp(pos.getZ(i), o.z, 0.9 * k)); // not all the way: the fold inside stays behind the cloth
+        if (k > 0.5) straight.add(i);
+        moves.forEach((m, s) => {
+            const far = outerMoves[s][rowOf(y)];
+            m.setZ(i, lerp(m.getZ(i), Math.min(m.getZ(i), far.z), k));
+            m.setX(i, lerp(m.getX(i), (x / o.x) * far.x, k)); // evenly between the two sides
+        });
+        const n = new THREE.Vector3(lerp(normal.getX(i), 0, k), normal.getY(i), lerp(normal.getZ(i), -1, k)).normalize();
+        normal.setXYZ(i, n.x, n.y, n.z);
+    }
+    // the fold's own walls now lie flat between the cloth: leave out those that turned round
+    const t = trianglesOf(whole);
+    const keep = [];
+    for (let i = 0; i < t.length; i += 3) {
+        const [p, q, s] = [t[i], t[i + 1], t[i + 2]];
+        const front = (own.getX(q) - own.getX(p)) * (own.getY(s) - own.getY(p)) - (own.getX(s) - own.getX(p)) * (own.getY(q) - own.getY(p));
+        if (front > 0 && straight.has(p) && straight.has(q) && straight.has(s)) continue;
+        keep.push(p, q, s);
+    }
+    const g = withTriangles(whole, keep);
+    g.setAttribute("position", own);
+    g.setAttribute("normal", normal);
+    if (moves.length) g.morphAttributes.position = moves;
+    spanned.set(whole, g);
+    spanned.set(g, g);
+    return g;
+}
+
 const lowest = (meshes) => Math.min(Infinity, ...meshes.map((m) => boxOf(wholeOf(m)).min.y));
 
 /** worn: [{ kind, meshes }] for everything on one avatar; skin: its skin meshes. */
@@ -312,6 +382,7 @@ export function layerClothes(worn, skin) {
     const full = of("full");
     const longs = [...bottoms, ...full];
     const tops = [...of("top"), ...full.filter((m) => !isSkirt(m))];
+    for (const m of tops) m.userData.xcWhole = spanBack(wholeOf(m));
     const hem = lowest(tops);
     const leg = lowest(longs);
     const waist = Math.max(-Infinity, ...longs.filter(isSkirt).map((m) => boxOf(wholeOf(m)).max.y));
