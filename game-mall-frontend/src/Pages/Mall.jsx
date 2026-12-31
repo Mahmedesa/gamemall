@@ -474,6 +474,18 @@ function CameraFollower({ avatarMeshRef, controlsRef, isInsideStore = false, act
                     allowedDist.current = hit
                         ? Math.max(hit.distance - 0.3, minDist)
                         : desiredDist.current;
+
+                    // behind a thin counter the camera would see only its dark back: then it stays inside
+                    if (isInsideStore && hit && allowedDist.current > hit.distance) {
+                        const at = allowedDist.current;
+                        raycaster.set(controls.target.clone().addScaledVector(dir, at), dir.clone().negate());
+                        raycaster.far = at;
+                        const back = raycaster
+                            .intersectObjects(scene.children, true)
+                            .filter((h) => !ignoreHit(h.object))
+                            .at(-1);
+                        if (back) allowedDist.current = Math.max(at - back.distance - 0.15, 0.6);
+                    }
                 }
 
                 // ease toward the allowed distance (in when blocked, back out when clear)
