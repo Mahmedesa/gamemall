@@ -54,6 +54,21 @@ export const ESCALATORS = [-1, 1].map((side) => {
     };
 });
 
+/**
+ * How far behind somebody on the stairs the camera may be: not back over the upper floor,
+ * whose edge would then cover them. `dir` = from the head to the camera, length 1.
+ * The app has the same (CameraFollow.cs, OnStairs).
+ */
+export function stairsDistance([x, y, z], dir) {
+    if (y < 0.5 || y > UPPER_Y - 0.3) return Infinity;
+    const a = ATRIUM_HOLE.x - 0.4, b = ATRIUM_HOLE.z - 0.4;
+    const A = (dir.x / a) ** 2 + (dir.z / b) ** 2;
+    const B = (x * dir.x) / (a * a) + (z * dir.z) / (b * b);
+    const C = (x / a) ** 2 + (z / b) ** 2 - 1;
+    if (A < 1e-6) return Infinity;
+    return Math.max(2.2, C >= 0 ? 0 : (-B + Math.sqrt(B * B - A * C)) / A);
+}
+
 /* -------------------------------- shops --------------------------------- */
 
 const GROUND_RING_TURN = (3.446 * Math.PI) / 180;

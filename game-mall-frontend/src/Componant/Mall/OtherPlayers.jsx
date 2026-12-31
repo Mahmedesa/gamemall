@@ -5,6 +5,7 @@ import { Billboard, Text } from "@react-three/drei";
 import XCityAvatarModel from "../../avatar/XCityAvatarModel";
 import useAvatarAssets from "../../avatar/useAvatarAssets";
 import { API_ROOT } from "../../Api/serverBase";
+import { bumpsIntoCleaner } from "./cleanerRoute";
 import { PEOPLE_GAP, RUN_ABOVE, RUN_SPEED, WALK_SPEED } from "./mallPlan";
 import { t } from "../../i18n";
 
@@ -29,16 +30,16 @@ const VIEW_STEP = 0.052; // 3 degrees
 const newDeviceId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
 
 // where the others are drawn right now (id -> position), so nobody walks through them
-const drawnPlayers = new Map();
+export const drawnPlayers = new Map();
 
-/** Would the step from -> to push into another visitor? Walking apart is always allowed. */
+/** Would the step from -> to push into another visitor or a cleaning machine? Walking apart is always allowed. */
 export function bumpsIntoPlayer(from, to) {
     for (const p of drawnPlayers.values()) {
         if (Math.abs(p.y - to[1]) > 1.5) continue;
         const next = Math.hypot(p.x - to[0], p.z - to[2]);
         if (next < PEOPLE_GAP && next < Math.hypot(p.x - from.x, p.z - from.z)) return true;
     }
-    return false;
+    return bumpsIntoCleaner(from, to);
 }
 
 export const isPlayerAt = ([x, y, z]) => bumpsIntoPlayer({ x: Infinity, z: Infinity }, [x, y, z]);

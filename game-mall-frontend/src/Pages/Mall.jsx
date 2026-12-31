@@ -1,7 +1,7 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import WalkEdges from "../Componant/Mall/WalkEdges";
-import { DOOR_RANGE, ESCALATORS, INSIDE_DOOR, RIDE_SPEED, atMainDoor, doorDistance, isWalkable, nearestFree, shopPlacement, worldToStoreLocal } from "../Componant/Mall/mallPlan";
+import { DOOR_RANGE, ESCALATORS, INSIDE_DOOR, RIDE_SPEED, atMainDoor, doorDistance, isWalkable, nearestFree, shopPlacement, stairsDistance, worldToStoreLocal } from "../Componant/Mall/mallPlan";
 import { forgetPlace, keepPlace, readPlace } from "../Componant/Mall/savedPlace";
 import ExitDoor from "../Componant/Mall/ExitDoor";
 import { getProductPricing } from "../Componant/Mall/pricing";
@@ -27,6 +27,7 @@ import AvatarCustomizer from "../Componant/Mall/AvatarCustomizer";
 import { ChangePassword } from "../Componant/Auth/PasswordForms";
 import { SecurityGate, Toilets } from "../Componant/Mall/MallExtras";
 import SignLights from "../Componant/Mall/signLights";
+import Cleaners from "../Componant/Mall/Cleaners";
 import TryOnPanel from "../Componant/Mall/TryOnPanel";
 import { canTryOn, withoutTryOn } from "../avatar/wardrobe";
 import { loadProfile, saveProfile } from "../avatar/avatarApi";
@@ -491,7 +492,10 @@ function CameraFollower({ avatarMeshRef, controlsRef, isInsideStore = false, act
                 // ease toward the allowed distance (in when blocked, back out when clear)
                 const offset = camera.position.clone().sub(controls.target);
                 const dist = offset.length();
-                const next = THREE.MathUtils.lerp(dist, allowedDist.current, 0.15);
+                const wanted = isRiding
+                    ? Math.min(allowedDist.current, stairsDistance(currentPos.toArray(), offset.clone().normalize()))
+                    : allowedDist.current;
+                const next = THREE.MathUtils.lerp(dist, wanted, 0.15);
 
                 if (Math.abs(next - dist) > 0.001) {
                     camera.position.copy(controls.target).add(offset.setLength(next));
@@ -786,6 +790,7 @@ function MallScene({
     onLayoutLoaded,
     onProductsLoaded,
     otherPlayers,
+    soundOn,
 }) { 
     // the shop one is in has no front outside
     const signStores = useMemo(
@@ -837,6 +842,9 @@ function MallScene({
             </mesh>
 
             <OtherPlayers players={otherPlayers} />
+            <Suspense fallback={null}>
+                <Cleaners avatarMeshRef={avatarMeshRef} soundOn={soundOn && !isInsideStore} />
+            </Suspense>
 
             <Avatar 
     position={start.position}
@@ -3634,6 +3642,7 @@ const exitStore = () => {
                     start={start}
                     followRef={followRef}
                     otherPlayers={otherPlayers}
+                    soundOn={isMusicEnabled}
                     
                     onLayoutLoaded={setStoreLayout}
                     onProductSelect={(product, variants = []) => {

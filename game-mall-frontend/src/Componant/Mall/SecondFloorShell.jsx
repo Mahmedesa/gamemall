@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { useMemo } from "react";
+import { useTexture } from "@react-three/drei";
 import { FLOOR_ORDER, mallMaterials } from "./MallMaterials";
 import { ATRIUM_HOLE, UPPER_WALK_R, UPPER_Y } from "./mallPlan";
 
@@ -12,6 +13,36 @@ function withAtriumHole(shape) {
     hole.absellipse(0, 0, ATRIUM_HOLE.x, ATRIUM_HOLE.z, 0, Math.PI * 2, true, 0);
     shape.holes.push(hole);
     return shape;
+}
+
+const TILE = 9; // metres of ceiling in the picture (the app: MallBootstrap.cs)
+
+/** The upper floor seen from below: panels with soft lights and a light edge round the opening. No real lamps. */
+function Underside({ shape }) {
+    const panels = useTexture("/Models/mall/upper-underside.png", (map) => {
+        map.wrapS = map.wrapT = THREE.RepeatWrapping;
+        map.repeat.set(1 / TILE, 1 / TILE);
+        map.colorSpace = THREE.SRGBColorSpace;
+        map.anisotropy = 8;
+    });
+    const edge = useMemo(() => {
+        const s = new THREE.Shape().absellipse(0, 0, ATRIUM_HOLE.x + 0.9, ATRIUM_HOLE.z + 0.9, 0, Math.PI * 2, false, 0);
+        return withAtriumHole(s);
+    }, []);
+    const y = UPPER_Y - THICKNESS;
+
+    return (
+        <group rotation={[Math.PI / 2, 0, 0]} position={[0, y - 0.01, 0]}>
+            <mesh>
+                <shapeGeometry args={[shape, 96]} />
+                <meshBasicMaterial map={panels} />
+            </mesh>
+            <mesh position={[0, 0, 0.02]}>
+                <shapeGeometry args={[edge, 96]} />
+                <meshBasicMaterial color="#e9edf4" />
+            </mesh>
+        </group>
+    );
 }
 
 export default function SecondFloorShell() {
@@ -30,6 +61,8 @@ export default function SecondFloorShell() {
             <mesh position={[0, UPPER_Y - THICKNESS, 0]} rotation={FLAT} renderOrder={FLOOR_ORDER.closed} material={mallMaterials.floorClosed}>
                 <extrudeGeometry args={[slab, { depth: THICKNESS - 0.005, bevelEnabled: false, curveSegments: 96 }]} />
             </mesh>
+
+            <Underside shape={slab} />
 
             {/* walking area */}
             <mesh position={[0, UPPER_Y + 0.005, 0]} rotation={FLAT} renderOrder={FLOOR_ORDER.walk} material={mallMaterials.floor}>
