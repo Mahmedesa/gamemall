@@ -1270,6 +1270,7 @@ const [rentalRequest, setRentalRequest] = useState(null);
         followRef,
         canFollow: !isIntroWalking && !isTransitioning && !atDoor && !selectedProduct && !showTryOn
             && !showCustomizer && !showCart && !showMyOrders && !(activeStore && !isInsideStore),
+        canStand: (point) => canMove(point),
         getView: () => {
             const c = controlsRef.current;
             return c ? Math.atan2(c.target.x - c.object.position.x, c.target.z - c.object.position.z) : null;

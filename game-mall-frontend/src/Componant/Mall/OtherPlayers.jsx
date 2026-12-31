@@ -43,6 +43,29 @@ export function bumpsIntoPlayer(from, to) {
 
 export const isPlayerAt = ([x, y, z]) => bumpsIntoPlayer({ x: Infinity, z: Infinity }, [x, y, z]);
 
+/**
+ * Somebody already stands where this visit (or shop) begins: the place one step aside.
+ * null when the spot is free, or nothing beside it is. The app has the same (PlayerPlace.cs, StandBeside).
+ */
+export function besideOthers([x, y, z], turn, others, canStand) {
+    const taken = (px, pz) => others.some((o) => Math.abs(o.y - y) <= 1.5 && Math.hypot(o.x - px, o.z - pz) < PEOPLE_GAP);
+    if (!taken(x, z)) return null;
+
+    for (let r = 1; r <= 3; r += 0.5) {
+        for (const side of [90, -90, 60, -60, 120, -120, 180, 0]) {
+            const a = turn + (side * Math.PI) / 180;
+            const at = (d) => [x + d * Math.sin(a), y, z + d * Math.cos(a)];
+            const [px, , pz] = at(r);
+            if (taken(px, pz)) continue;
+
+            let open = true; // nothing between here and there
+            for (let d = 0.25; open && d <= r; d += 0.25) open = canStand(at(d));
+            if (open) return at(r);
+        }
+    }
+    return null;
+}
+
 async function api(path, token, options = {}) {
     const res = await fetch(`${API_ROOT}${path}`, {
         ...options,
@@ -63,12 +86,13 @@ async function api(path, token, options = {}) {
  *
  * avatarRef.current.userData.drivenAt: when the customer last moved the avatar on this page.
  * followRef: set to the leading device's place while another device leads, else null.
+ * canStand(point): can an avatar stand there?
  * canFollow: false while a window is open or the avatar walks in; onScene(me): the leader
  * is in another place (a shop, or back in the mall).
  */
-export function useMallPresence({ token, enabled, avatarRef, scene, followRef, canFollow, getView, onScene }) {
+export function useMallPresence({ token, enabled, avatarRef, scene, followRef, canFollow, canStand, getView, onScene }) {
     const latest = useRef({});
-    latest.current = { scene, canFollow, getView, onScene };
+    latest.current = { scene, canFollow, canStand, getView, onScene };
     const [players, setPlayers] = useState([]);
     const looks = useRef({}); // id -> { v, profile }
     const [, setLooksVersion] = useState(0);
@@ -85,6 +109,7 @@ export function useMallPresence({ token, enabled, avatarRef, scene, followRef, c
         let last = null;
         let inputSentAt = 0;
         let following = false;
+        let metIn = null; // the place where the others were first seen
         const device = newDeviceId();
 
         const tick = async () => {
@@ -138,6 +163,19 @@ export function useMallPresence({ token, enabled, avatarRef, scene, followRef, c
                 }
 
                 const list = data?.players || [];
+                if (metIn !== scene && scene === latest.current.scene && latest.current.canFollow) {
+                    metIn = scene;
+                    // the last device stays the leader until this one moves, also when it was closed long ago:
+                    // where it stands still, at this very place, it does not count
+                    const led = following && (me.state !== "idle" || Math.hypot(me.x - p.x, me.z - p.z) > 0.5);
+                    const stands = !led && (obj.userData.drivenAt || 0) < started - 1000;
+                    const aside = stands && besideOthers([p.x, p.y, p.z], rot, list, latest.current.canStand);
+                    if (aside) {
+                        p.set(...aside);
+                        followRef.current = null;
+                        obj.userData.drivenAt = performance.now(); // this device leads now
+                    }
+                }
                 setPlayers(list);
 
                 // fetch the look of players we have not seen at this profile version
