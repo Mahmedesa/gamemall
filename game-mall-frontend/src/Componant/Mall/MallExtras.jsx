@@ -99,14 +99,18 @@ export function SecurityGate({ avatarMeshRef, others = [] }) {
     const beam = useRef(null);
     const span = GATE.posts[3] + GATE.hx;
 
-    useFrame(({ clock }) => {
+    useFrame(({ clock, camera }) => {
         const near = (p) => p && Math.abs(p.x) < 5.8 && Math.abs(p.z - GATE.z) < 1.8 && p.y < 3;
         const busy = near(avatarMeshRef.current?.position) || others.some((o) => near(o));
         const target = busy ? GREEN : BLUE;
         lamp.color.lerp(target, 0.12);
         lamp.emissive.copy(lamp.color);
         // a scan line going slowly up and down
-        if (beam.current) beam.current.position.y = 1.25 + Math.sin(clock.elapsedTime * 1.2) * 0.95;
+        if (beam.current) {
+            beam.current.position.y = 1.25 + Math.sin(clock.elapsedTime * 1.2) * 0.95;
+            // right in front of the camera it is a bar across the picture
+            beam.current.visible = !(Math.abs(camera.position.z - GATE.z) < 3 && Math.abs(camera.position.x) < 5.8);
+        }
     });
 
     return (
